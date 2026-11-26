@@ -1,0 +1,4477 @@
+{
+ "version": "0.8.0",
+ "protocol": 19,
+ "focused_workspace_id": "w3P",
+ "focused_tab_id": "w3P:t1",
+ "focused_pane_id": "w3P:p1",
+ "workspaces": [
+  {
+   "workspace_id": "w1",
+   "number": 1,
+   "label": "Space 1 option",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w1:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "w2",
+   "number": 2,
+   "label": "root",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w2:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "w3",
+   "number": 3,
+   "label": "Space 3 option sorting preview wid",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w3:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "w4",
+   "number": 4,
+   "label": "space-4",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w4:t1",
+   "agent_status": "unknown",
+   "worktree": {
+    "repo_key": "/home/u/work/repo-a/.git",
+    "repo_name": "repo-a",
+    "repo_root": "/home/u/work/repo-a",
+    "checkout_path": "/home/u/work/repo-a",
+    "is_linked_worktree": false
+   }
+  },
+  {
+   "workspace_id": "w9",
+   "number": 5,
+   "label": "Space 5 option sorting previ",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w9:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "wA",
+   "number": 6,
+   "label": "Space 6 option sorting p",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "wA:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "wD",
+   "number": 7,
+   "label": "root",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "wD:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "wE",
+   "number": 8,
+   "label": "Task 7 dialog option sorting preview widget policy ca…",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "wE:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "wF",
+   "number": 9,
+   "label": "root",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "wF:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "wG",
+   "number": 10,
+   "label": "Task 8 dialog option sorting preview widget policy cach…",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "wG:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "wK",
+   "number": 11,
+   "label": "Space 9 option sorting preview",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "wK:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "wQ",
+   "number": 12,
+   "label": "Task 10 option sorting preview widget policy cache layo…",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "wQ:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "wR",
+   "number": 13,
+   "label": "Task 11 option sorting",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "wR:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "wT",
+   "number": 14,
+   "label": "Space 12 sorting preview wid",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "wT:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "wV",
+   "number": 15,
+   "label": "Task 13 option sorting preview widget policy cache lay",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "wV:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "wW",
+   "number": 16,
+   "label": "Task 7 dialog option sorting preview widget policy ca…",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "wW:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "wX",
+   "number": 17,
+   "label": "Space 14 sorting preview widg",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "wX:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "wZ",
+   "number": 18,
+   "label": "Space 15 sorting preview widget",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "wZ:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "w12",
+   "number": 19,
+   "label": "Task 16 option sorting preview widget policy cache l…",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w12:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "w13",
+   "number": 20,
+   "label": "Task 17 option sorting preview widget policy cache…",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w13:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "w14",
+   "number": 21,
+   "label": "root",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w14:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "w15",
+   "number": 22,
+   "label": "Task 18 option sorting preview widget policy cache layo…",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w15:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "w16",
+   "number": 23,
+   "label": "Task 17 option sorting preview widget policy cache…",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w16:t1",
+   "agent_status": "unknown",
+   "worktree": {
+    "repo_key": "/home/u/work/repo-a/.git",
+    "repo_name": "repo-a",
+    "repo_root": "/home/u/work/repo-a",
+    "checkout_path": "/home/u/.worktrees/repo-a/fix-task-1-slug1",
+    "is_linked_worktree": true
+   }
+  },
+  {
+   "workspace_id": "w17",
+   "number": 24,
+   "label": "Space 19 sorting",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w17:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "w18",
+   "number": 25,
+   "label": "space-20",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w18:t1",
+   "agent_status": "unknown",
+   "worktree": {
+    "repo_key": "/home/u/work/repo-a/.git",
+    "repo_name": "repo-a",
+    "repo_root": "/home/u/work/repo-a",
+    "checkout_path": "/home/u/.worktrees/repo-a/fix-task-2-slug2",
+    "is_linked_worktree": true
+   }
+  },
+  {
+   "workspace_id": "w1C",
+   "number": 26,
+   "label": "Task 21 option sorting preview widget policy cac…",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w1C:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "w1D",
+   "number": 27,
+   "label": "root",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w1D:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "w11",
+   "number": 28,
+   "label": "Tasks 22, 23 cache layout import select panel hea",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w11:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "w1E",
+   "number": 29,
+   "label": "Space 23 sorting preview widge",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w1E:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "w1F",
+   "number": 30,
+   "label": "root",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w1F:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "w1G",
+   "number": 31,
+   "label": "Space 24 sorting preview widg",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w1G:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "w1J",
+   "number": 32,
+   "label": "Task 25 option sorting preview widget policy cache l",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w1J:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "w1K",
+   "number": 33,
+   "label": "Task 26 option sorting preview widget policy cac",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w1K:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "w1M",
+   "number": 34,
+   "label": "Space 27 sorting preview widget policy cache layou",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w1M:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "w1N",
+   "number": 35,
+   "label": "Task 28 option sorting preview widget pol",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w1N:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "w1R",
+   "number": 36,
+   "label": "Task 29 option sorting preview widget policy ca",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w1R:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "w1S",
+   "number": 37,
+   "label": "Space 30 sorting preview widget",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w1S:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "w1V",
+   "number": 38,
+   "label": "Task 31 option sorting preview widget policy cache l…",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w1V:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "w1W",
+   "number": 39,
+   "label": "Task 32 option sorting preview",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w1W:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "w27",
+   "number": 40,
+   "label": "Task 33 option sorting preview widget policy cache layo…",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w27:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "w28",
+   "number": 41,
+   "label": "Task 34 Dragging option in the system list…",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w28:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "w2E",
+   "number": 42,
+   "label": "Tasks 35, 36 cache layout import select panel header…",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w2E:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "w2F",
+   "number": 43,
+   "label": "Task 36 option sorting preview widget policy cache lay…",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w2F:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "w2J",
+   "number": 44,
+   "label": "Task 11 option sorting",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w2J:t1",
+   "agent_status": "idle"
+  },
+  {
+   "workspace_id": "w2N",
+   "number": 45,
+   "label": "Tasks 37, 38 cache layout import select panel header toolbar d",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w2N:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "w2T",
+   "number": 46,
+   "label": "Space 38 sorting preview widg",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w2T:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "w2V",
+   "number": 47,
+   "label": "space-39",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w2V:t1",
+   "agent_status": "unknown",
+   "worktree": {
+    "repo_key": "/home/u/work/repo-a/.git",
+    "repo_name": "repo-a",
+    "repo_root": "/home/u/work/repo-a",
+    "checkout_path": "/home/u/.worktrees/repo-a/fix-task-3-slug3",
+    "is_linked_worktree": true
+   }
+  },
+  {
+   "workspace_id": "w2W",
+   "number": 48,
+   "label": "Space 40 sorting previe",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w2W:t1",
+   "agent_status": "idle"
+  },
+  {
+   "workspace_id": "w2Y",
+   "number": 49,
+   "label": "Tasks 41, 42 cache layout import select panel header toolbar default pagination h",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w2Y:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "w2Z",
+   "number": 50,
+   "label": "Task 42 opt",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w2Z:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "w32",
+   "number": 51,
+   "label": "Task 43",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w32:t1",
+   "agent_status": "unknown",
+   "worktree": {
+    "repo_key": "/home/u/work/repo-a/.git",
+    "repo_name": "repo-a",
+    "repo_root": "/home/u/work/repo-a",
+    "checkout_path": "/home/u/.worktrees/repo-a/fix-task-4-slug4",
+    "is_linked_worktree": true
+   }
+  },
+  {
+   "workspace_id": "w33",
+   "number": 52,
+   "label": "fix-task-44-cleanup (deleted)",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w33:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "w34",
+   "number": 53,
+   "label": "fix-task-44-cleanup (deleted)",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w34:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "w35",
+   "number": 54,
+   "label": "Tasks 45, 46 cache layout import select panel header…",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w35:t1",
+   "agent_status": "idle"
+  },
+  {
+   "workspace_id": "w36",
+   "number": 55,
+   "label": "root",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w36:t1",
+   "agent_status": "idle"
+  },
+  {
+   "workspace_id": "w38",
+   "number": 56,
+   "label": "Task 46 option sorting preview widget policy cache la…",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w38:t1",
+   "agent_status": "idle"
+  },
+  {
+   "workspace_id": "w3A",
+   "number": 57,
+   "label": "Task 47 option sorting preview widg",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w3A:t1",
+   "agent_status": "idle"
+  },
+  {
+   "workspace_id": "w3B",
+   "number": 58,
+   "label": "root",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w3B:t1",
+   "agent_status": "unknown"
+  },
+  {
+   "workspace_id": "w3C",
+   "number": 59,
+   "label": "Task 48 option sorting preview widget policy cache layout…",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w3C:t1",
+   "agent_status": "idle"
+  },
+  {
+   "workspace_id": "w3D",
+   "number": 60,
+   "label": "Task 49 option sorting preview widget p",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w3D:t1",
+   "agent_status": "idle"
+  },
+  {
+   "workspace_id": "w3F",
+   "number": 61,
+   "label": "Task 50",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w3F:t1",
+   "agent_status": "unknown",
+   "worktree": {
+    "repo_key": "/home/u/work/repo-a/.git",
+    "repo_name": "repo-a",
+    "repo_root": "/home/u/work/repo-a",
+    "checkout_path": "/home/u/.worktrees/repo-a/fix-task-5-slug5",
+    "is_linked_worktree": true
+   }
+  },
+  {
+   "workspace_id": "w3H",
+   "number": 62,
+   "label": "Space 51 sorting preview wid",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w3H:t1",
+   "agent_status": "idle"
+  },
+  {
+   "workspace_id": "w3J",
+   "number": 63,
+   "label": "Task 52 option sorting preview widget policy cache lay…",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w3J:t1",
+   "agent_status": "idle"
+  },
+  {
+   "workspace_id": "w3M",
+   "number": 64,
+   "label": "Space 53 sorting preview wid",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w3M:t1",
+   "agent_status": "idle"
+  },
+  {
+   "workspace_id": "w3N",
+   "number": 65,
+   "label": "Task 54 option sorting preview widget policy cache layou…",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w3N:t1",
+   "agent_status": "idle"
+  },
+  {
+   "workspace_id": "w3P",
+   "number": 66,
+   "label": "Task 55 option sorting previ",
+   "focused": true,
+   "pane_count": 2,
+   "tab_count": 1,
+   "active_tab_id": "w3P:t1",
+   "agent_status": "working"
+  },
+  {
+   "workspace_id": "w3Q",
+   "number": 67,
+   "label": "root",
+   "focused": false,
+   "pane_count": 1,
+   "tab_count": 1,
+   "active_tab_id": "w3Q:t1",
+   "agent_status": "idle"
+  }
+ ],
+ "tabs": [
+  {
+   "tab_id": "w1:t1",
+   "workspace_id": "w1",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w2:t1",
+   "workspace_id": "w2",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w3:t1",
+   "workspace_id": "w3",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w4:t1",
+   "workspace_id": "w4",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w9:t1",
+   "workspace_id": "w9",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "wA:t1",
+   "workspace_id": "wA",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "wD:t1",
+   "workspace_id": "wD",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "wE:t1",
+   "workspace_id": "wE",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "wF:t1",
+   "workspace_id": "wF",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "wG:t1",
+   "workspace_id": "wG",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "wK:t1",
+   "workspace_id": "wK",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "wQ:t1",
+   "workspace_id": "wQ",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "wR:t1",
+   "workspace_id": "wR",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "wT:t1",
+   "workspace_id": "wT",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "wV:t1",
+   "workspace_id": "wV",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "wW:t1",
+   "workspace_id": "wW",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "wX:t1",
+   "workspace_id": "wX",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "wZ:t1",
+   "workspace_id": "wZ",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w12:t1",
+   "workspace_id": "w12",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w13:t1",
+   "workspace_id": "w13",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w14:t1",
+   "workspace_id": "w14",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w15:t1",
+   "workspace_id": "w15",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w16:t1",
+   "workspace_id": "w16",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w17:t1",
+   "workspace_id": "w17",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w18:t1",
+   "workspace_id": "w18",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w1C:t1",
+   "workspace_id": "w1C",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w1D:t1",
+   "workspace_id": "w1D",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w11:t1",
+   "workspace_id": "w11",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w1E:t1",
+   "workspace_id": "w1E",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w1F:t1",
+   "workspace_id": "w1F",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w1G:t1",
+   "workspace_id": "w1G",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w1J:t1",
+   "workspace_id": "w1J",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w1K:t1",
+   "workspace_id": "w1K",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w1M:t1",
+   "workspace_id": "w1M",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w1N:t1",
+   "workspace_id": "w1N",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w1R:t1",
+   "workspace_id": "w1R",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w1S:t1",
+   "workspace_id": "w1S",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w1V:t1",
+   "workspace_id": "w1V",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w1W:t1",
+   "workspace_id": "w1W",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w27:t1",
+   "workspace_id": "w27",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w28:t1",
+   "workspace_id": "w28",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w2E:t1",
+   "workspace_id": "w2E",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w2F:t1",
+   "workspace_id": "w2F",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w2J:t1",
+   "workspace_id": "w2J",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "idle"
+  },
+  {
+   "tab_id": "w2N:t1",
+   "workspace_id": "w2N",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w2T:t1",
+   "workspace_id": "w2T",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w2V:t1",
+   "workspace_id": "w2V",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w2W:t1",
+   "workspace_id": "w2W",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "idle"
+  },
+  {
+   "tab_id": "w2Y:t1",
+   "workspace_id": "w2Y",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w2Z:t1",
+   "workspace_id": "w2Z",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w32:t1",
+   "workspace_id": "w32",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w33:t1",
+   "workspace_id": "w33",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w34:t1",
+   "workspace_id": "w34",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w35:t1",
+   "workspace_id": "w35",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "idle"
+  },
+  {
+   "tab_id": "w36:t1",
+   "workspace_id": "w36",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "idle"
+  },
+  {
+   "tab_id": "w38:t1",
+   "workspace_id": "w38",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "idle"
+  },
+  {
+   "tab_id": "w3A:t1",
+   "workspace_id": "w3A",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "idle"
+  },
+  {
+   "tab_id": "w3B:t1",
+   "workspace_id": "w3B",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w3C:t1",
+   "workspace_id": "w3C",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "idle"
+  },
+  {
+   "tab_id": "w3D:t1",
+   "workspace_id": "w3D",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "idle"
+  },
+  {
+   "tab_id": "w3F:t1",
+   "workspace_id": "w3F",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "unknown"
+  },
+  {
+   "tab_id": "w3H:t1",
+   "workspace_id": "w3H",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "idle"
+  },
+  {
+   "tab_id": "w3J:t1",
+   "workspace_id": "w3J",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "idle"
+  },
+  {
+   "tab_id": "w3M:t1",
+   "workspace_id": "w3M",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "idle"
+  },
+  {
+   "tab_id": "w3N:t1",
+   "workspace_id": "w3N",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "idle"
+  },
+  {
+   "tab_id": "w3P:t1",
+   "workspace_id": "w3P",
+   "number": 1,
+   "label": "1",
+   "focused": true,
+   "pane_count": 2,
+   "agent_status": "working"
+  },
+  {
+   "tab_id": "w3Q:t1",
+   "workspace_id": "w3Q",
+   "number": 1,
+   "label": "1",
+   "focused": false,
+   "pane_count": 1,
+   "agent_status": "idle"
+  }
+ ],
+ "panes": [
+  {
+   "pane_id": "w1:p1",
+   "terminal_id": "term_66122ded2bc1e1",
+   "workspace_id": "w1",
+   "tab_id": "w1:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w2:p1",
+   "terminal_id": "term_66122ded2c0132",
+   "workspace_id": "w2",
+   "tab_id": "w2:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w3:p1",
+   "terminal_id": "term_66122ded2c1813",
+   "workspace_id": "w3",
+   "tab_id": "w3:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w4:p1",
+   "terminal_id": "term_66122ded2c2fd4",
+   "workspace_id": "w4",
+   "tab_id": "w4:t1",
+   "focused": false,
+   "cwd": "/home/u/work/repo-a",
+   "foreground_cwd": "/home/u/work/repo-a",
+   "terminal_title": "u@host:~/work/repo-a",
+   "terminal_title_stripped": "u@host:~/work/repo-a",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w9:p1",
+   "terminal_id": "term_66122ded2ea3c9",
+   "workspace_id": "w9",
+   "tab_id": "w9:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "wA:p1",
+   "terminal_id": "term_66122ded2ed18a",
+   "workspace_id": "wA",
+   "tab_id": "wA:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "wD:p1",
+   "terminal_id": "term_66122ded30163d",
+   "workspace_id": "wD",
+   "tab_id": "wD:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "wE:p1",
+   "terminal_id": "term_66122ded3042de",
+   "workspace_id": "wE",
+   "tab_id": "wE:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "wF:p1",
+   "terminal_id": "term_66122ded30f9ff",
+   "workspace_id": "wF",
+   "tab_id": "wF:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "wG:p1",
+   "terminal_id": "term_66122ded3149010",
+   "workspace_id": "wG",
+   "tab_id": "wG:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "wK:p1",
+   "terminal_id": "term_66122ded35ee713",
+   "workspace_id": "wK",
+   "tab_id": "wK:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "wQ:p1",
+   "terminal_id": "term_66122ded390f917",
+   "workspace_id": "wQ",
+   "tab_id": "wQ:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "wR:p1",
+   "terminal_id": "term_66122ded394c918",
+   "workspace_id": "wR",
+   "tab_id": "wR:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "wT:p1",
+   "terminal_id": "term_66122ded3a2181a",
+   "workspace_id": "wT",
+   "tab_id": "wT:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "wV:p1",
+   "terminal_id": "term_66122ded3a7421b",
+   "workspace_id": "wV",
+   "tab_id": "wV:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "wW:p1",
+   "terminal_id": "term_66122ded3b9231c",
+   "workspace_id": "wW",
+   "tab_id": "wW:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "wX:p1",
+   "terminal_id": "term_66122ded3c59a1d",
+   "workspace_id": "wX",
+   "tab_id": "wX:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "wZ:p1",
+   "terminal_id": "term_66122ded3d41c1e",
+   "workspace_id": "wZ",
+   "tab_id": "wZ:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w12:p1",
+   "terminal_id": "term_66122ded4022020",
+   "workspace_id": "w12",
+   "tab_id": "w12:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w13:p1",
+   "terminal_id": "term_66122ded4424521",
+   "workspace_id": "w13",
+   "tab_id": "w13:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w14:p1",
+   "terminal_id": "term_66122ded44d2322",
+   "workspace_id": "w14",
+   "tab_id": "w14:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w15:p1",
+   "terminal_id": "term_66122ded45e4623",
+   "workspace_id": "w15",
+   "tab_id": "w15:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w16:p1",
+   "terminal_id": "term_66122ded47d7b24",
+   "workspace_id": "w16",
+   "tab_id": "w16:t1",
+   "focused": false,
+   "cwd": "/home/u/.worktrees/repo-a/fix-task-1-slug1",
+   "foreground_cwd": "/home/u/.worktrees/repo-a/fix-task-1-slug1",
+   "terminal_title": "u@host:~/.worktrees/repo-a/fix-task-1-slug1",
+   "terminal_title_stripped": "u@host:~/.worktrees/repo-a/fix-task-1-slug1",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w17:p1",
+   "terminal_id": "term_66122ded486f725",
+   "workspace_id": "w17",
+   "tab_id": "w17:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w18:p1",
+   "terminal_id": "term_66122ded4975f26",
+   "workspace_id": "w18",
+   "tab_id": "w18:t1",
+   "focused": false,
+   "cwd": "/home/u/.worktrees/repo-a/fix-task-2-slug2",
+   "foreground_cwd": "/home/u/.worktrees/repo-a/fix-task-2-slug2",
+   "terminal_title": "u@host:~/.worktrees/repo-a/chore-dev-server-perf",
+   "terminal_title_stripped": "u@host:~/.worktrees/repo-a/chore-dev-server-perf",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w1C:p1",
+   "terminal_id": "term_66122ded542a52a",
+   "workspace_id": "w1C",
+   "tab_id": "w1C:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w1D:p1",
+   "terminal_id": "term_66122ded55b7b2b",
+   "workspace_id": "w1D",
+   "tab_id": "w1D:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w11:p1",
+   "terminal_id": "term_66122ded571552c",
+   "workspace_id": "w11",
+   "tab_id": "w11:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w1E:p1",
+   "terminal_id": "term_66122ded57d532d",
+   "workspace_id": "w1E",
+   "tab_id": "w1E:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w1F:p1",
+   "terminal_id": "term_66122ded5903d2e",
+   "workspace_id": "w1F",
+   "tab_id": "w1F:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w1G:p1",
+   "terminal_id": "term_66122ded5b4ff2f",
+   "workspace_id": "w1G",
+   "tab_id": "w1G:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w1J:p1",
+   "terminal_id": "term_66122ded5eed831",
+   "workspace_id": "w1J",
+   "tab_id": "w1J:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w1K:p1",
+   "terminal_id": "term_66122ded603ec32",
+   "workspace_id": "w1K",
+   "tab_id": "w1K:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w1M:p1",
+   "terminal_id": "term_66122ded616c133",
+   "workspace_id": "w1M",
+   "tab_id": "w1M:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w1N:p1",
+   "terminal_id": "term_66122ded6319f34",
+   "workspace_id": "w1N",
+   "tab_id": "w1N:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w1R:p1",
+   "terminal_id": "term_66122ded655ff36",
+   "workspace_id": "w1R",
+   "tab_id": "w1R:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w1S:p1",
+   "terminal_id": "term_66122ded65ce037",
+   "workspace_id": "w1S",
+   "tab_id": "w1S:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w1V:p1",
+   "terminal_id": "term_66122ded6a7f039",
+   "workspace_id": "w1V",
+   "tab_id": "w1V:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w1W:p1",
+   "terminal_id": "term_66122ded6c6423a",
+   "workspace_id": "w1W",
+   "tab_id": "w1W:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w27:p1",
+   "terminal_id": "term_66122ded88b6040",
+   "workspace_id": "w27",
+   "tab_id": "w27:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w28:p1",
+   "terminal_id": "term_66122ded8cae241",
+   "workspace_id": "w28",
+   "tab_id": "w28:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w2E:p1",
+   "terminal_id": "term_66122ded93f3d45",
+   "workspace_id": "w2E",
+   "tab_id": "w2E:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w2F:p1",
+   "terminal_id": "term_66122ded9578f46",
+   "workspace_id": "w2F",
+   "tab_id": "w2F:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w2J:p1",
+   "terminal_id": "term_66122ded9a0db48",
+   "workspace_id": "w2J",
+   "tab_id": "w2J:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/tmp",
+   "agent": "claude",
+   "terminal_title": "✳ Session note 1 import select panel",
+   "terminal_title_stripped": "Session note 1 import select panel",
+   "agent_status": "idle",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 752
+  },
+  {
+   "pane_id": "w2N:p1",
+   "terminal_id": "term_66122ded9b27849",
+   "workspace_id": "w2N",
+   "tab_id": "w2N:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w2T:p1",
+   "terminal_id": "term_66122deda283e4b",
+   "workspace_id": "w2T",
+   "tab_id": "w2T:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w2V:p1",
+   "terminal_id": "term_66122deda7f544c",
+   "workspace_id": "w2V",
+   "tab_id": "w2V:t1",
+   "focused": false,
+   "cwd": "/home/u/.worktrees/repo-a/fix-task-3-slug3",
+   "foreground_cwd": "/home/u/.worktrees/repo-a/fix-task-3-slug3",
+   "terminal_title": "u@host:~/.worktrees/repo-a/fix-finding-edit-clear-lookups",
+   "terminal_title_stripped": "u@host:~/.worktrees/repo-a/fix-finding-edit-clear-lookups",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w2W:p1",
+   "terminal_id": "term_66122dedad0f34d",
+   "workspace_id": "w2W",
+   "tab_id": "w2W:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/tmp",
+   "agent": "claude",
+   "terminal_title": "✳ Session note 2 import s",
+   "terminal_title_stripped": "Session note 2 import s",
+   "agent_status": "idle",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 654
+  },
+  {
+   "pane_id": "w2Y:p1",
+   "terminal_id": "term_66122dedb526e4f",
+   "workspace_id": "w2Y",
+   "tab_id": "w2Y:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w2Z:p1",
+   "terminal_id": "term_66122dedb6b5e50",
+   "workspace_id": "w2Z",
+   "tab_id": "w2Z:t1",
+   "focused": false,
+   "cwd": "/home/u",
+   "foreground_cwd": "/home/u",
+   "terminal_title": "u@host:~",
+   "terminal_title_stripped": "u@host:~",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w32:p1",
+   "terminal_id": "term_66122dedca2ce53",
+   "workspace_id": "w32",
+   "tab_id": "w32:t1",
+   "focused": false,
+   "cwd": "/home/u/.worktrees/repo-a/fix-task-4-slug4",
+   "foreground_cwd": "/home/u/.worktrees/repo-a/fix-task-4-slug4",
+   "terminal_title": "u@host:~/.worktrees/repo-a/fix-task-3-slug3",
+   "terminal_title_stripped": "u@host:~/.worktrees/repo-a/fix-task-3-slug3",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w33:p1",
+   "terminal_id": "term_66122dedcc80954",
+   "workspace_id": "w33",
+   "tab_id": "w33:t1",
+   "focused": false,
+   "cwd": "/home/u/.worktrees/repo-a/fix-task-6-slug6 (deleted)",
+   "foreground_cwd": "/home/u/.worktrees/repo-a/fix-task-6-slug6 (deleted)",
+   "terminal_title": "u@host:~/.worktrees/repo-a/fix-report-renderer-standard-inputs",
+   "terminal_title_stripped": "u@host:~/.worktrees/repo-a/fix-report-renderer-standard-inputs",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w34:p1",
+   "terminal_id": "term_66122df75788e55",
+   "workspace_id": "w34",
+   "tab_id": "w34:t1",
+   "focused": false,
+   "cwd": "/home/u/.worktrees/repo-a/fix-task-6-slug6 (deleted)",
+   "foreground_cwd": "/home/u/.worktrees/repo-a/fix-task-6-slug6 (deleted)",
+   "terminal_title": "u@host:~/.worktrees/repo-a/fix-report-renderer-standard-inputs",
+   "terminal_title_stripped": "u@host:~/.worktrees/repo-a/fix-report-renderer-standard-inputs",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w35:p1",
+   "terminal_id": "term_6612384eeb99d56",
+   "workspace_id": "w35",
+   "tab_id": "w35:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/tmp",
+   "agent": "claude",
+   "terminal_title": "✳ Session note 3 import select pa",
+   "terminal_title_stripped": "Session note 3 import select pa",
+   "agent_status": "idle",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 715
+  },
+  {
+   "pane_id": "w36:p1",
+   "terminal_id": "term_66125503a7e1757",
+   "workspace_id": "w36",
+   "tab_id": "w36:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/tmp",
+   "agent": "claude",
+   "terminal_title": "✳ Claude Code",
+   "terminal_title_stripped": "Claude Code",
+   "agent_status": "idle",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 3
+  },
+  {
+   "pane_id": "w38:p1",
+   "terminal_id": "term_661256e88497459",
+   "workspace_id": "w38",
+   "tab_id": "w38:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/tmp",
+   "agent": "claude",
+   "terminal_title": "✳ Note 4",
+   "terminal_title_stripped": "Note 4",
+   "agent_status": "idle",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 38
+  },
+  {
+   "pane_id": "w3A:p1",
+   "terminal_id": "term_661257cd377455b",
+   "workspace_id": "w3A",
+   "tab_id": "w3A:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/tmp",
+   "agent": "claude",
+   "terminal_title": "✳ Session note 5 import select panel h",
+   "terminal_title_stripped": "Session note 5 import select panel h",
+   "agent_status": "idle",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 174
+  },
+  {
+   "pane_id": "w3B:p1",
+   "terminal_id": "term_66125ab74fbba5c",
+   "workspace_id": "w3B",
+   "tab_id": "w3B:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w3C:p1",
+   "terminal_id": "term_66127f376b8675d",
+   "workspace_id": "w3C",
+   "tab_id": "w3C:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/tmp",
+   "agent": "claude",
+   "terminal_title": "✳ Note 6",
+   "terminal_title_stripped": "Note 6",
+   "agent_status": "idle",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 803
+  },
+  {
+   "pane_id": "w3D:p1",
+   "terminal_id": "term_66127ff95d8ac5e",
+   "workspace_id": "w3D",
+   "tab_id": "w3D:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/tmp",
+   "agent": "claude",
+   "terminal_title": "✳ Session note 7 import select pan",
+   "terminal_title_stripped": "Session note 7 import select pan",
+   "agent_status": "idle",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 429
+  },
+  {
+   "pane_id": "w3F:p1",
+   "terminal_id": "term_661280ae802f060",
+   "workspace_id": "w3F",
+   "tab_id": "w3F:t1",
+   "focused": false,
+   "cwd": "/home/u/.worktrees/repo-a/fix-task-5-slug5",
+   "foreground_cwd": "/home/u/.worktrees/repo-a/fix-task-5-slug5",
+   "terminal_title": "u@host:~/.worktrees/repo-a/fix-task-5-slug5",
+   "terminal_title_stripped": "u@host:~/.worktrees/repo-a/fix-task-5-slug5",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 1
+  },
+  {
+   "pane_id": "w3H:p1",
+   "terminal_id": "term_661287b18d1ca62",
+   "workspace_id": "w3H",
+   "tab_id": "w3H:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/tmp",
+   "agent": "claude",
+   "terminal_title": "✳ Session note 8 import select",
+   "terminal_title_stripped": "Session note 8 import select",
+   "agent_status": "idle",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 20
+  },
+  {
+   "pane_id": "w3J:p1",
+   "terminal_id": "term_661287f4eed1a63",
+   "workspace_id": "w3J",
+   "tab_id": "w3J:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/tmp",
+   "agent": "claude",
+   "terminal_title": "✳ Session note 9 import select pan",
+   "terminal_title_stripped": "Session note 9 import select pan",
+   "agent_status": "idle",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 66
+  },
+  {
+   "pane_id": "w3M:p1",
+   "terminal_id": "term_6612a9e92f74465",
+   "workspace_id": "w3M",
+   "tab_id": "w3M:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/tmp",
+   "agent": "claude",
+   "terminal_title": "✳ Session note 10 select panel",
+   "terminal_title_stripped": "Session note 10 select panel",
+   "agent_status": "idle",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 58
+  },
+  {
+   "pane_id": "w3N:p1",
+   "terminal_id": "term_6612ab847077466",
+   "workspace_id": "w3N",
+   "tab_id": "w3N:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/tmp",
+   "agent": "claude",
+   "terminal_title": "✳ Session note 11",
+   "terminal_title_stripped": "Session note 11",
+   "agent_status": "idle",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 189
+  },
+  {
+   "pane_id": "w3P:p1",
+   "terminal_id": "term_6612ae9763f4067",
+   "workspace_id": "w3P",
+   "tab_id": "w3P:t1",
+   "focused": true,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/tmp",
+   "agent": "claude",
+   "terminal_title": "◑ Session note 12 select pane",
+   "terminal_title_stripped": "◑ Session note 12 select pane",
+   "agent_status": "working",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 68
+   },
+   "revision": 2084
+  },
+  {
+   "pane_id": "w3P:p2",
+   "terminal_id": "term_6612c9349044269",
+   "workspace_id": "w3P",
+   "tab_id": "w3P:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/home/u/work",
+   "terminal_title": "u@host:~/work",
+   "terminal_title_stripped": "u@host:~/work",
+   "agent_status": "unknown",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 566,
+    "viewport_rows": 68
+   },
+   "revision": 3
+  },
+  {
+   "pane_id": "w3Q:p1",
+   "terminal_id": "term_6612c4858fbed68",
+   "workspace_id": "w3Q",
+   "tab_id": "w3Q:t1",
+   "focused": false,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/tmp",
+   "agent": "claude",
+   "terminal_title": "✳ Claude Code",
+   "terminal_title_stripped": "Claude Code",
+   "agent_status": "idle",
+   "scroll": {
+    "offset_from_bottom": 0,
+    "max_offset_from_bottom": 0,
+    "viewport_rows": 70
+   },
+   "revision": 3
+  }
+ ],
+ "layouts": [
+  {
+   "workspace_id": "w1",
+   "tab_id": "w1:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w1:p1",
+   "panes": [
+    {
+     "pane_id": "w1:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w2",
+   "tab_id": "w2:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w2:p1",
+   "panes": [
+    {
+     "pane_id": "w2:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w3",
+   "tab_id": "w3:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w3:p1",
+   "panes": [
+    {
+     "pane_id": "w3:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w4",
+   "tab_id": "w4:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w4:p1",
+   "panes": [
+    {
+     "pane_id": "w4:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w9",
+   "tab_id": "w9:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w9:p1",
+   "panes": [
+    {
+     "pane_id": "w9:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "wA",
+   "tab_id": "wA:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "wA:p1",
+   "panes": [
+    {
+     "pane_id": "wA:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "wD",
+   "tab_id": "wD:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "wD:p1",
+   "panes": [
+    {
+     "pane_id": "wD:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "wE",
+   "tab_id": "wE:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "wE:p1",
+   "panes": [
+    {
+     "pane_id": "wE:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "wF",
+   "tab_id": "wF:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "wF:p1",
+   "panes": [
+    {
+     "pane_id": "wF:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "wG",
+   "tab_id": "wG:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "wG:p1",
+   "panes": [
+    {
+     "pane_id": "wG:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "wK",
+   "tab_id": "wK:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "wK:p1",
+   "panes": [
+    {
+     "pane_id": "wK:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "wQ",
+   "tab_id": "wQ:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "wQ:p1",
+   "panes": [
+    {
+     "pane_id": "wQ:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "wR",
+   "tab_id": "wR:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "wR:p1",
+   "panes": [
+    {
+     "pane_id": "wR:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "wT",
+   "tab_id": "wT:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "wT:p1",
+   "panes": [
+    {
+     "pane_id": "wT:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "wV",
+   "tab_id": "wV:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "wV:p1",
+   "panes": [
+    {
+     "pane_id": "wV:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "wW",
+   "tab_id": "wW:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "wW:p1",
+   "panes": [
+    {
+     "pane_id": "wW:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "wX",
+   "tab_id": "wX:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "wX:p1",
+   "panes": [
+    {
+     "pane_id": "wX:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "wZ",
+   "tab_id": "wZ:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "wZ:p1",
+   "panes": [
+    {
+     "pane_id": "wZ:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w12",
+   "tab_id": "w12:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w12:p1",
+   "panes": [
+    {
+     "pane_id": "w12:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w13",
+   "tab_id": "w13:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w13:p1",
+   "panes": [
+    {
+     "pane_id": "w13:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w14",
+   "tab_id": "w14:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w14:p1",
+   "panes": [
+    {
+     "pane_id": "w14:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w15",
+   "tab_id": "w15:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w15:p1",
+   "panes": [
+    {
+     "pane_id": "w15:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w16",
+   "tab_id": "w16:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w16:p1",
+   "panes": [
+    {
+     "pane_id": "w16:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w17",
+   "tab_id": "w17:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w17:p1",
+   "panes": [
+    {
+     "pane_id": "w17:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w18",
+   "tab_id": "w18:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w18:p1",
+   "panes": [
+    {
+     "pane_id": "w18:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w1C",
+   "tab_id": "w1C:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w1C:p1",
+   "panes": [
+    {
+     "pane_id": "w1C:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w1D",
+   "tab_id": "w1D:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w1D:p1",
+   "panes": [
+    {
+     "pane_id": "w1D:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w11",
+   "tab_id": "w11:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w11:p1",
+   "panes": [
+    {
+     "pane_id": "w11:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w1E",
+   "tab_id": "w1E:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w1E:p1",
+   "panes": [
+    {
+     "pane_id": "w1E:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w1F",
+   "tab_id": "w1F:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w1F:p1",
+   "panes": [
+    {
+     "pane_id": "w1F:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w1G",
+   "tab_id": "w1G:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w1G:p1",
+   "panes": [
+    {
+     "pane_id": "w1G:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w1J",
+   "tab_id": "w1J:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w1J:p1",
+   "panes": [
+    {
+     "pane_id": "w1J:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w1K",
+   "tab_id": "w1K:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w1K:p1",
+   "panes": [
+    {
+     "pane_id": "w1K:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w1M",
+   "tab_id": "w1M:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w1M:p1",
+   "panes": [
+    {
+     "pane_id": "w1M:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w1N",
+   "tab_id": "w1N:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w1N:p1",
+   "panes": [
+    {
+     "pane_id": "w1N:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w1R",
+   "tab_id": "w1R:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w1R:p1",
+   "panes": [
+    {
+     "pane_id": "w1R:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w1S",
+   "tab_id": "w1S:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w1S:p1",
+   "panes": [
+    {
+     "pane_id": "w1S:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w1V",
+   "tab_id": "w1V:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w1V:p1",
+   "panes": [
+    {
+     "pane_id": "w1V:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w1W",
+   "tab_id": "w1W:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w1W:p1",
+   "panes": [
+    {
+     "pane_id": "w1W:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w27",
+   "tab_id": "w27:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w27:p1",
+   "panes": [
+    {
+     "pane_id": "w27:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w28",
+   "tab_id": "w28:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w28:p1",
+   "panes": [
+    {
+     "pane_id": "w28:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w2E",
+   "tab_id": "w2E:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w2E:p1",
+   "panes": [
+    {
+     "pane_id": "w2E:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w2F",
+   "tab_id": "w2F:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w2F:p1",
+   "panes": [
+    {
+     "pane_id": "w2F:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w2J",
+   "tab_id": "w2J:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w2J:p1",
+   "panes": [
+    {
+     "pane_id": "w2J:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w2N",
+   "tab_id": "w2N:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w2N:p1",
+   "panes": [
+    {
+     "pane_id": "w2N:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w2T",
+   "tab_id": "w2T:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w2T:p1",
+   "panes": [
+    {
+     "pane_id": "w2T:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w2V",
+   "tab_id": "w2V:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w2V:p1",
+   "panes": [
+    {
+     "pane_id": "w2V:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w2W",
+   "tab_id": "w2W:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w2W:p1",
+   "panes": [
+    {
+     "pane_id": "w2W:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w2Y",
+   "tab_id": "w2Y:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w2Y:p1",
+   "panes": [
+    {
+     "pane_id": "w2Y:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w2Z",
+   "tab_id": "w2Z:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w2Z:p1",
+   "panes": [
+    {
+     "pane_id": "w2Z:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w32",
+   "tab_id": "w32:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w32:p1",
+   "panes": [
+    {
+     "pane_id": "w32:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w33",
+   "tab_id": "w33:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w33:p1",
+   "panes": [
+    {
+     "pane_id": "w33:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w34",
+   "tab_id": "w34:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w34:p1",
+   "panes": [
+    {
+     "pane_id": "w34:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w35",
+   "tab_id": "w35:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w35:p1",
+   "panes": [
+    {
+     "pane_id": "w35:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w36",
+   "tab_id": "w36:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w36:p1",
+   "panes": [
+    {
+     "pane_id": "w36:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w38",
+   "tab_id": "w38:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w38:p1",
+   "panes": [
+    {
+     "pane_id": "w38:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w3A",
+   "tab_id": "w3A:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w3A:p1",
+   "panes": [
+    {
+     "pane_id": "w3A:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w3B",
+   "tab_id": "w3B:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w3B:p1",
+   "panes": [
+    {
+     "pane_id": "w3B:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w3C",
+   "tab_id": "w3C:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w3C:p1",
+   "panes": [
+    {
+     "pane_id": "w3C:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w3D",
+   "tab_id": "w3D:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w3D:p1",
+   "panes": [
+    {
+     "pane_id": "w3D:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w3F",
+   "tab_id": "w3F:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w3F:p1",
+   "panes": [
+    {
+     "pane_id": "w3F:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w3H",
+   "tab_id": "w3H:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w3H:p1",
+   "panes": [
+    {
+     "pane_id": "w3H:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w3J",
+   "tab_id": "w3J:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w3J:p1",
+   "panes": [
+    {
+     "pane_id": "w3J:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w3M",
+   "tab_id": "w3M:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w3M:p1",
+   "panes": [
+    {
+     "pane_id": "w3M:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w3N",
+   "tab_id": "w3N:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w3N:p1",
+   "panes": [
+    {
+     "pane_id": "w3N:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  },
+  {
+   "workspace_id": "w3P",
+   "tab_id": "w3P:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w3P:p1",
+   "panes": [
+    {
+     "pane_id": "w3P:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 141,
+      "height": 70
+     }
+    },
+    {
+     "pane_id": "w3P:p2",
+     "focused": false,
+     "rect": {
+      "x": 177,
+      "y": 1,
+      "width": 140,
+      "height": 70
+     }
+    }
+   ],
+   "splits": [
+    {
+     "id": "split_0_root",
+     "direction": "right",
+     "ratio": 0.5,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ]
+  },
+  {
+   "workspace_id": "w3Q",
+   "tab_id": "w3Q:t1",
+   "zoomed": false,
+   "area": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+   },
+   "focused_pane_id": "w3Q:p1",
+   "panes": [
+    {
+     "pane_id": "w3Q:p1",
+     "focused": true,
+     "rect": {
+      "x": 36,
+      "y": 1,
+      "width": 281,
+      "height": 70
+     }
+    }
+   ],
+   "splits": []
+  }
+ ],
+ "agents": [
+  {
+   "terminal_id": "term_66122ded9a0db48",
+   "agent": "claude",
+   "terminal_title": "✳ Session note 1 import select panel",
+   "terminal_title_stripped": "Session note 1 import select panel",
+   "agent_status": "idle",
+   "workspace_id": "w2J",
+   "tab_id": "w2J:t1",
+   "pane_id": "w2J:p1",
+   "focused": false,
+   "state_change_seq": 48,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/tmp",
+   "revision": 752
+  },
+  {
+   "terminal_id": "term_66122dedad0f34d",
+   "agent": "claude",
+   "terminal_title": "✳ Session note 2 import s",
+   "terminal_title_stripped": "Session note 2 import s",
+   "agent_status": "idle",
+   "workspace_id": "w2W",
+   "tab_id": "w2W:t1",
+   "pane_id": "w2W:p1",
+   "focused": false,
+   "state_change_seq": 32,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/tmp",
+   "revision": 654
+  },
+  {
+   "terminal_id": "term_6612384eeb99d56",
+   "agent": "claude",
+   "terminal_title": "✳ Session note 3 import select pa",
+   "terminal_title_stripped": "Session note 3 import select pa",
+   "agent_status": "idle",
+   "workspace_id": "w35",
+   "tab_id": "w35:t1",
+   "pane_id": "w35:p1",
+   "focused": false,
+   "state_change_seq": 190,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/tmp",
+   "revision": 715
+  },
+  {
+   "terminal_id": "term_66125503a7e1757",
+   "agent": "claude",
+   "terminal_title": "✳ Claude Code",
+   "terminal_title_stripped": "Claude Code",
+   "agent_status": "idle",
+   "workspace_id": "w36",
+   "tab_id": "w36:t1",
+   "pane_id": "w36:p1",
+   "focused": false,
+   "state_change_seq": 59,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/tmp",
+   "revision": 3
+  },
+  {
+   "terminal_id": "term_661256e88497459",
+   "agent": "claude",
+   "terminal_title": "✳ Note 4",
+   "terminal_title_stripped": "Note 4",
+   "agent_status": "idle",
+   "workspace_id": "w38",
+   "tab_id": "w38:t1",
+   "pane_id": "w38:p1",
+   "focused": false,
+   "state_change_seq": 98,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/tmp",
+   "revision": 38
+  },
+  {
+   "terminal_id": "term_661257cd377455b",
+   "agent": "claude",
+   "terminal_title": "✳ Session note 5 import select panel h",
+   "terminal_title_stripped": "Session note 5 import select panel h",
+   "agent_status": "idle",
+   "workspace_id": "w3A",
+   "tab_id": "w3A:t1",
+   "pane_id": "w3A:p1",
+   "focused": false,
+   "state_change_seq": 152,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/tmp",
+   "revision": 174
+  },
+  {
+   "terminal_id": "term_66127f376b8675d",
+   "agent": "claude",
+   "terminal_title": "✳ Note 6",
+   "terminal_title_stripped": "Note 6",
+   "agent_status": "idle",
+   "workspace_id": "w3C",
+   "tab_id": "w3C:t1",
+   "pane_id": "w3C:p1",
+   "focused": false,
+   "state_change_seq": 231,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/tmp",
+   "revision": 803
+  },
+  {
+   "terminal_id": "term_66127ff95d8ac5e",
+   "agent": "claude",
+   "terminal_title": "✳ Session note 7 import select pan",
+   "terminal_title_stripped": "Session note 7 import select pan",
+   "agent_status": "idle",
+   "workspace_id": "w3D",
+   "tab_id": "w3D:t1",
+   "pane_id": "w3D:p1",
+   "focused": false,
+   "state_change_seq": 196,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/tmp",
+   "revision": 429
+  },
+  {
+   "terminal_id": "term_661287b18d1ca62",
+   "agent": "claude",
+   "terminal_title": "✳ Session note 8 import select",
+   "terminal_title_stripped": "Session note 8 import select",
+   "agent_status": "idle",
+   "workspace_id": "w3H",
+   "tab_id": "w3H:t1",
+   "pane_id": "w3H:p1",
+   "focused": false,
+   "state_change_seq": 150,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/tmp",
+   "revision": 20
+  },
+  {
+   "terminal_id": "term_661287f4eed1a63",
+   "agent": "claude",
+   "terminal_title": "✳ Session note 9 import select pan",
+   "terminal_title_stripped": "Session note 9 import select pan",
+   "agent_status": "idle",
+   "workspace_id": "w3J",
+   "tab_id": "w3J:t1",
+   "pane_id": "w3J:p1",
+   "focused": false,
+   "state_change_seq": 154,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/tmp",
+   "revision": 66
+  },
+  {
+   "terminal_id": "term_6612a9e92f74465",
+   "agent": "claude",
+   "terminal_title": "✳ Session note 10 select panel",
+   "terminal_title_stripped": "Session note 10 select panel",
+   "agent_status": "idle",
+   "workspace_id": "w3M",
+   "tab_id": "w3M:t1",
+   "pane_id": "w3M:p1",
+   "focused": false,
+   "state_change_seq": 166,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/tmp",
+   "revision": 58
+  },
+  {
+   "terminal_id": "term_6612ab847077466",
+   "agent": "claude",
+   "terminal_title": "✳ Session note 11",
+   "terminal_title_stripped": "Session note 11",
+   "agent_status": "idle",
+   "workspace_id": "w3N",
+   "tab_id": "w3N:t1",
+   "pane_id": "w3N:p1",
+   "focused": false,
+   "state_change_seq": 180,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/tmp",
+   "revision": 189
+  },
+  {
+   "terminal_id": "term_6612ae9763f4067",
+   "agent": "claude",
+   "terminal_title": "◑ Session note 12 select pane",
+   "terminal_title_stripped": "◑ Session note 12 select pane",
+   "agent_status": "working",
+   "workspace_id": "w3P",
+   "tab_id": "w3P:t1",
+   "pane_id": "w3P:p1",
+   "focused": true,
+   "state_change_seq": 234,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/tmp",
+   "revision": 2084
+  },
+  {
+   "terminal_id": "term_6612c4858fbed68",
+   "agent": "claude",
+   "terminal_title": "✳ Claude Code",
+   "terminal_title_stripped": "Claude Code",
+   "agent_status": "idle",
+   "workspace_id": "w3Q",
+   "tab_id": "w3Q:t1",
+   "pane_id": "w3Q:p1",
+   "focused": false,
+   "state_change_seq": 200,
+   "cwd": "/home/u/work",
+   "foreground_cwd": "/tmp",
+   "revision": 3
+  }
+ ]
+}

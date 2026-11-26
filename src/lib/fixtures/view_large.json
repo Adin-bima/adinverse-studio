@@ -1,0 +1,1808 @@
+{
+  "name": "work-23-nov",
+  "version": "0.8.0",
+  "protocol": 19,
+  "workspaces": [
+    {
+      "id": "w1",
+      "number": 1,
+      "label": "Space 1 option",
+      "agentStatus": "unknown",
+      "activeTabId": "w1:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w2",
+      "number": 2,
+      "label": "root",
+      "agentStatus": "unknown",
+      "activeTabId": "w2:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w3",
+      "number": 3,
+      "label": "Space 3 option sorting preview wid",
+      "agentStatus": "unknown",
+      "activeTabId": "w3:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w4",
+      "number": 4,
+      "label": "space-4",
+      "agentStatus": "unknown",
+      "activeTabId": "w4:t1",
+      "focused": false,
+      "worktree": {
+        "checkoutPath": "/home/u/work/repo-a",
+        "isLinkedWorktree": false,
+        "repoKey": "/home/u/work/repo-a/.git",
+        "repoName": "repo-a",
+        "repoRoot": "/home/u/work/repo-a"
+      }
+    },
+    {
+      "id": "w9",
+      "number": 5,
+      "label": "Space 5 option sorting previ",
+      "agentStatus": "unknown",
+      "activeTabId": "w9:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "wA",
+      "number": 6,
+      "label": "Space 6 option sorting p",
+      "agentStatus": "unknown",
+      "activeTabId": "wA:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "wD",
+      "number": 7,
+      "label": "root",
+      "agentStatus": "unknown",
+      "activeTabId": "wD:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "wE",
+      "number": 8,
+      "label": "Task 7 dialog option sorting preview widget policy ca…",
+      "agentStatus": "unknown",
+      "activeTabId": "wE:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "wF",
+      "number": 9,
+      "label": "root",
+      "agentStatus": "unknown",
+      "activeTabId": "wF:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "wG",
+      "number": 10,
+      "label": "Task 8 dialog option sorting preview widget policy cach…",
+      "agentStatus": "unknown",
+      "activeTabId": "wG:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "wK",
+      "number": 11,
+      "label": "Space 9 option sorting preview",
+      "agentStatus": "unknown",
+      "activeTabId": "wK:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "wQ",
+      "number": 12,
+      "label": "Task 10 option sorting preview widget policy cache layo…",
+      "agentStatus": "unknown",
+      "activeTabId": "wQ:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "wR",
+      "number": 13,
+      "label": "Task 11 option sorting",
+      "agentStatus": "unknown",
+      "activeTabId": "wR:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "wT",
+      "number": 14,
+      "label": "Space 12 sorting preview wid",
+      "agentStatus": "unknown",
+      "activeTabId": "wT:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "wV",
+      "number": 15,
+      "label": "Task 13 option sorting preview widget policy cache lay",
+      "agentStatus": "unknown",
+      "activeTabId": "wV:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "wW",
+      "number": 16,
+      "label": "Task 7 dialog option sorting preview widget policy ca…",
+      "agentStatus": "unknown",
+      "activeTabId": "wW:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "wX",
+      "number": 17,
+      "label": "Space 14 sorting preview widg",
+      "agentStatus": "unknown",
+      "activeTabId": "wX:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "wZ",
+      "number": 18,
+      "label": "Space 15 sorting preview widget",
+      "agentStatus": "unknown",
+      "activeTabId": "wZ:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w12",
+      "number": 19,
+      "label": "Task 16 option sorting preview widget policy cache l…",
+      "agentStatus": "unknown",
+      "activeTabId": "w12:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w13",
+      "number": 20,
+      "label": "Task 17 option sorting preview widget policy cache…",
+      "agentStatus": "unknown",
+      "activeTabId": "w13:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w14",
+      "number": 21,
+      "label": "root",
+      "agentStatus": "unknown",
+      "activeTabId": "w14:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w15",
+      "number": 22,
+      "label": "Task 18 option sorting preview widget policy cache layo…",
+      "agentStatus": "unknown",
+      "activeTabId": "w15:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w16",
+      "number": 23,
+      "label": "Task 17 option sorting preview widget policy cache…",
+      "agentStatus": "unknown",
+      "activeTabId": "w16:t1",
+      "focused": false,
+      "worktree": {
+        "checkoutPath": "/home/u/.worktrees/repo-a/fix-task-1-slug1",
+        "isLinkedWorktree": true,
+        "repoKey": "/home/u/work/repo-a/.git",
+        "repoName": "repo-a",
+        "repoRoot": "/home/u/work/repo-a"
+      }
+    },
+    {
+      "id": "w17",
+      "number": 24,
+      "label": "Space 19 sorting",
+      "agentStatus": "unknown",
+      "activeTabId": "w17:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w18",
+      "number": 25,
+      "label": "space-20",
+      "agentStatus": "unknown",
+      "activeTabId": "w18:t1",
+      "focused": false,
+      "worktree": {
+        "checkoutPath": "/home/u/.worktrees/repo-a/fix-task-2-slug2",
+        "isLinkedWorktree": true,
+        "repoKey": "/home/u/work/repo-a/.git",
+        "repoName": "repo-a",
+        "repoRoot": "/home/u/work/repo-a"
+      }
+    },
+    {
+      "id": "w1C",
+      "number": 26,
+      "label": "Task 21 option sorting preview widget policy cac…",
+      "agentStatus": "unknown",
+      "activeTabId": "w1C:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w1D",
+      "number": 27,
+      "label": "root",
+      "agentStatus": "unknown",
+      "activeTabId": "w1D:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w11",
+      "number": 28,
+      "label": "Tasks 22, 23 cache layout import select panel hea",
+      "agentStatus": "unknown",
+      "activeTabId": "w11:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w1E",
+      "number": 29,
+      "label": "Space 23 sorting preview widge",
+      "agentStatus": "unknown",
+      "activeTabId": "w1E:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w1F",
+      "number": 30,
+      "label": "root",
+      "agentStatus": "unknown",
+      "activeTabId": "w1F:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w1G",
+      "number": 31,
+      "label": "Space 24 sorting preview widg",
+      "agentStatus": "unknown",
+      "activeTabId": "w1G:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w1J",
+      "number": 32,
+      "label": "Task 25 option sorting preview widget policy cache l",
+      "agentStatus": "unknown",
+      "activeTabId": "w1J:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w1K",
+      "number": 33,
+      "label": "Task 26 option sorting preview widget policy cac",
+      "agentStatus": "unknown",
+      "activeTabId": "w1K:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w1M",
+      "number": 34,
+      "label": "Space 27 sorting preview widget policy cache layou",
+      "agentStatus": "unknown",
+      "activeTabId": "w1M:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w1N",
+      "number": 35,
+      "label": "Task 28 option sorting preview widget pol",
+      "agentStatus": "unknown",
+      "activeTabId": "w1N:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w1R",
+      "number": 36,
+      "label": "Task 29 option sorting preview widget policy ca",
+      "agentStatus": "unknown",
+      "activeTabId": "w1R:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w1S",
+      "number": 37,
+      "label": "Space 30 sorting preview widget",
+      "agentStatus": "unknown",
+      "activeTabId": "w1S:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w1V",
+      "number": 38,
+      "label": "Task 31 option sorting preview widget policy cache l…",
+      "agentStatus": "unknown",
+      "activeTabId": "w1V:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w1W",
+      "number": 39,
+      "label": "Task 32 option sorting preview",
+      "agentStatus": "unknown",
+      "activeTabId": "w1W:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w27",
+      "number": 40,
+      "label": "Task 33 option sorting preview widget policy cache layo…",
+      "agentStatus": "unknown",
+      "activeTabId": "w27:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w28",
+      "number": 41,
+      "label": "Task 34 Dragging option in the system list…",
+      "agentStatus": "unknown",
+      "activeTabId": "w28:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w2E",
+      "number": 42,
+      "label": "Tasks 35, 36 cache layout import select panel header…",
+      "agentStatus": "unknown",
+      "activeTabId": "w2E:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w2F",
+      "number": 43,
+      "label": "Task 36 option sorting preview widget policy cache lay…",
+      "agentStatus": "unknown",
+      "activeTabId": "w2F:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w2J",
+      "number": 44,
+      "label": "Task 11 option sorting",
+      "agentStatus": "idle",
+      "activeTabId": "w2J:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w2N",
+      "number": 45,
+      "label": "Tasks 37, 38 cache layout import select panel header toolbar d",
+      "agentStatus": "unknown",
+      "activeTabId": "w2N:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w2T",
+      "number": 46,
+      "label": "Space 38 sorting preview widg",
+      "agentStatus": "unknown",
+      "activeTabId": "w2T:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w2V",
+      "number": 47,
+      "label": "space-39",
+      "agentStatus": "unknown",
+      "activeTabId": "w2V:t1",
+      "focused": false,
+      "worktree": {
+        "checkoutPath": "/home/u/.worktrees/repo-a/fix-task-3-slug3",
+        "isLinkedWorktree": true,
+        "repoKey": "/home/u/work/repo-a/.git",
+        "repoName": "repo-a",
+        "repoRoot": "/home/u/work/repo-a"
+      }
+    },
+    {
+      "id": "w2W",
+      "number": 48,
+      "label": "Space 40 sorting previe",
+      "agentStatus": "idle",
+      "activeTabId": "w2W:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w2Y",
+      "number": 49,
+      "label": "Tasks 41, 42 cache layout import select panel header toolbar default pagination h",
+      "agentStatus": "unknown",
+      "activeTabId": "w2Y:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w2Z",
+      "number": 50,
+      "label": "Task 42 opt",
+      "agentStatus": "unknown",
+      "activeTabId": "w2Z:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w32",
+      "number": 51,
+      "label": "Task 43",
+      "agentStatus": "unknown",
+      "activeTabId": "w32:t1",
+      "focused": false,
+      "worktree": {
+        "checkoutPath": "/home/u/.worktrees/repo-a/fix-task-4-slug4",
+        "isLinkedWorktree": true,
+        "repoKey": "/home/u/work/repo-a/.git",
+        "repoName": "repo-a",
+        "repoRoot": "/home/u/work/repo-a"
+      }
+    },
+    {
+      "id": "w33",
+      "number": 52,
+      "label": "fix-task-44-cleanup (deleted)",
+      "agentStatus": "unknown",
+      "activeTabId": "w33:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w34",
+      "number": 53,
+      "label": "fix-task-44-cleanup (deleted)",
+      "agentStatus": "unknown",
+      "activeTabId": "w34:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w35",
+      "number": 54,
+      "label": "Tasks 45, 46 cache layout import select panel header…",
+      "agentStatus": "idle",
+      "activeTabId": "w35:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w36",
+      "number": 55,
+      "label": "root",
+      "agentStatus": "idle",
+      "activeTabId": "w36:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w38",
+      "number": 56,
+      "label": "Task 46 option sorting preview widget policy cache la…",
+      "agentStatus": "idle",
+      "activeTabId": "w38:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w3A",
+      "number": 57,
+      "label": "Task 47 option sorting preview widg",
+      "agentStatus": "idle",
+      "activeTabId": "w3A:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w3B",
+      "number": 58,
+      "label": "root",
+      "agentStatus": "unknown",
+      "activeTabId": "w3B:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w3C",
+      "number": 59,
+      "label": "Task 48 option sorting preview widget policy cache layout…",
+      "agentStatus": "idle",
+      "activeTabId": "w3C:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w3D",
+      "number": 60,
+      "label": "Task 49 option sorting preview widget p",
+      "agentStatus": "idle",
+      "activeTabId": "w3D:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w3F",
+      "number": 61,
+      "label": "Task 50",
+      "agentStatus": "unknown",
+      "activeTabId": "w3F:t1",
+      "focused": false,
+      "worktree": {
+        "checkoutPath": "/home/u/.worktrees/repo-a/fix-task-5-slug5",
+        "isLinkedWorktree": true,
+        "repoKey": "/home/u/work/repo-a/.git",
+        "repoName": "repo-a",
+        "repoRoot": "/home/u/work/repo-a"
+      }
+    },
+    {
+      "id": "w3H",
+      "number": 62,
+      "label": "Space 51 sorting preview wid",
+      "agentStatus": "idle",
+      "activeTabId": "w3H:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w3J",
+      "number": 63,
+      "label": "Task 52 option sorting preview widget policy cache lay…",
+      "agentStatus": "idle",
+      "activeTabId": "w3J:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w3M",
+      "number": 64,
+      "label": "Space 53 sorting preview wid",
+      "agentStatus": "idle",
+      "activeTabId": "w3M:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w3N",
+      "number": 65,
+      "label": "Task 54 option sorting preview widget policy cache layou…",
+      "agentStatus": "idle",
+      "activeTabId": "w3N:t1",
+      "focused": false,
+      "worktree": null
+    },
+    {
+      "id": "w3P",
+      "number": 66,
+      "label": "Task 55 option sorting previ",
+      "agentStatus": "working",
+      "activeTabId": "w3P:t1",
+      "focused": true,
+      "worktree": null
+    },
+    {
+      "id": "w3Q",
+      "number": 67,
+      "label": "root",
+      "agentStatus": "idle",
+      "activeTabId": "w3Q:t1",
+      "focused": false,
+      "worktree": null
+    }
+  ],
+  "tabs": [
+    {
+      "id": "w1:t1",
+      "workspaceId": "w1",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w2:t1",
+      "workspaceId": "w2",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w3:t1",
+      "workspaceId": "w3",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w4:t1",
+      "workspaceId": "w4",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w9:t1",
+      "workspaceId": "w9",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "wA:t1",
+      "workspaceId": "wA",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "wD:t1",
+      "workspaceId": "wD",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "wE:t1",
+      "workspaceId": "wE",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "wF:t1",
+      "workspaceId": "wF",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "wG:t1",
+      "workspaceId": "wG",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "wK:t1",
+      "workspaceId": "wK",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "wQ:t1",
+      "workspaceId": "wQ",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "wR:t1",
+      "workspaceId": "wR",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "wT:t1",
+      "workspaceId": "wT",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "wV:t1",
+      "workspaceId": "wV",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "wW:t1",
+      "workspaceId": "wW",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "wX:t1",
+      "workspaceId": "wX",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "wZ:t1",
+      "workspaceId": "wZ",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w12:t1",
+      "workspaceId": "w12",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w13:t1",
+      "workspaceId": "w13",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w14:t1",
+      "workspaceId": "w14",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w15:t1",
+      "workspaceId": "w15",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w16:t1",
+      "workspaceId": "w16",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w17:t1",
+      "workspaceId": "w17",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w18:t1",
+      "workspaceId": "w18",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w1C:t1",
+      "workspaceId": "w1C",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w1D:t1",
+      "workspaceId": "w1D",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w11:t1",
+      "workspaceId": "w11",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w1E:t1",
+      "workspaceId": "w1E",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w1F:t1",
+      "workspaceId": "w1F",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w1G:t1",
+      "workspaceId": "w1G",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w1J:t1",
+      "workspaceId": "w1J",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w1K:t1",
+      "workspaceId": "w1K",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w1M:t1",
+      "workspaceId": "w1M",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w1N:t1",
+      "workspaceId": "w1N",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w1R:t1",
+      "workspaceId": "w1R",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w1S:t1",
+      "workspaceId": "w1S",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w1V:t1",
+      "workspaceId": "w1V",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w1W:t1",
+      "workspaceId": "w1W",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w27:t1",
+      "workspaceId": "w27",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w28:t1",
+      "workspaceId": "w28",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w2E:t1",
+      "workspaceId": "w2E",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w2F:t1",
+      "workspaceId": "w2F",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w2J:t1",
+      "workspaceId": "w2J",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w2N:t1",
+      "workspaceId": "w2N",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w2T:t1",
+      "workspaceId": "w2T",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w2V:t1",
+      "workspaceId": "w2V",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w2W:t1",
+      "workspaceId": "w2W",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w2Y:t1",
+      "workspaceId": "w2Y",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w2Z:t1",
+      "workspaceId": "w2Z",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w32:t1",
+      "workspaceId": "w32",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w33:t1",
+      "workspaceId": "w33",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w34:t1",
+      "workspaceId": "w34",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w35:t1",
+      "workspaceId": "w35",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w36:t1",
+      "workspaceId": "w36",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w38:t1",
+      "workspaceId": "w38",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w3A:t1",
+      "workspaceId": "w3A",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w3B:t1",
+      "workspaceId": "w3B",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w3C:t1",
+      "workspaceId": "w3C",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w3D:t1",
+      "workspaceId": "w3D",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w3F:t1",
+      "workspaceId": "w3F",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w3H:t1",
+      "workspaceId": "w3H",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w3J:t1",
+      "workspaceId": "w3J",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w3M:t1",
+      "workspaceId": "w3M",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w3N:t1",
+      "workspaceId": "w3N",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    },
+    {
+      "id": "w3P:t1",
+      "workspaceId": "w3P",
+      "label": "1",
+      "number": 1,
+      "paneCount": 2
+    },
+    {
+      "id": "w3Q:t1",
+      "workspaceId": "w3Q",
+      "label": "1",
+      "number": 1,
+      "paneCount": 1
+    }
+  ],
+  "panes": [
+    {
+      "id": "w1:p1",
+      "tabId": "w1:t1",
+      "workspaceId": "w1",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w2:p1",
+      "tabId": "w2:t1",
+      "workspaceId": "w2",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w3:p1",
+      "tabId": "w3:t1",
+      "workspaceId": "w3",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w4:p1",
+      "tabId": "w4:t1",
+      "workspaceId": "w4",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work/repo-a"
+    },
+    {
+      "id": "w9:p1",
+      "tabId": "w9:t1",
+      "workspaceId": "w9",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "wA:p1",
+      "tabId": "wA:t1",
+      "workspaceId": "wA",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "wD:p1",
+      "tabId": "wD:t1",
+      "workspaceId": "wD",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "wE:p1",
+      "tabId": "wE:t1",
+      "workspaceId": "wE",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "wF:p1",
+      "tabId": "wF:t1",
+      "workspaceId": "wF",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "wG:p1",
+      "tabId": "wG:t1",
+      "workspaceId": "wG",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "wK:p1",
+      "tabId": "wK:t1",
+      "workspaceId": "wK",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "wQ:p1",
+      "tabId": "wQ:t1",
+      "workspaceId": "wQ",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "wR:p1",
+      "tabId": "wR:t1",
+      "workspaceId": "wR",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "wT:p1",
+      "tabId": "wT:t1",
+      "workspaceId": "wT",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "wV:p1",
+      "tabId": "wV:t1",
+      "workspaceId": "wV",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "wW:p1",
+      "tabId": "wW:t1",
+      "workspaceId": "wW",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "wX:p1",
+      "tabId": "wX:t1",
+      "workspaceId": "wX",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "wZ:p1",
+      "tabId": "wZ:t1",
+      "workspaceId": "wZ",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w12:p1",
+      "tabId": "w12:t1",
+      "workspaceId": "w12",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w13:p1",
+      "tabId": "w13:t1",
+      "workspaceId": "w13",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w14:p1",
+      "tabId": "w14:t1",
+      "workspaceId": "w14",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w15:p1",
+      "tabId": "w15:t1",
+      "workspaceId": "w15",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w16:p1",
+      "tabId": "w16:t1",
+      "workspaceId": "w16",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/.worktrees/repo-a/fix-task-1-slug1"
+    },
+    {
+      "id": "w17:p1",
+      "tabId": "w17:t1",
+      "workspaceId": "w17",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w18:p1",
+      "tabId": "w18:t1",
+      "workspaceId": "w18",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/.worktrees/repo-a/fix-task-2-slug2"
+    },
+    {
+      "id": "w1C:p1",
+      "tabId": "w1C:t1",
+      "workspaceId": "w1C",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w1D:p1",
+      "tabId": "w1D:t1",
+      "workspaceId": "w1D",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w11:p1",
+      "tabId": "w11:t1",
+      "workspaceId": "w11",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w1E:p1",
+      "tabId": "w1E:t1",
+      "workspaceId": "w1E",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w1F:p1",
+      "tabId": "w1F:t1",
+      "workspaceId": "w1F",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w1G:p1",
+      "tabId": "w1G:t1",
+      "workspaceId": "w1G",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w1J:p1",
+      "tabId": "w1J:t1",
+      "workspaceId": "w1J",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w1K:p1",
+      "tabId": "w1K:t1",
+      "workspaceId": "w1K",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w1M:p1",
+      "tabId": "w1M:t1",
+      "workspaceId": "w1M",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w1N:p1",
+      "tabId": "w1N:t1",
+      "workspaceId": "w1N",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w1R:p1",
+      "tabId": "w1R:t1",
+      "workspaceId": "w1R",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w1S:p1",
+      "tabId": "w1S:t1",
+      "workspaceId": "w1S",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w1V:p1",
+      "tabId": "w1V:t1",
+      "workspaceId": "w1V",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w1W:p1",
+      "tabId": "w1W:t1",
+      "workspaceId": "w1W",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w27:p1",
+      "tabId": "w27:t1",
+      "workspaceId": "w27",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w28:p1",
+      "tabId": "w28:t1",
+      "workspaceId": "w28",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w2E:p1",
+      "tabId": "w2E:t1",
+      "workspaceId": "w2E",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w2F:p1",
+      "tabId": "w2F:t1",
+      "workspaceId": "w2F",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w2J:p1",
+      "tabId": "w2J:t1",
+      "workspaceId": "w2J",
+      "agent": "claude",
+      "agentStatus": "idle",
+      "title": "Session note 1 import select panel",
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w2N:p1",
+      "tabId": "w2N:t1",
+      "workspaceId": "w2N",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w2T:p1",
+      "tabId": "w2T:t1",
+      "workspaceId": "w2T",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w2V:p1",
+      "tabId": "w2V:t1",
+      "workspaceId": "w2V",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/.worktrees/repo-a/fix-task-3-slug3"
+    },
+    {
+      "id": "w2W:p1",
+      "tabId": "w2W:t1",
+      "workspaceId": "w2W",
+      "agent": "claude",
+      "agentStatus": "idle",
+      "title": "Session note 2 import s",
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w2Y:p1",
+      "tabId": "w2Y:t1",
+      "workspaceId": "w2Y",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w2Z:p1",
+      "tabId": "w2Z:t1",
+      "workspaceId": "w2Z",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u"
+    },
+    {
+      "id": "w32:p1",
+      "tabId": "w32:t1",
+      "workspaceId": "w32",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/.worktrees/repo-a/fix-task-4-slug4"
+    },
+    {
+      "id": "w33:p1",
+      "tabId": "w33:t1",
+      "workspaceId": "w33",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/.worktrees/repo-a/fix-task-6-slug6 (deleted)"
+    },
+    {
+      "id": "w34:p1",
+      "tabId": "w34:t1",
+      "workspaceId": "w34",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/.worktrees/repo-a/fix-task-6-slug6 (deleted)"
+    },
+    {
+      "id": "w35:p1",
+      "tabId": "w35:t1",
+      "workspaceId": "w35",
+      "agent": "claude",
+      "agentStatus": "idle",
+      "title": "Session note 3 import select pa",
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w36:p1",
+      "tabId": "w36:t1",
+      "workspaceId": "w36",
+      "agent": "claude",
+      "agentStatus": "idle",
+      "title": "Claude Code",
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w38:p1",
+      "tabId": "w38:t1",
+      "workspaceId": "w38",
+      "agent": "claude",
+      "agentStatus": "idle",
+      "title": "Note 4",
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w3A:p1",
+      "tabId": "w3A:t1",
+      "workspaceId": "w3A",
+      "agent": "claude",
+      "agentStatus": "idle",
+      "title": "Session note 5 import select panel h",
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w3B:p1",
+      "tabId": "w3B:t1",
+      "workspaceId": "w3B",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w3C:p1",
+      "tabId": "w3C:t1",
+      "workspaceId": "w3C",
+      "agent": "claude",
+      "agentStatus": "idle",
+      "title": "Note 6",
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w3D:p1",
+      "tabId": "w3D:t1",
+      "workspaceId": "w3D",
+      "agent": "claude",
+      "agentStatus": "idle",
+      "title": "Session note 7 import select pan",
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w3F:p1",
+      "tabId": "w3F:t1",
+      "workspaceId": "w3F",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/.worktrees/repo-a/fix-task-5-slug5"
+    },
+    {
+      "id": "w3H:p1",
+      "tabId": "w3H:t1",
+      "workspaceId": "w3H",
+      "agent": "claude",
+      "agentStatus": "idle",
+      "title": "Session note 8 import select",
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w3J:p1",
+      "tabId": "w3J:t1",
+      "workspaceId": "w3J",
+      "agent": "claude",
+      "agentStatus": "idle",
+      "title": "Session note 9 import select pan",
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w3M:p1",
+      "tabId": "w3M:t1",
+      "workspaceId": "w3M",
+      "agent": "claude",
+      "agentStatus": "idle",
+      "title": "Session note 10 select panel",
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w3N:p1",
+      "tabId": "w3N:t1",
+      "workspaceId": "w3N",
+      "agent": "claude",
+      "agentStatus": "idle",
+      "title": "Session note 11",
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w3P:p1",
+      "tabId": "w3P:t1",
+      "workspaceId": "w3P",
+      "agent": "claude",
+      "agentStatus": "working",
+      "title": "◑ Session note 12 select pane",
+      "focused": true,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w3P:p2",
+      "tabId": "w3P:t1",
+      "workspaceId": "w3P",
+      "agent": null,
+      "agentStatus": "unknown",
+      "title": null,
+      "focused": false,
+      "cwd": "/home/u/work"
+    },
+    {
+      "id": "w3Q:p1",
+      "tabId": "w3Q:t1",
+      "workspaceId": "w3Q",
+      "agent": "claude",
+      "agentStatus": "idle",
+      "title": "Claude Code",
+      "focused": false,
+      "cwd": "/home/u/work"
+    }
+  ],
+  "focusedWorkspaceId": "w3P",
+  "focusedTabId": "w3P:t1",
+  "focusedPaneId": "w3P:p1",
+  "layoutArea": {
+    "x": 36,
+    "y": 1,
+    "width": 281,
+    "height": 70
+  }
+}

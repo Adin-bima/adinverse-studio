@@ -1,0 +1,142 @@
+:root {
+	--bg: #121614;
+	--chrome: #1a201d;
+	--tab-active: #2c3631;
+	--line: #2e3833;
+	--text: #dfe6e1;
+	--dim: #9aa7a0;
+	--ok: #4fbf86;
+	--working: #6aa8f0;
+	--warn: #e0b04a;
+	--sans: 'IBM Plex Sans', system-ui, sans-serif;
+	--mono: 'JetBrains Mono', ui-monospace, monospace;
+	color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+	height: 100%;
+	margin: 0;
+}
+
+body {
+	background: var(--bg);
+	color: var(--text);
+	font-family: var(--sans);
+	font-size: 13px;
+	line-height: 1.4;
+	overflow: hidden;
+	-webkit-font-smoothing: antialiased;
+}
+
+[hidden] {
+	display: none !important;
+}
+
+button:focus-visible {
+	outline: 2px solid var(--working);
+	outline-offset: 1px;
+}
+
+button.primary {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 7px 14px;
+	border: 0;
+	border-radius: 6px;
+	background: var(--ok);
+	color: #0d1a13;
+	font: inherit;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+button.primary:hover {
+	filter: brightness(1.08);
+}
+
+button.primary:disabled {
+	opacity: 0.6;
+	cursor: default;
+}
+
+/* Status dot: session status or agent status. */
+.dot {
+	display: inline-block;
+	flex-shrink: 0;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: var(--dim);
+}
+.dot.running,
+.dot.idle,
+.dot.done {
+	background: var(--ok);
+}
+.dot.connecting,
+.dot.working {
+	background: var(--working);
+}
+.dot.error,
+.dot.blocked {
+	background: var(--warn);
+}
+.dot.stopped {
+	background: transparent;
+	box-shadow: inset 0 0 0 1.5px var(--dim);
+}
+
+.sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	padding: 0;
+	margin: -1px;
+	overflow: hidden;
+	clip: rect(0, 0, 0, 0);
+	white-space: nowrap;
+	border: 0;
+}
+
+/* Agent status marker: shape and colour both carry the status (spec point 22). */
+.marker {
+	display: inline-block;
+	flex-shrink: 0;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+}
+.marker.working {
+	background: var(--working);
+	animation: marker-pulse 2s ease-in-out infinite;
+}
+.marker.blocked {
+	background: var(--warn);
+}
+.marker.idle,
+.marker.done {
+	background: var(--ok);
+}
+.marker.none {
+	background: transparent;
+	box-shadow: inset 0 0 0 1.5px var(--dim);
+}
+@keyframes marker-pulse {
+	50% {
+		opacity: 0.35;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.marker.working {
+		animation: none;
+	}
+}

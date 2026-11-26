@@ -1,0 +1,101 @@
+<script lang="ts">
+	import { HugeiconsIcon } from '@hugeicons/svelte';
+	import { Alert02Icon } from '@hugeicons/core-free-icons';
+	import { active, statuses, views } from '../lib/stores';
+
+	const TESTED_PROTOCOL = 19;
+
+	const view = $derived($active ? $views[$active] : undefined);
+	const st = $derived($active ? $statuses[$active] : undefined);
+
+	const socketText = $derived.by(() => {
+		switch (st?.status) {
+			case 'running':
+				return 'tersambung';
+			case 'connecting':
+				return 'menyambung…';
+			case 'stopped':
+				return 'berhenti';
+			case 'error':
+				return st.message ? `error: ${st.message}` : 'error';
+			default:
+				return '';
+		}
+	});
+
+	const space = $derived(view?.workspaces.find((w) => w.id === view.focusedWorkspaceId));
+	const focusedPane = $derived(view?.panes.find((p) => p.id === view.focusedPaneId));
+	const checkout = $derived(space?.worktree?.checkoutPath ?? focusedPane?.cwd ?? null);
+	const tab = $derived(view?.tabs.find((t) => t.id === view.focusedTabId));
+	const paneNumber = $derived.by(() => {
+		if (!view || !focusedPane) return null;
+		const i = view.panes.filter((p) => p.tabId === focusedPane.tabId).indexOf(focusedPane);
+		return i >= 0 ? i + 1 : null;
+	});
+</script>
+
+<footer class="status">
+	{#if $active}
+		<span class="item strong">{$active}</span>
+		<span class="item"><span class="dot {st?.status ?? 'stopped'}"></span>{socketText}</span>
+		{#if checkout}
+			<span class="item mono path">{checkout}</span>
+		{/if}
+		{#if tab}
+			<span class="item mono">tab {tab.number}{paneNumber !== null ? ` · pane ${paneNumber} fokus` : ''}</span>
+		{/if}
+		<span class="spacer"></span>
+		{#if view}
+			{#if view.protocol !== TESTED_PROTOCOL}
+				<span class="item warn">
+					<HugeiconsIcon icon={Alert02Icon} size={16} strokeWidth={1.8} />
+					herdr {view.version ?? '?'} · protocol {view.protocol} belum dites (dites: {TESTED_PROTOCOL})
+				</span>
+			{:else}
+				<span class="item mono">herdr {view.version ?? '?'} · protocol {view.protocol}</span>
+			{/if}
+		{/if}
+	{/if}
+</footer>
+
+<style>
+	.status {
+		display: flex;
+		align-items: center;
+		gap: 16px;
+		height: 26px;
+		padding: 0 12px;
+		background: var(--chrome);
+		border-top: 1px solid var(--line);
+		color: var(--dim);
+		font-size: 12px;
+		flex-shrink: 0;
+		white-space: nowrap;
+		overflow: hidden;
+	}
+	.item {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+	}
+	.strong {
+		color: var(--text);
+		font-weight: 500;
+	}
+	.mono {
+		font-family: var(--mono);
+		font-size: 11px;
+	}
+	.path {
+		min-width: 0;
+		overflow: hidden;
+		direction: rtl;
+		text-align: left;
+	}
+	.spacer {
+		flex: 1;
+	}
+	.warn {
+		color: var(--warn);
+	}
+</style>

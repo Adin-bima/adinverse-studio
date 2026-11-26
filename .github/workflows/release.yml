@@ -1,0 +1,145 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  create-release:
+    name: create draft release
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify tag matches app version
+        run: |
+          test "${GITHUB_REF_NAME}" = "v$(jq -r .version src-tauri/tauri.conf.json)" || {
+            echo "Tag ${GITHUB_REF_NAME} does not match version in src-tauri/tauri.conf.json" >&2
+            exit 1
+          }
+
+      - name: Create draft release if missing
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          PRE=""
+          case "$VERSION" in *-*) PRE="--prerelease" ;; esac
+          gh release view "${GITHUB_REF_NAME}" --repo "${{ github.repository }}" >/dev/null 2>&1 || \
+            gh release create "${GITHUB_REF_NAME}" --repo "${{ github.repository }}" --draft $PRE --title "Herdr Shell ${GITHUB_REF_NAME}" --notes ""
+
+  release:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    needs: create-release
+    env:
+      HAS_APPLE_CERT: ${{ secrets.APPLE_CERTIFICATE != '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux
+            os: ubuntu-22.04
+            args: --bundles deb,appimage
+            rust_targets: ''
+          - name: windows
+            os: windows-2022
+            args: --bundles nsis,msi
+            rust_targets: ''
+          - name: macos-arm64
+            os: macos-14
+            args: --target aarch64-apple-darwin --bundles dmg
+            rust_targets: aarch64-apple-darwin
+          - name: macos-x64
+            os: macos-14
+            args: --target x86_64-apple-darwin --bundles dmg
+            rust_targets: x86_64-apple-darwin
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_targets }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf build-essential libssl-dev libxdo-dev
+
+      - run: pnpm install --frozen-lockfile
+
+      # Without APPLE_CERTIFICATE the ad-hoc identity "-" is used; Windows builds are unsigned.
+      - name: Build and upload (paid Apple signing)
+        if: env.HAS_APPLE_CERT == 'true'
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY || '-' }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: Herdr Shell ${{ github.ref_name }}
+          releaseDraft: true
+          includeUpdaterJson: false
+          args: ${{ matrix.args }}
+
+      - name: Build and upload (ad-hoc / unsigned)
+        if: env.HAS_APPLE_CERT != 'true'
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPLE_SIGNING_IDENTITY: '-'
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: Herdr Shell ${{ github.ref_name }}
+          releaseDraft: true
+          includeUpdaterJson: false
+          args: ${{ matrix.args }}
+
+      - name: Build portable zip and upload
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ver = "${{ github.ref_name }}".TrimStart("v")
+          $dir = "portable"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item src-tauri\target\release\herdr-shell.exe $dir\
+          @"
+          Herdr Shell (portable)
+
+          Jalankan herdr-shell.exe langsung, tanpa instalasi.
+          Butuh WebView2 (bawaan Windows 10/11) dan herdr >= 0.8.0.
+          Jika SmartScreen muncul: More info > Run anyway.
+          "@ | Set-Content $dir\README-portable.txt
+          $zip = "herdr-shell_${ver}_windows_x64_portable.zip"
+          Compress-Archive -Path $dir\* -DestinationPath $zip
+          gh release upload "${{ github.ref_name }}" $zip --clobber
+
+  finalize:
+    name: draft ready
+    runs-on: ubuntu-22.04
+    needs: release
+    steps:
+      - name: Note draft state
+        run: echo "Draft release ${GITHUB_REF_NAME} is complete. Review assets and publish manually."

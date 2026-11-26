@@ -1,0 +1,10 @@
+node_modules
+dist
+.DS_Store
+.env
+.env.*
+!.env.example
+*.timestamp-*
+__pycache__
+src-tauri/target
+src-tauri/gen/schemas

@@ -1,0 +1,78 @@
+import { describe, expect, test } from 'vitest';
+import { matchShortcut } from './shortcuts';
+
+type Ev = Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'metaKey'>;
+
+// Ctrl+Shift baseline; tests override modifiers per case.
+const k = (key: string, code: string): Ev => ({
+	key,
+	code,
+	ctrlKey: true,
+	shiftKey: true,
+	altKey: false,
+	metaKey: false
+});
+
+describe('matchShortcut', () => {
+	test('ctrl+shift only', () => {
+		expect(matchShortcut(k('T', 'KeyT'), 'other')).toEqual({ kind: 'newSession' });
+		expect(matchShortcut({ ...k('T', 'KeyT'), ctrlKey: false, metaKey: true }, 'mac')).toEqual({
+			kind: 'newSession'
+		});
+		expect(matchShortcut(k('T', 'KeyT'), 'mac')).toBeNull();
+		expect(matchShortcut(k('!', 'Digit1'), 'other')).toEqual({ kind: 'gotoTab', index: 0 });
+		expect(matchShortcut(k('C', 'KeyC'), 'other')).toBeNull();
+		expect(matchShortcut({ ...k('T', 'KeyT'), altKey: true }, 'other')).toBeNull();
+		expect(
+			matchShortcut(
+				{ key: 't', code: 'KeyT', ctrlKey: true, shiftKey: false, altKey: false, metaKey: false },
+				'other'
+			)
+		).toBeNull();
+	});
+
+	test('ctrl+shift+C and ctrl+shift+V stay with the terminal', () => {
+		expect(matchShortcut(k('C', 'KeyC'), 'other')).toBeNull();
+		expect(matchShortcut(k('V', 'KeyV'), 'other')).toBeNull();
+	});
+
+	test('other: rejects meta and alt', () => {
+		expect(matchShortcut({ ...k('T', 'KeyT'), metaKey: true }, 'other')).toBeNull();
+		expect(matchShortcut({ ...k('T', 'KeyT'), altKey: true }, 'other')).toBeNull();
+	});
+
+	test('other: matches every action key', () => {
+		expect(matchShortcut(k('W', 'KeyW'), 'other')).toEqual({ kind: 'closeTab' });
+		expect(matchShortcut(k('F', 'KeyF'), 'other')).toEqual({ kind: 'search' });
+		expect(matchShortcut(k('A', 'KeyA'), 'other')).toEqual({ kind: 'nextWaiting' });
+		expect(matchShortcut(k('B', 'KeyB'), 'other')).toEqual({ kind: 'toggleSidebar' });
+		expect(matchShortcut(k('PageDown', 'PageDown'), 'other')).toEqual({ kind: 'nextTab' });
+		expect(matchShortcut(k('PageUp', 'PageUp'), 'other')).toEqual({ kind: 'prevTab' });
+		expect(matchShortcut(k('!', 'Digit9'), 'other')).toEqual({ kind: 'gotoTab', index: 8 });
+	});
+
+	test('matches on e.code, not e.key', () => {
+		expect(matchShortcut(k('Τ', 'KeyT'), 'other')).toEqual({ kind: 'newSession' });
+		expect(matchShortcut(k('t', 'KeyX'), 'other')).toBeNull();
+	});
+
+	test('mac: Meta+Shift matches, Ctrl or Alt rejects', () => {
+		const meta = { ...k('T', 'KeyT'), ctrlKey: false, metaKey: true };
+		expect(matchShortcut(meta, 'mac')).toEqual({ kind: 'newSession' });
+		expect(matchShortcut({ ...meta, ctrlKey: true }, 'mac')).toBeNull();
+		expect(matchShortcut({ ...meta, altKey: true }, 'mac')).toBeNull();
+		expect(matchShortcut(k('T', 'KeyT'), 'mac')).toBeNull();
+	});
+
+	test('mac: action keys', () => {
+		const meta = (key: string, code: string): Ev => ({ ...k(key, code), ctrlKey: false, metaKey: true });
+		expect(matchShortcut(meta('W', 'KeyW'), 'mac')).toEqual({ kind: 'closeTab' });
+		expect(matchShortcut(meta('F', 'KeyF'), 'mac')).toEqual({ kind: 'search' });
+		expect(matchShortcut(meta('A', 'KeyA'), 'mac')).toEqual({ kind: 'nextWaiting' });
+		expect(matchShortcut(meta('B', 'KeyB'), 'mac')).toEqual({ kind: 'toggleSidebar' });
+		expect(matchShortcut(meta('PageDown', 'PageDown'), 'mac')).toEqual({ kind: 'nextTab' });
+		expect(matchShortcut(meta('PageUp', 'PageUp'), 'mac')).toEqual({ kind: 'prevTab' });
+		expect(matchShortcut(meta('!', 'Digit1'), 'mac')).toEqual({ kind: 'gotoTab', index: 0 });
+		expect(matchShortcut(meta('C', 'KeyC'), 'mac')).toBeNull();
+	});
+});
