@@ -1,6 +1,8 @@
 <script lang="ts">
 	import type { AgentRow } from '../lib/agents';
+	import { isUnseen, unseenText } from '../lib/seen';
 	import { statusMarker } from '../lib/sidebar';
+	import { seenMap, views } from '../lib/stores';
 	import type { AgentStatus } from '../lib/types';
 
 	let {
@@ -12,6 +14,10 @@
 		$props();
 
 	const marker = $derived(statusMarker(status));
+	function unseenRow(r: AgentRow): boolean {
+		const pane = $views[r.session]?.panes.find((p) => p.id === r.paneId);
+		return !!pane && isUnseen(pane, $seenMap[r.session]?.[r.paneId]);
+	}
 	const headingId = $derived(`agents-${status}`);
 </script>
 
@@ -22,9 +28,10 @@
 	{:else}
 		<ul>
 			{#each rows as r (`${r.session}/${r.paneId}`)}
+				{@const unseen = unseenRow(r)}
 				<li>
-					<button class="agent" title={marker.text} onclick={() => onPick(r)}>
-						<span class="marker {marker.kind}" aria-hidden="true"></span>
+					<button class="agent" title={unseenText(marker.text, unseen)} onclick={() => onPick(r)}>
+						<span class="marker {marker.kind}" class:unseen aria-hidden="true"></span>
 						<span class="text">
 							<span class="desc" class:strong={status === 'blocked'}>{r.description}</span>
 							<span class="where">{r.session} › {r.spaceName}</span>

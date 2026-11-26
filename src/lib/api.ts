@@ -1,6 +1,13 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import type { SessionView } from './types';
+import { openUrl } from '@tauri-apps/plugin-opener';
+import { isSafeExternal } from './links';
+import { toast } from './toast';
+import type { DirChangedEvent, FileChangedEvent, FileContent, FsEntry, GitMark, SessionView } from './types';
+import type { Reminder } from './reminders';
+import type { LimitEvent, Limits } from './limits';
+import type { MemorySample, MemoryStatus } from './memory';
+import type { QueueFile, QueuedTask, TaskSpec } from './queue';
 
 export type SessionInfo = {
 	name: string;
@@ -9,12 +16,36 @@ export type SessionInfo = {
 	socket: string;
 };
 
+/** `path`: the space's folder when it was saved; missing in entries from older versions. */
+export type FavSpace = { session: string; workspaceId: string; label: string; path?: string };
+export type FavSession = { name: string; autoOpen: boolean };
+/** A layout tree without pane ids. */
+export type SavedLayout = { name: string; root: unknown };
+
 export type Persisted = {
 	openTabs: string[];
 	active: string | null;
 	collapsed: Record<string, string[]>;
 	sidebarWidth: number;
 	sidebarOpen: boolean;
+	/** Key `repo:<repoKey>` or `ws:<session>:<workspaceId>`, value 0..7. */
+	colors: Record<string, number>;
+	/** Folder of each `ws:` color key, to drop a color when herdr reuses the space id. */
+	colorPaths: Record<string, string>;
+	favoriteSpaces: FavSpace[];
+	favoriteSessions: FavSession[];
+	/** Session, then pane id, to the `stateChangeSeq` already seen. */
+	seen: Record<string, Record<string, number>>;
+	layouts: SavedLayout[];
+	mirrored: boolean;
+	explorerOpen: boolean;
+	treeWidth: number;
+	viewerWidth: number;
+	showIgnored: boolean;
+	viewerSplit: 'row' | 'column';
+	viewerRatio: number;
+	mentionIncludeLines: boolean;
+	mentionFormat: 'path' | 'at';
 };
 
 export type LiveStatus = 'connecting' | 'running' | 'stopped' | 'error';
@@ -24,6 +55,8 @@ export type PtySize = { cols: number; rows: number };
 /** `ptySize` is the PTY size the view's layout describes (null before the first). */
 export type ViewEvent = { name: string; view: SessionView; ptySize: PtySize | null };
 export type FocusTargetEvent = { name: string; workspaceId: string; paneId: string };
+/** `path` is the checkout path given to `watchHeads`; `branch` is null when detached. */
+export type BranchChangedEvent = { path: string; branch: string | null };
 
 export const listSessions = () => invoke<SessionInfo[]>('list_sessions');
 export const loadPersisted = () => invoke<Persisted>('load_persisted');
@@ -53,14 +86,115 @@ export const herdrCall = <T = unknown>(name: string, method: string, params: unk
 export const setActiveSession = (name: string | null) =>
 	invoke<null>('set_active_session', { name });
 
+export const gitBranch = (path: string) => invoke<string | null>('git_branch', { path });
+export const gitDirty = (path: string) => invoke<boolean>('git_dirty', { path });
+/** Replaces the watched checkouts; their HEAD changes arrive via `onBranchChanged`. */
+export const watchHeads = (paths: string[]) => invoke<null>('watch_heads', { paths });
+
+/** Opens a space folder (or a path inside it) with the default app; other paths are refused. */
+export const openPath = (path: string) => invoke<null>('open_path', { path });
+/** Shows a space folder (or a path inside it) in the file manager; other paths are refused. */
+export const revealPath = (path: string) => invoke<null>('reveal_path', { path });
+export const remindersList = () => invoke<Reminder[]>('reminders_list');
+export const reminderAdd = (at: string, message: string, title?: string) =>
+	invoke<Reminder>('reminder_add', { at, message, title: title || null });
+export const reminderCancel = (id: string) => invoke<null>('reminder_cancel', { id });
+export const reminderSnooze = (id: string, minutes: number) =>
+	invoke<null>('reminder_snooze', { id, minutes });
+export const reminderComplete = (id: string) => invoke<null>('reminder_complete', { id });
+export const reminderReschedule = (id: string, at: string) =>
+	invoke<null>('reminder_reschedule', { id, at });
+
+export const memoryStatus = () => invoke<MemoryStatus>('memory_status');
+/** Tells the backend what the window shows, so the memory sampler skips unseen work. */
+export type UiKey = 'visible' | 'queuePanel' | 'memoryTip';
+export const uiState = (key: UiKey, on: boolean) => invoke<null>('ui_state', { key, on }).catch(() => null);
+export const onMemorySample = (cb: (s: MemorySample) => void): Promise<UnlistenFn> =>
+	listen<MemorySample>('memory-sample', (e) => cb(e.payload));
+
+export type LimitAnswer = 'hold' | 'override' | { raise: Limits };
+export const limitAnswer = (waiterId: string, answer: LimitAnswer) =>
+	invoke<null>('limit_answer', { waiterId, answer });
+export const limitsGet = () => invoke<Limits>('limits_get');
+/** A heavy slot in use; `holder` is "dipegang: <cmd> (pid N)" when known. */
+export type SlotHolder = { slot: number; holder: string | null };
+export const heavySlots = () => invoke<SlotHolder[]>('heavy_slots');
+export const limitsSet = (l: Limits) => invoke<null>('limits_set', { l });
+export const onLimitReached = (cb: (e: LimitEvent) => void): Promise<UnlistenFn> =>
+	listen<LimitEvent>('limit-reached', (e) => cb(e.payload));
+export const onLimitCleared = (cb: (waiterId: string) => void): Promise<UnlistenFn> =>
+	listen<{ waiterId: string }>('limit-cleared', (e) => cb(e.payload.waiterId));
+
+export const queueList = () => invoke<QueueFile>('queue_list');
+export const queueAdd = (spec: TaskSpec) => invoke<QueuedTask>('queue_add', { spec });
+export const queueCancel = (id: string) => invoke<null>('queue_cancel', { id });
+export const queuePause = (paused: boolean) => invoke<null>('queue_pause', { paused });
+export const onQueueChanged = (cb: (q: QueueFile) => void): Promise<UnlistenFn> =>
+	listen<QueueFile>('queue-changed', (e) => cb(e.payload));
+
 export const onSessionView = (cb: (e: ViewEvent) => void): Promise<UnlistenFn> =>
 	listen<ViewEvent>('session-view', (e) => cb(e.payload));
 export const onSessionStatus = (cb: (e: StatusEvent) => void): Promise<UnlistenFn> =>
 	listen<StatusEvent>('session-status', (e) => cb(e.payload));
+export const onRemindersChanged = (cb: (list: Reminder[]) => void): Promise<UnlistenFn> =>
+	listen<{ reminders: Reminder[] }>('reminders-changed', (e) => cb(e.payload.reminders));
 export const onFocusTarget = (cb: (e: FocusTargetEvent) => void): Promise<UnlistenFn> =>
 	listen<FocusTargetEvent>('focus-target', (e) => cb(e.payload));
+
+export const onMirrorLayout = (cb: () => void): Promise<UnlistenFn> =>
+	listen('mirror-layout', () => cb());
+
+export const onBranchChanged = (cb: (e: BranchChangedEvent) => void): Promise<UnlistenFn> =>
+	listen<BranchChangedEvent>('branch-changed', (e) => cb(e.payload));
 
 /** Backend errors are plain strings; anything else is stringified. */
 export function errorText(e: unknown): string {
 	return typeof e === 'string' ? e : e instanceof Error ? e.message : String(e);
+}
+
+export const fsListDir = (root: string, rel: string, showIgnored: boolean) =>
+	invoke<FsEntry[]>('fs_list_dir', { root, rel, showIgnored });
+export const fsGitStatus = (root: string) => invoke<Record<string, GitMark>>('fs_git_status', { root });
+export const fsRead = (root: string, rel: string) => invoke<FileContent>('fs_read', { root, rel });
+export const fsWatchSet = (root: string, files: string[], dirs: string[]) =>
+	invoke<{ count: number; token: number }>('fs_watch_set', { root, files, dirs });
+/** `token` from the set being undone; a newer set makes this a no-op. */
+export const fsWatchClear = (token: number) => invoke<null>('fs_watch_clear', { token });
+export const onFileChanged = (cb: (e: FileChangedEvent) => void): Promise<UnlistenFn> =>
+	listen<FileChangedEvent>('file-changed', (e) => cb(e.payload));
+export const onDirChanged = (cb: (e: DirChangedEvent) => void): Promise<UnlistenFn> =>
+	listen<DirChangedEvent>('dir-changed', (e) => cb(e.payload));
+export const fsListFiles = (root: string) =>
+	invoke<{ files: string[]; truncated: boolean }>('fs_list_files', { root });
+
+export const fsStat = (root: string, rel: string) => invoke<'file' | 'dir' | 'other'>('fs_stat', { root, rel });
+
+/** Each launcher resolves the path in the backend under the same root check as `fsRead`. */
+async function launch(cmd: string, root: string, rel: string, fail: string) {
+	try {
+		await invoke<null>(cmd, { root, rel });
+	} catch (e) {
+		toast(cmd === 'fs_open_external' ? errorText(e) : `${fail}: ${errorText(e)}`);
+	}
+}
+export async function openWithOtherApp(root: string, rel: string) {
+	try {
+		await invoke<null>('fs_open_default', { root, rel });
+	} catch (e) {
+		const msg = errorText(e);
+		if (msg.startsWith('File ini bisa dieksekusi')) toast(msg, { label: 'Tampilkan di file manager', run: () => void revealInFileManager(root, rel) });
+		else toast(`Gagal membuka file: ${msg}`);
+	}
+}
+export const openInExternalEditor = (root: string, rel: string) => launch('fs_open_external', root, rel, 'Gagal membuka di editor');
+export const revealInFileManager = (root: string, rel: string) => launch('fs_reveal', root, rel, 'Gagal menampilkan file');
+
+/** Opens http(s) and mailto links in the system handler, never in the webview. */
+export async function openExternal(url: string) {
+	if (!isSafeExternal(url)) return toast('Link tidak didukung');
+	try {
+		await openUrl(url);
+	} catch {
+		toast('Gagal membuka link');
+	}
 }

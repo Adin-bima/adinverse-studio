@@ -66,8 +66,12 @@ pub struct Pane {
     pub agent: Option<String>,
     pub agent_status: AgentStatus,
     pub title: Option<String>,
+    /// The pane's own name set with `pane.rename`; None when herdr names it.
+    pub label: Option<String>,
     pub focused: bool,
     pub cwd: Option<String>,
+    /// herdr's per-agent change counter (`agents[].state_change_seq`); 0 for plain panes.
+    pub state_change_seq: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -79,7 +83,43 @@ pub struct Rect {
     pub height: u16,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SplitDirection {
+    Right,
+    Down,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LayoutPane {
+    pub pane_id: String,
+    pub rect: Rect,
+    pub focused: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LayoutSplit {
+    pub id: String,
+    pub direction: SplitDirection,
+    pub ratio: f32,
+    pub rect: Rect,
+}
+
+/// Pane geometry of one tab, as reported by herdr (`pane.layout` / `layout_updated`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TabLayout {
+    pub tab_id: String,
+    pub workspace_id: String,
+    pub area: Rect,
+    pub panes: Vec<LayoutPane>,
+    pub splits: Vec<LayoutSplit>,
+    pub zoomed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionView {
     pub name: String,
@@ -92,7 +132,10 @@ pub struct SessionView {
     pub focused_workspace_id: Option<String>,
     pub focused_tab_id: Option<String>,
     pub focused_pane_id: Option<String>,
+    /// Equals `layout.area`.
     pub layout_area: Option<Rect>,
+    /// Layout of the focused tab.
+    pub layout: Option<TabLayout>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -101,6 +144,9 @@ pub enum Applied {
     NeedsResync,
     Ignored,
 }
+
+/// `layout_updated` carries the full `panes[]` + `splits[]` (herdr 0.8, protocol 19).
+pub const LAYOUT_EVENT_HAS_PANES: bool = true;
 
 fn bad(msg: impl Into<String>) -> HerdrError {
     HerdrError::Protocol(msg.into())
@@ -133,6 +179,51 @@ fn array<'a>(v: &'a Value, key: &str) -> &'a [Value] {
 fn rect_of(v: &Value) -> Option<Rect> {
     let n = |k: &str| v.get(k).and_then(Value::as_u64).and_then(|n| u16::try_from(n).ok());
     Some(Rect { x: n("x")?, y: n("y")?, width: n("width")?, height: n("height")? })
+}
+
+/// `None` when any required part is missing; `panes`/`splits` must be present.
+fn layout_of(v: &Value) -> Option<TabLayout> {
+    let panes = v
+        .get("panes")?
+        .as_array()?
+        .iter()
+        .map(|p| {
+            Some(LayoutPane {
+                pane_id: str_of(p, "pane_id")?,
+                rect: p.get("rect").and_then(rect_of)?,
+                focused: bool_of(p, "focused"),
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let splits = v
+        .get("splits")?
+        .as_array()?
+        .iter()
+        .map(|s| {
+            Some(LayoutSplit {
+                id: str_of(s, "id")?,
+                direction: match s.get("direction")?.as_str()? {
+                    "right" => SplitDirection::Right,
+                    "down" => SplitDirection::Down,
+                    _ => return None,
+                },
+                ratio: s.get("ratio")?.as_f64()? as f32,
+                rect: s.get("rect").and_then(rect_of)?,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(TabLayout {
+        tab_id: str_of(v, "tab_id")?,
+        workspace_id: str_of(v, "workspace_id").unwrap_or_default(),
+        area: v.get("area").and_then(rect_of)?,
+        panes,
+        splits,
+        zoomed: bool_of(v, "zoomed"),
+    })
+}
+
+fn seq_of(v: &Value) -> Option<u64> {
+    v.get("state_change_seq").and_then(Value::as_u64)
 }
 
 fn worktree_of(v: &Value) -> Option<WorktreeInfo> {
@@ -197,19 +288,21 @@ impl SessionView {
                     agent,
                     agent_status: agent_row.map_or_else(|| status_of(p), status_of),
                     title,
+                    label: str_of(p, "label").filter(|l| !l.is_empty()),
                     focused: bool_of(p, "focused"),
                     cwd: str_of(p, "cwd"),
+                    state_change_seq: agent_row.and_then(seq_of).unwrap_or(0),
                     id,
                 })
             })
             .collect::<Result<Vec<_>, HerdrError>>()?;
 
         let focused_tab_id = str_of(snapshot, "focused_tab_id");
-        let layout_area = array(snapshot, "layouts")
+        let focused_layout = array(snapshot, "layouts")
             .iter()
-            .find(|l| focused_tab_id.is_some() && str_of(l, "tab_id") == focused_tab_id)
-            .and_then(|l| l.get("area"))
-            .and_then(rect_of);
+            .find(|l| focused_tab_id.is_some() && str_of(l, "tab_id") == focused_tab_id);
+        let layout_area = focused_layout.and_then(|l| l.get("area")).and_then(rect_of);
+        let layout = focused_layout.and_then(layout_of);
 
         Ok(SessionView {
             name: name.to_string(),
@@ -222,44 +315,16 @@ impl SessionView {
             focused_tab_id,
             focused_pane_id: str_of(snapshot, "focused_pane_id"),
             layout_area,
+            layout,
         })
-    }
-
-    fn focus_pane(&mut self, id: String) {
-        for p in &mut self.panes {
-            p.focused = p.id == id;
-        }
-        self.focused_pane_id = Some(id);
     }
 
     pub fn apply(&mut self, ev: &EventEnvelope) -> Applied {
         let d = &ev.data;
         match ev.event.as_str() {
-            "workspace_focused" => {
-                let Some(id) = str_of(d, "workspace_id") else { return Applied::Ignored };
-                for w in &mut self.workspaces {
-                    w.focused = w.id == id;
-                }
-                self.focused_workspace_id = Some(id);
-                // Focused tab/pane/layout now belong to another workspace; refresh from snapshot.
-                Applied::NeedsResync
-            }
-            "tab_focused" => {
-                let Some(id) = str_of(d, "tab_id") else { return Applied::Ignored };
-                if let Some(ws) = str_of(d, "workspace_id") {
-                    if let Some(w) = self.workspaces.iter_mut().find(|w| w.id == ws) {
-                        w.active_tab_id = id.clone();
-                    }
-                }
-                self.focused_tab_id = Some(id);
-                // layout_area still describes the previous tab; refresh from snapshot.
-                Applied::NeedsResync
-            }
-            "pane_focused" => {
-                let Some(id) = str_of(d, "pane_id") else { return Applied::Ignored };
-                self.focus_pane(id);
-                Applied::Updated
-            }
+            // herdr 0.8 replays its recent event history to every new subscriber,
+            // so a focus event may be old. Focus comes only from the snapshot.
+            "workspace_focused" | "tab_focused" | "pane_focused" => Applied::NeedsResync,
             "pane_updated" => {
                 let Some(pv) = d.get("pane") else { return Applied::Ignored };
                 let Some(id) = str_of(pv, "pane_id") else { return Applied::Ignored };
@@ -277,15 +342,22 @@ impl SessionView {
                         pane.title = Some(t).filter(|t| !t.is_empty());
                     }
                 }
+                // Present (string or null) only when herdr sends the whole pane.
+                if pv.get("label").is_some() {
+                    pane.label = str_of(pv, "label").filter(|l| !l.is_empty());
+                }
                 if let Some(c) = str_of(pv, "cwd") {
                     pane.cwd = Some(c);
                 }
-                match pv.get("focused").and_then(Value::as_bool) {
-                    Some(true) => self.focus_pane(id),
-                    Some(false) => pane.focused = false,
-                    None => {}
+                // herdr 0.8 does not send it here; the snapshot refreshes it on resync.
+                if let Some(seq) = seq_of(pv) {
+                    pane.state_change_seq = seq;
                 }
-                Applied::Updated
+                // A focus change may be replayed history: the snapshot decides.
+                match pv.get("focused").and_then(Value::as_bool) {
+                    Some(f) if f != pane.focused => Applied::NeedsResync,
+                    _ => Applied::Updated,
+                }
             }
             "layout_updated" => {
                 let Some(l) = d.get("layout") else { return Applied::Ignored };
@@ -293,13 +365,17 @@ impl SessionView {
                 if tab.is_none() || tab != self.focused_tab_id {
                     return Applied::Ignored;
                 }
-                match l.get("area").and_then(rect_of) {
-                    Some(r) => {
-                        self.layout_area = Some(r);
-                        Applied::Updated
-                    }
-                    None => Applied::Ignored,
+                if !LAYOUT_EVENT_HAS_PANES {
+                    return Applied::NeedsResync;
                 }
+                let Some(layout) = layout_of(l) else { return Applied::NeedsResync };
+                // A pane this view does not know means the view (or the event) is stale.
+                if layout.panes.iter().any(|lp| !self.panes.iter().any(|p| p.id == lp.pane_id)) {
+                    return Applied::NeedsResync;
+                }
+                self.layout_area = Some(layout.area);
+                self.layout = Some(layout);
+                Applied::Updated
             }
             "workspace_created" | "workspace_closed" | "workspace_moved" | "workspace_reordered"
             | "workspace_renamed" | "workspace_updated" | "tab_created" | "tab_closed"
@@ -352,7 +428,7 @@ mod tests {
 
     #[test]
     fn builds_view_from_large_snapshot() {
-        let v = SessionView::from_snapshot("work-23-nov", &fixture("snapshot_large.json")).unwrap();
+        let v = SessionView::from_snapshot("hs-large", &fixture("snapshot_large.json")).unwrap();
         assert_eq!(v.workspaces.len(), FIXTURE_WORKSPACES);
         assert_eq!(
             v.workspaces
@@ -404,46 +480,62 @@ mod tests {
     }
 
     #[test]
+    fn pane_label_from_snapshot_and_update() {
+        let mut snap = fixture("snapshot_small.json");
+        snap["panes"][0]["label"] = json!("build");
+        let mut v = SessionView::from_snapshot("hs-small", &snap).unwrap();
+        assert_eq!(v.panes[0].label.as_deref(), Some("build"));
+        // No label key: unchanged.
+        v.apply(&env("pane_updated", json!({"pane": {"pane_id": PANE, "agent_status": "idle"}})));
+        assert_eq!(v.panes[0].label.as_deref(), Some("build"));
+        // Reset to null: cleared.
+        v.apply(&env("pane_updated", json!({"pane": {"pane_id": PANE, "label": null}})));
+        assert_eq!(v.panes[0].label, None);
+        assert_eq!(small().panes[0].label, None);
+    }
+
+    #[test]
     fn pane_updated_unknown_pane_resyncs() {
         let mut v = small();
         let ev = env("pane_updated", json!({"pane": {"pane_id": "w9:p9", "agent_status": "idle"}}));
         assert!(matches!(v.apply(&ev), Applied::NeedsResync));
     }
 
+    /// herdr replays old focus events to a new subscriber; focus comes only from snapshots.
     #[test]
-    fn focus_events_update_focus() {
+    fn focus_events_leave_focus_to_the_snapshot() {
         let mut v = small();
-        assert!(matches!(
-            v.apply(&env("workspace_focused", json!({"workspace_id": "w7"}))),
-            Applied::NeedsResync
-        ));
-        assert_eq!(v.focused_workspace_id.as_deref(), Some("w7"));
-        assert!(!v.workspaces[0].focused);
-        assert!(matches!(
-            v.apply(&env("tab_focused", json!({"tab_id": "w1:t2", "workspace_id": WS}))),
-            Applied::NeedsResync
-        ));
-        assert_eq!(v.focused_tab_id.as_deref(), Some("w1:t2"));
-        assert_eq!(v.workspaces[0].active_tab_id, "w1:t2");
-        assert!(matches!(
-            v.apply(&env("pane_focused", json!({"pane_id": "zz", "workspace_id": WS}))),
-            Applied::Updated
-        ));
-        assert_eq!(v.focused_pane_id.as_deref(), Some("zz"));
-        assert!(!v.panes[0].focused);
+        let before = v.clone();
+        for ev in [
+            env("workspace_focused", json!({"workspace_id": "w7"})),
+            env("tab_focused", json!({"tab_id": "w7:t1", "workspace_id": "w7"})),
+            env("pane_focused", json!({"pane_id": "w7:p1", "workspace_id": "w7"})),
+        ] {
+            assert_eq!(v.apply(&ev), Applied::NeedsResync, "{}", ev.event);
+        }
+        assert_eq!(v, before);
+        assert_eq!(v.focused_workspace_id.as_deref(), Some(WS));
+        assert_eq!(v.focused_tab_id.as_deref(), Some(TAB));
+        assert_eq!(v.focused_pane_id.as_deref(), Some(PANE));
     }
 
     #[test]
-    fn pane_updated_focused_moves_focus() {
+    fn pane_updated_focus_change_resyncs_without_moving_focus() {
         let mut v = small();
         let mut extra = v.panes[0].clone();
         extra.id = "w1:p2".into();
         extra.focused = false;
         v.panes.push(extra);
-        let ev = env("pane_updated", json!({"pane": {"pane_id": "w1:p2", "focused": true}}));
-        assert!(matches!(v.apply(&ev), Applied::Updated));
-        assert!(!v.panes[0].focused && v.panes[1].focused);
-        assert_eq!(v.focused_pane_id.as_deref(), Some("w1:p2"));
+        let ev = env("pane_updated", json!({"pane": {"pane_id": "w1:p2", "focused": true, "cwd": "/tmp/q"}}));
+        assert_eq!(v.apply(&ev), Applied::NeedsResync);
+        assert!(v.panes[0].focused && !v.panes[1].focused);
+        assert_eq!(v.focused_pane_id.as_deref(), Some(PANE));
+        assert_eq!(v.panes[1].cwd.as_deref(), Some("/tmp/q"), "other fields still apply");
+        // Focus as the view already has it: a plain update.
+        let ev = env("pane_updated", json!({"pane": {"pane_id": PANE, "focused": true, "cwd": "/tmp/r"}}));
+        assert_eq!(v.apply(&ev), Applied::Updated);
+        let ev = env("pane_updated", json!({"pane": {"pane_id": "w1:p2", "focused": false}}));
+        assert_eq!(v.apply(&ev), Applied::Updated);
     }
 
     #[test]
@@ -510,7 +602,7 @@ mod tests {
 
     #[test]
     fn view_large_json_fixture() {
-        let v = SessionView::from_snapshot("work-23-nov", &fixture("snapshot_large.json")).unwrap();
+        let v = SessionView::from_snapshot("hs-large", &fixture("snapshot_large.json")).unwrap();
         let text = serde_json::to_string_pretty(&v).unwrap() + "\n";
         let path = format!("{}/../src/lib/fixtures/view_large.json", env!("CARGO_MANIFEST_DIR"));
         if std::env::var("UPDATE_VIEW_FIXTURE").is_ok() {
@@ -519,5 +611,83 @@ mod tests {
         }
         assert_eq!(std::fs::read_to_string(&path).unwrap(), text, "run with UPDATE_VIEW_FIXTURE=1");
         assert!(text.contains("\"focusedWorkspaceId\""));
+    }
+
+    #[test]
+    fn layout_from_snapshot_and_event() {
+        let mut v = small();
+        assert!(v.layout.as_ref().is_some_and(|l| !l.panes.is_empty()));
+        assert_eq!(v.layout.as_ref().map(|l| l.area), v.layout_area);
+        let tab = v.focused_tab_id.clone().unwrap();
+        let ev = env(
+            "layout_updated",
+            json!({"layout": {"tab_id": tab, "workspace_id": WS, "zoomed": false, "focused_pane_id": PANE,
+                "area": {"x":36,"y":1,"width":100,"height":40},
+                "panes": [{"pane_id": PANE, "focused": true, "rect": {"x":36,"y":1,"width":50,"height":40}}],
+                "splits": [{"id":"s1","direction":"right","ratio":0.5,"rect":{"x":36,"y":1,"width":100,"height":40}}]}}),
+        );
+        assert!(matches!(v.apply(&ev), Applied::Updated));
+        assert_eq!(v.layout_area, Some(Rect { x: 36, y: 1, width: 100, height: 40 }));
+        let l = v.layout.unwrap();
+        assert_eq!(l.panes[0].rect.width, 50);
+        assert_eq!(l.splits[0].direction, SplitDirection::Right);
+        assert_eq!(l.splits[0].ratio, 0.5);
+    }
+
+    #[test]
+    fn layout_updated_without_panes_resyncs() {
+        let mut v = small();
+        let tab = v.focused_tab_id.clone().unwrap();
+        let ev = env("layout_updated", json!({"layout": {"tab_id": tab, "area": {"x":1,"y":1,"width":2,"height":3}}}));
+        assert!(matches!(v.apply(&ev), Applied::NeedsResync));
+    }
+
+    #[test]
+    fn layout_serializes_camel_case() {
+        let v = serde_json::to_value(small()).unwrap();
+        let l = &v["layout"];
+        assert_eq!(l["tabId"], TAB);
+        assert_eq!(l["workspaceId"], WS);
+        assert_eq!(l["panes"][0]["paneId"], PANE);
+        assert_eq!(l["zoomed"], false);
+        let split = serde_json::to_value(LayoutSplit {
+            id: "s".into(),
+            direction: SplitDirection::Down,
+            ratio: 0.25,
+            rect: Rect { x: 0, y: 0, width: 1, height: 1 },
+        })
+        .unwrap();
+        assert_eq!(split["direction"], "down");
+    }
+
+    #[test]
+    fn state_change_seq_read_from_agents() {
+        let mut snap = fixture("snapshot_small.json");
+        let snap = snap.get_mut("result").and_then(|r| r.get_mut("snapshot")).map(|s| s.take()).unwrap_or(snap);
+        let mut snap = snap;
+        snap["agents"] = json!([{"pane_id": PANE, "agent": "claude", "agent_status": "done", "state_change_seq": 7}]);
+        let mut v = SessionView::from_snapshot("hs-small", &snap).unwrap();
+        assert_eq!(v.panes[0].state_change_seq, 7);
+        assert_eq!(small().panes[0].state_change_seq, 0);
+        let ev = env("pane_updated", json!({"pane": {"pane_id": PANE, "state_change_seq": 9}}));
+        assert!(matches!(v.apply(&ev), Applied::Updated));
+        assert_eq!(v.panes[0].state_change_seq, 9);
+        let ev = env("pane_updated", json!({"pane": {"pane_id": PANE, "agent_status": "idle"}}));
+        v.apply(&ev);
+        assert_eq!(v.panes[0].state_change_seq, 9);
+    }
+
+    #[test]
+    fn layout_updated_with_unknown_pane_resyncs() {
+        let mut v = small();
+        let tab = v.focused_tab_id.clone().unwrap();
+        let ev = env(
+            "layout_updated",
+            json!({"layout": {"tab_id": tab, "workspace_id": WS, "zoomed": false, "focused_pane_id": "w1:p9",
+                "area": {"x":36,"y":1,"width":100,"height":40},
+                "panes": [{"pane_id": "w1:p9", "focused": true, "rect": {"x":36,"y":1,"width":50,"height":40}}],
+                "splits": []}}),
+        );
+        assert!(matches!(v.apply(&ev), Applied::NeedsResync));
     }
 }

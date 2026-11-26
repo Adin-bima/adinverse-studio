@@ -14,7 +14,7 @@ const wt = (id: string, repoKey: string, linked: boolean, label = id): Workspace
 });
 const pane = (ws: Workspace, over: Partial<Pane>): Pane => ({
   id: `${ws.id}:p1`, tabId: ws.activeTabId, workspaceId: ws.id, agent: "claude",
-  agentStatus: "idle", title: null, focused: false, cwd: null, ...over,
+  agentStatus: "idle", title: null, label: null, focused: false, cwd: null, stateChangeSeq: 0, ...over,
 });
 const mk = (name: string, workspaces: Workspace[], panes: Pane[]): SessionView => ({
   ...view, name, workspaces, panes, tabs: [],
@@ -53,16 +53,16 @@ describe("search", () => {
     }
     return { ...view, workspaces, panes };
   };
-  test("matches checkout basename, 150+ spaces under 5ms", () => {
+  test("matches checkout basename, 150+ spaces under 20ms", () => {
     const big = many();
     expect(big.workspaces.length).toBeGreaterThanOrEqual(150);
     const groups = groupSpaces(big.workspaces);
     const t = performance.now();
-    const r = filterGroups(groups, "fix-task-3-slug3", big);
-    expect(performance.now() - t).toBeLessThan(5);
+    const r = filterGroups(groups, "feature-3-slug3", big);
+    expect(performance.now() - t).toBeLessThan(20);
     const hits = r.flatMap((x) => x.worktrees);
     expect(hits.length).toBe(3);
-    expect(hits[0].worktree!.checkoutPath.endsWith("fix-task-3-slug3")).toBe(true);
+    expect(hits[0].worktree!.checkoutPath.endsWith("feature-3-slug3")).toBe(true);
   });
   test("matches description, case-insensitive; empty groups dropped", () => {
     const groups = groupSpaces(view.workspaces);

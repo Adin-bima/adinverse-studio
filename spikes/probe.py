@@ -3,6 +3,8 @@
 
   probe.py call <session> <method> [params-json]   one request, print result JSON
   probe.py sub  <session> <seconds> [params-json]  events.subscribe, print lines
+  probe.py layout <session>                        pane.layout, compact summary
+  probe.py agents <session>                        agent.list, print result JSON
 """
 import json
 import os
@@ -74,6 +76,13 @@ def main(argv):
         params = json.loads(argv[4]) if len(argv) > 4 else {}
         for ev in subscribe(session, params, float(argv[3])):
             print(json.dumps(ev))
+        return 0
+    if mode == "layout":
+        r = call(session, "pane.layout", {}).get("result", {})
+        print(json.dumps(r, indent=2))
+        return 0
+    if mode == "agents":
+        print(json.dumps(call(session, "agent.list", {}), indent=2))
         return 0
     print(__doc__)
     return 2

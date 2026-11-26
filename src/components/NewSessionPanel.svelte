@@ -2,9 +2,19 @@
 	import { onMount } from 'svelte';
 	import { homeDir } from '@tauri-apps/api/path';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
-	import { Cancel01Icon, Folder01Icon, PlusSignIcon } from '@hugeicons/core-free-icons';
+	import { Cancel01Icon, Folder01Icon, PlusSignIcon, StarIcon } from '@hugeicons/core-free-icons';
 	import * as api from '../lib/api';
-	import { active, openTab, openTabs, panelOpen, refreshSessions, sessions } from '../lib/stores';
+	import { sortSessionsForPanel, toggleFavoriteSession } from '../lib/favorites';
+	import {
+		active,
+		openTab,
+		openTabs,
+		panelOpen,
+		prefs,
+		refreshSessions,
+		sessions,
+		updatePrefs
+	} from '../lib/stores';
 
 	let loading = $state(true);
 	let listError = $state('');
@@ -14,7 +24,19 @@
 	let creating = $state(false);
 	let nameInput: HTMLInputElement;
 
-	const available = $derived($sessions.filter((s) => !$openTabs.includes(s.name)));
+	const available = $derived(
+		sortSessionsForPanel(
+			$sessions.filter((s) => !$openTabs.includes(s.name)),
+			$prefs.favoriteSessions
+		)
+	);
+	const favOf = (n: string) => $prefs.favoriteSessions.find((f) => f.name === n);
+
+	function setAutoOpen(n: string, autoOpen: boolean) {
+		updatePrefs({
+			favoriteSessions: $prefs.favoriteSessions.map((f) => (f.name === n ? { ...f, autoOpen } : f))
+		});
+	}
 	const canClose = $derived($openTabs.length > 0);
 
 	// Mirrors the backend's validate_new_name so the message shows while typing.
@@ -100,6 +122,26 @@
 							</span>
 							<span class="row-status">{s.status === 'running' ? 'running' : 'stopped'}</span>
 						</button>
+						<button
+							class="star"
+							aria-pressed={!!favOf(s.name)}
+							aria-label={favOf(s.name) ? `Hapus ${s.name} dari favorit` : `Favoritkan ${s.name}`}
+							title={favOf(s.name) ? 'Hapus dari favorit' : 'Favoritkan'}
+							onclick={() =>
+								updatePrefs({ favoriteSessions: toggleFavoriteSession($prefs.favoriteSessions, s.name) })}
+						>
+							<HugeiconsIcon icon={StarIcon} size={16} strokeWidth={1.8} />
+						</button>
+						{#if favOf(s.name)}
+							<label class="auto">
+								<input
+									type="checkbox"
+									checked={favOf(s.name)?.autoOpen}
+									onchange={(e) => setAutoOpen(s.name, e.currentTarget.checked)}
+								/>
+								Buka otomatis saat app start
+							</label>
+						{/if}
 					</li>
 				{/each}
 			</ul>
@@ -195,6 +237,48 @@
 		overflow-y: auto;
 		border: 1px solid var(--line);
 		border-radius: 8px;
+	}
+	.list li {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+	}
+	.list li .row {
+		flex: 1;
+		width: auto;
+		min-width: 0;
+	}
+	.star {
+		display: grid;
+		place-items: center;
+		width: 32px;
+		height: 32px;
+		margin-right: 6px;
+		padding: 0;
+		border: 0;
+		border-radius: 6px;
+		background: none;
+		color: var(--dim);
+		cursor: pointer;
+	}
+	.star[aria-pressed='true'] :global(path) {
+		fill: currentColor;
+	}
+	.star:hover {
+		background: var(--tab-active);
+		color: var(--text);
+	}
+	.star[aria-pressed='true'] {
+		color: var(--warn);
+	}
+	.auto {
+		flex: 1 0 100%;
+		flex-direction: row;
+		align-items: center;
+		gap: 8px;
+		padding: 0 12px 8px 36px;
+		color: var(--dim);
+		font-size: 12px;
 	}
 	.list li + li {
 		border-top: 1px solid var(--line);

@@ -100,7 +100,7 @@ Expected yang dicatat: perilaku ukuran pane; lulus bila tidak crash dan tidak fl
 
 - [ ] **Step 5: Spike 4 — sumber judul utuh**
 
-Run: `python3 spikes/probe.py call work-23-nov session.snapshot '{}'` lalu bandingkan `workspaces[].label` yang berakhir `…` dengan `agents[].terminal_title_stripped` dan `panes[]` di space yang sama.
+Run: `python3 spikes/probe.py call hs-large session.snapshot '{}'` lalu bandingkan `workspaces[].label` yang berakhir `…` dengan `agents[].terminal_title_stripped` dan `panes[]` di space yang sama.
 Expected yang dicatat: `TITLE_SOURCE`.
 
 - [ ] **Step 6: Bersihkan dan commit**
@@ -172,12 +172,12 @@ git add -A && git commit -m "chore: scaffold Tauri 2 + Svelte 5"
 #[test] fn parses_session_list_plain() {
     let out = "name                 status   directory   socket\n\
                default              stopped  /h/.config/herdr  /h/.config/herdr/herdr.sock\n\
-               work-23-nov       running  /h/s/work-23-nov /h/s/work-23-nov/herdr.sock\n";
+               hs-large       running  /h/s/hs-large /h/s/hs-large/herdr.sock\n";
     let v = parse_session_list(out);
     assert_eq!(v.len(), 2);
-    assert_eq!(v[1].name, "work-23-nov");
+    assert_eq!(v[1].name, "hs-large");
     assert!(matches!(v[1].status, SessionStatus::Running));
-    assert_eq!(v[1].socket, PathBuf::from("/h/s/work-23-nov/herdr.sock"));
+    assert_eq!(v[1].socket, PathBuf::from("/h/s/hs-large/herdr.sock"));
 }
 #[test] fn parses_stream_started_event_and_error() {
     assert!(matches!(parse_stream_line(r#"{"id":"x","result":{"type":"subscription_started"}}"#).unwrap(), StreamItem::Started));
@@ -309,13 +309,13 @@ Live (`#[ignore]`) di `tests/herdr_live.rs`: `ensure_running(&bin, "hs-test-star
 
 - [ ] **Step 1: Ambil fixture nyata**
 
-Run: `python3 spikes/probe.py call work-23-nov session.snapshot '{}' > src-tauri/tests/fixtures/snapshot_large.json` (snapshot nyata terbesar yang ada; catat jumlah space dan worktree linked-nya sebagai `FIXTURE_WORKSPACES`, `FIXTURE_LINKED_WORKTREES`) dan satu snapshot kecil dari session uji. Ganti path rumah di fixture menjadi `/home/u`.
+Run: `python3 spikes/probe.py call hs-large session.snapshot '{}' > src-tauri/tests/fixtures/snapshot_large.json` (snapshot nyata terbesar yang ada; catat jumlah space dan worktree linked-nya sebagai `FIXTURE_WORKSPACES`, `FIXTURE_LINKED_WORKTREES`) dan satu snapshot kecil dari session uji. Ganti path rumah di fixture menjadi `/home/u`.
 
 - [ ] **Step 2: Test gagal**
 
 ```rust
 #[test] fn builds_view_from_large_snapshot() {
-    let v = SessionView::from_snapshot("work-23-nov", &load("snapshot_large.json")).unwrap();
+    let v = SessionView::from_snapshot("hs-large", &load("snapshot_large.json")).unwrap();
     // counts = exact values measured from the fixture when it was captured (Step 1); write them here
     assert_eq!(v.workspaces.len(), FIXTURE_WORKSPACES);
     assert_eq!(v.workspaces.iter().filter(|w| w.worktree.as_ref().is_some_and(|t| t.is_linked_worktree)).count(), FIXTURE_LINKED_WORKTREES);
@@ -379,7 +379,7 @@ test('search matches checkout basename and description, 150 spaces under 5ms', (
   const t = performance.now();
   const r = filterGroups(groupSpaces(view_large.workspaces), 'task-1', view_large);
   expect(performance.now() - t).toBeLessThan(5);
-  expect(r.flatMap(x => x.worktrees).some(w => w.worktree!.checkoutPath.endsWith('fix-task-1-attachments-bulk-delete'))).toBe(true);
+  expect(r.flatMap(x => x.worktrees).some(w => w.worktree!.checkoutPath.endsWith('feature-a-bulk-delete'))).toBe(true);
 });
 test('description uses agent title, else herdr label verbatim', () => {
   expect(spaceDescription(wsWithLabel('TASK-4 Dragging…'), viewWithAgentTitle('Progres laporan sebelum PC crash'))).toBe('Progres laporan sebelum PC crash');
@@ -500,7 +500,7 @@ Live (`#[ignore]`): registry tanpa Tauri (`Registry::new(bin, app_data)` + callb
 - [ ] **Step 2: Verifikasi manual**
 
 Run: `pnpm tauri dev`
-Expected: (a) panel + Session muncul pertama kali; (b) buka `work-23-nov` → hanya area pane TUI yang terlihat (sidebar dan tab bar herdr ter-crop), bisa diketik, klik mouse mengenai pane yang benar; di terminal biasa TUI yang sama tetap punya sidebar; (c) `Ctrl+Shift+T` membuka panel, `Ctrl+Shift+W` menutup tab dan `herdr session list` tetap `running`; (d) buat `hs-manual-test` di `/tmp` → tab baru; (e) restart app → tab yang sama terbuka lagi.
+Expected: (a) panel + Session muncul pertama kali; (b) buka `hs-large` → hanya area pane TUI yang terlihat (sidebar dan tab bar herdr ter-crop), bisa diketik, klik mouse mengenai pane yang benar; di terminal biasa TUI yang sama tetap punya sidebar; (c) `Ctrl+Shift+T` membuka panel, `Ctrl+Shift+W` menutup tab dan `herdr session list` tetap `running`; (d) buat `hs-manual-test` di `/tmp` → tab baru; (e) restart app → tab yang sama terbuka lagi.
 
 - [ ] **Step 3: Commit** — `git add -A && git commit -m "feat: session tabs, terminal host, status bar"`
 
@@ -523,7 +523,7 @@ Expected: (a) panel + Session muncul pertama kali; (b) buka `work-23-nov` → ha
   - Agent list lintas session terbuka; klik → aktifkan tab session, `workspace.focus`, `pane.focus`. `Ctrl+Shift+A` → agent `blocked` berikutnya (berputar).
   - `HerdrTabBar` (34 px) untuk space aktif: titik status, `<number> · <label>`, "<n> pane", `+ Tab` → `tab.create { workspace_id, focus: true }`; klik → `tab.focus`.
 
-- [ ] **Step 2: Verifikasi manual** — di `work-23-nov`: grup `repo-a` berisi ≥40 worktree, buka/tutup lewat header, diingat setelah restart; cari "2718" menyisakan worktree TASK-1; pindah space di TUI terminal biasa → sorotan sidebar GUI ikut; deskripsi panjang wrap tanpa `…` buatan GUI.
+- [ ] **Step 2: Verifikasi manual** — di `hs-large`: grup `repo-a` berisi ≥40 worktree, buka/tutup lewat header, diingat setelah restart; cari "2718" menyisakan worktree TASK-1; pindah space di TUI terminal biasa → sorotan sidebar GUI ikut; deskripsi panjang wrap tanpa `…` buatan GUI.
 - [ ] **Step 3: Commit** — `git commit -am "feat: sidebar with repo groups, search, agents; herdr tab bar"`
 
 ---

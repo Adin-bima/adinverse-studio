@@ -46,9 +46,14 @@ describe('matchShortcut', () => {
 		expect(matchShortcut(k('F', 'KeyF'), 'other')).toEqual({ kind: 'search' });
 		expect(matchShortcut(k('A', 'KeyA'), 'other')).toEqual({ kind: 'nextWaiting' });
 		expect(matchShortcut(k('B', 'KeyB'), 'other')).toEqual({ kind: 'toggleSidebar' });
+		expect(matchShortcut(k('L', 'KeyL'), 'other')).toEqual({ kind: 'mirrorLayout' });
 		expect(matchShortcut(k('PageDown', 'PageDown'), 'other')).toEqual({ kind: 'nextTab' });
 		expect(matchShortcut(k('PageUp', 'PageUp'), 'other')).toEqual({ kind: 'prevTab' });
 		expect(matchShortcut(k('!', 'Digit9'), 'other')).toEqual({ kind: 'gotoTab', index: 8 });
+	});
+
+	test('ctrl+shift+p opens the palette', () => {
+		expect(matchShortcut(k('P', 'KeyP'), 'other')).toEqual({ kind: 'palette' });
 	});
 
 	test('matches on e.code, not e.key', () => {
@@ -70,9 +75,22 @@ describe('matchShortcut', () => {
 		expect(matchShortcut(meta('F', 'KeyF'), 'mac')).toEqual({ kind: 'search' });
 		expect(matchShortcut(meta('A', 'KeyA'), 'mac')).toEqual({ kind: 'nextWaiting' });
 		expect(matchShortcut(meta('B', 'KeyB'), 'mac')).toEqual({ kind: 'toggleSidebar' });
+		expect(matchShortcut(meta('L', 'KeyL'), 'mac')).toEqual({ kind: 'mirrorLayout' });
 		expect(matchShortcut(meta('PageDown', 'PageDown'), 'mac')).toEqual({ kind: 'nextTab' });
 		expect(matchShortcut(meta('PageUp', 'PageUp'), 'mac')).toEqual({ kind: 'prevTab' });
 		expect(matchShortcut(meta('!', 'Digit1'), 'mac')).toEqual({ kind: 'gotoTab', index: 0 });
 		expect(matchShortcut(meta('C', 'KeyC'), 'mac')).toBeNull();
+	});
+
+	test('ctrl+shift+] and [', () => {
+		expect(matchShortcut(k('}', 'BracketRight'), 'other')).toEqual({ kind: 'nextAgent' });
+		expect(matchShortcut(k('{', 'BracketLeft'), 'other')).toEqual({ kind: 'prevAgent' });
+	});
+
+	test('explorer and file search shortcuts', () => {
+		expect(matchShortcut(k('E', 'KeyE'), 'other')).toEqual({ kind: 'toggleExplorer' });
+		expect(matchShortcut({ ...k('O', 'KeyO'), ctrlKey: false, metaKey: true }, 'mac')).toEqual({
+			kind: 'fileSearch'
+		});
 	});
 });

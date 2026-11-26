@@ -1,13 +1,21 @@
 <script lang="ts">
 	import { onDestroy, untrack } from 'svelte';
+	import { FOCUS_TERMINAL } from '../lib/navigate';
 	import { Terminal } from '@xterm/xterm';
 	import { FitAddon } from '@xterm/addon-fit';
 	import { WebglAddon } from '@xterm/addon-webgl';
 	import '@xterm/xterm/css/xterm.css';
 	import * as api from '../lib/api';
 	import { ChromeLearner, cropFromInsets, type Crop } from '../lib/crop';
+	import { cellAt, hitPane, paneAtCell, paneRect, passthroughClick, rectToPx } from '../lib/hittest';
+	import { foregroundTakesMouse, isMenuKey, pasteData } from '../lib/pane-actions';
+	import { markPendingClick, setLastActiveFromClick, setLastActiveFromInput } from '../lib/last-pane';
 	import { matchShortcut } from '../lib/shortcuts';
+	import { openTerminalPath, paneForCell, previewPath, type CellRef } from '../lib/term-open';
+	import { findPaths, rowText } from '../lib/term-links';
 	import { panelOpen, ptySizes, setStatus, statuses, views } from '../lib/stores';
+	import { toast } from '../lib/toast';
+	import PaneMenuLayer from './PaneMenuLayer.svelte';
 	import StoppedPanel from './StoppedPanel.svelte';
 
 	let { name, visible }: { name: string; visible: boolean } = $props();
@@ -31,7 +39,9 @@
 	}
 
 	let outer: HTMLDivElement;
+	let clip: HTMLDivElement;
 	let inner: HTMLDivElement;
+	let paneMenuLayer = $state<ReturnType<typeof PaneMenuLayer> | null>(null);
 	let term: Terminal | null = null;
 	let fit: FitAddon | null = null;
 	let observer: ResizeObserver | null = null;
@@ -57,6 +67,7 @@
 	let settleTimer: ReturnType<typeof setTimeout> | undefined;
 
 	const status = $derived($statuses[name]);
+	const view = $derived($views[name] ?? null);
 	const area = $derived($views[name]?.layoutArea ?? null);
 	// The PTY size `area` is expressed in, as applied by the backend.
 	const base = $derived($ptySizes[name] ?? null);
@@ -99,7 +110,17 @@
 				console.warn('WebGL renderer unavailable', e);
 			}
 		}
-		t.attachCustomKeyEventHandler((e) => matchShortcut(e, platform) === null);
+		registerPathLinks(t);
+		t.attachCustomKeyEventHandler((e) => {
+			if (isMenuKey(e)) {
+				if (e.type === 'keydown') {
+					e.preventDefault();
+					openKeyboardMenu();
+				}
+				return false;
+			}
+			return matchShortcut(e, platform) === null;
+		});
 		t.onData(send);
 		term = t;
 		observer = new ResizeObserver(() => {
@@ -113,6 +134,72 @@
 		// The renderer may report cell size only after its first frame.
 		requestAnimationFrame(() => apply());
 		if (status?.status !== 'stopped' && status?.status !== 'error') start();
+	}
+
+	// Ctrl (Cmd on macOS) state, from the last key or mouse event over the terminal; links exist
+	// only while it is held, so a plain hover shows nothing and a plain click goes to the TUI.
+	let modHeld = false;
+
+	function trackMod(e: KeyboardEvent | MouseEvent) {
+		modHeld = e.ctrlKey || e.metaKey;
+	}
+
+	/**
+	 * PTY cell of a link: `x` is its 0-based column, `y` the 1-based buffer line from xterm.
+	 * Lines in the scrollback above the live screen have no pane: null.
+	 */
+	function linkCell(t: Terminal, x: number, y: number): CellRef | null {
+		const row = y - 1 - t.buffer.active.baseY;
+		return row >= 0 ? { col: x, row, crop } : null;
+	}
+
+	/**
+	 * Left click: the pane under the pointer becomes the last active pane at once. When the
+	 * hit-test cannot tell (another client owns the layout), the pane herdr focuses next does.
+	 */
+	function onLeftDown(e: MouseEvent) {
+		if (e.button !== 0) return;
+		const focused = view?.focusedPaneId ?? null;
+		if (cell.w > 0 && cell.h > 0 && onTerminal(e)) {
+			const p = hostPoint(e);
+			const { col, row } = cellAt(p.x, p.y, cell, crop);
+			const hit = paneAtCell(view?.layout ?? null, focused, col, row, crop);
+			if (hit.exact && hit.paneId) return setLastActiveFromClick({ session: name, paneId: hit.paneId });
+		}
+		markPendingClick(name, focused);
+	}
+
+	/** Paths in terminal output: the hovered row is scanned on demand, never the whole buffer. */
+	function registerPathLinks(t: Terminal) {
+		t.registerLinkProvider({
+			provideLinks(y, done) {
+				if (!modHeld) return done(undefined);
+				const line = t.buffer.active.getLine(y - 1);
+				if (!line) return done(undefined);
+				const { text, cellOf } = rowText((x) => line.getCell(x), line.length);
+				const hits = findPaths(text, platform === 'other' && navigator.platform.startsWith('Win'));
+				done(
+					hits.length === 0
+						? undefined
+						: hits.map((h) => ({
+								range: { start: { x: cellOf[h.start] + 1, y }, end: { x: cellOf[h.end - 1] + 1, y } },
+								text: text.slice(h.start, h.end),
+								decorations: { underline: true, pointerCursor: true },
+								// Which file a click opens, shown while hovering when the pane is a guess.
+								hover() {
+									const at = linkCell(t, cellOf[h.start], y);
+									if (!paneForCell(name, at).exact) outer.title = previewPath(name, at, h);
+								},
+								leave() {
+									outer.removeAttribute('title');
+								},
+								activate(e: MouseEvent) {
+									if (e.ctrlKey || e.metaKey) void openTerminalPath(name, h, linkCell(t, cellOf[h.start], y));
+								}
+							}))
+				);
+			}
+		});
 	}
 
 	/** Cell size in CSS px, from the renderer (the same source FitAddon uses). */
@@ -152,6 +239,7 @@
 
 	function send(data: string) {
 		if (!attached) return;
+		setLastActiveFromInput(name, $views[name]?.focusedPaneId ?? null);
 		if (DEBUG_LATENCY && data.length === 1 && !probe) probe = { t0: performance.now(), write: 0, first: 0 };
 		pending += data;
 		if (!writing) flush();
@@ -221,6 +309,15 @@
 		focusTerm();
 	}
 
+	// "Buka pane" and Alt+Enter from the mention popover: take keyboard focus after the session switch.
+	$effect(() => {
+		const on = (e: Event) => {
+			if ((e as CustomEvent<string>).detail === name) setTimeout(focusTerm, 0);
+		};
+		window.addEventListener(FOCUS_TERMINAL, on);
+		return () => window.removeEventListener(FOCUS_TERMINAL, on);
+	});
+
 	function focusTerm() {
 		if (visible && !$panelOpen && !showStopped) term?.focus();
 	}
@@ -277,19 +374,157 @@
 		else if (s === 'running' && !attached) untrack(start);
 	});
 
+	// Right-click on the terminal: the GUI pane menu, not herdr's. Handled in
+	// the capture phase on `.host`, so xterm never reports the click to the PTY.
+	// The contextmenu event that follows a handled click or menu key is swallowed;
+	// the flag expires in case the platform sends none.
+	let swallowContext = false;
+	let swallowTimer: ReturnType<typeof setTimeout> | undefined;
+	const SWALLOW_MS = 1000;
+
+	function swallowNextContext() {
+		swallowContext = true;
+		clearTimeout(swallowTimer);
+		swallowTimer = setTimeout(() => (swallowContext = false), SWALLOW_MS);
+	}
+
+	/** Right button, or Ctrl+click on macOS (its secondary click). */
+	function isSecondary(e: MouseEvent): boolean {
+		return e.button === 2 || (platform === 'mac' && e.button === 0 && e.ctrlKey);
+	}
+
+	function onTerminal(e: Event): boolean {
+		return ready && !showStopped && e.target instanceof Node && clip.contains(e.target);
+	}
+
+	function hostPoint(e: MouseEvent) {
+		const r = outer.getBoundingClientRect();
+		return { x: e.clientX - r.left, y: e.clientY - r.top };
+	}
+
+	function onRightDown(e: MouseEvent) {
+		if (!isSecondary(e) || !onTerminal(e)) return;
+		e.preventDefault();
+		e.stopPropagation();
+		swallowNextContext();
+		if (cell.w === 0 || cell.h === 0) return;
+		const p = hostPoint(e);
+		const hit = hitPane(view?.layout ?? null, view?.focusedPaneId ?? null, p.x, p.y, cell, crop);
+		if (e.shiftKey) {
+			passThrough(hit.col, hit.row);
+			return;
+		}
+		if (hit.paneId) paneMenuLayer?.open(hit.paneId, { x: e.clientX, y: e.clientY });
+	}
+
+	/**
+	 * Shift+right-click: the pane's program gets the click through herdr's API,
+	 * not our PTY (herdr would open its own menu). Sent only when the pane's
+	 * foreground program is not a plain shell, so no escape text lands at a prompt.
+	 */
+	async function passThrough(col: number, row: number) {
+		const r = passthroughClick(view?.layout ?? null, crop, col, row);
+		if (r === 'foreign') {
+			toast('Klik kanan ke program tidak tersedia saat layout dipegang client lain');
+			return;
+		}
+		if (!r) return;
+		let info: unknown;
+		try {
+			info = await api.herdrCall(name, 'pane.process_info', { pane_id: r.paneId });
+		} catch (e) {
+			// Unknown foreground program: send nothing.
+			toast(api.errorText(e));
+			return;
+		}
+		if (!foregroundTakesMouse(info)) {
+			toast('Program di pane ini tidak memakai mouse');
+			return;
+		}
+		// The layout may have changed while waiting: only the same pane still
+		// under the click gets it, at its current position.
+		const now = passthroughClick(view?.layout ?? null, crop, col, row);
+		if (!now || now === 'foreign' || now.paneId !== r.paneId) return;
+		api
+			.herdrCall(name, 'pane.send_text', { pane_id: now.paneId, text: now.text })
+			.catch((e) => toast(api.errorText(e)));
+	}
+
+	function onRightUp(e: MouseEvent) {
+		if (!isSecondary(e) || !onTerminal(e)) return;
+		e.preventDefault();
+		e.stopPropagation();
+		// Windows sends contextmenu after the release, however long the press was.
+		swallowNextContext();
+	}
+
+	function onContextMenu(e: MouseEvent) {
+		if (!onTerminal(e)) return;
+		e.preventDefault();
+		e.stopPropagation();
+		if (swallowContext) {
+			swallowContext = false;
+			clearTimeout(swallowTimer);
+			return;
+		}
+		// Not after a handled press (keyboard or platform quirk): no position to trust.
+		openKeyboardMenu();
+	}
+
+	/** Menu key or Shift+F10: the focused pane's menu, at its top-left corner. */
+	function openKeyboardMenu() {
+		swallowNextContext();
+		const id = view?.focusedPaneId;
+		if (!id) return;
+		const box = placePane(id);
+		const r = outer.getBoundingClientRect();
+		const x = r.left + Math.max(0, box?.left ?? 0) + 8;
+		const y = r.top + Math.max(0, box?.top ?? 0) + 8;
+		paneMenuLayer?.open(id, { x, y });
+	}
+
+	/** A pane's box in px relative to `.host`, for the rename popover and keyboard menu. */
+	function placePane(id: string) {
+		const rect = paneRect(view?.layout ?? null, id, crop);
+		return rect && cell.w > 0 ? rectToPx(rect, cell, crop) : null;
+	}
+
+	/** Clipboard text into the PTY, bracketed when the program asked for it. */
+	function pasteText(text: string) {
+		if (!term) return;
+		send(pasteData(text, term.modes.bracketedPasteMode));
+		focusTerm();
+	}
+
 	onDestroy(() => {
 		destroyed = true;
 		clearTimeout(resizeTimer);
 		clearTimeout(settleTimer);
+		clearTimeout(swallowTimer);
 		observer?.disconnect();
 		term?.dispose();
 		term = null;
 	});
 </script>
 
-<div class="host" bind:this={outer} hidden={!visible}>
+<svelte:window onkeydown={trackMod} onkeyup={trackMod} onblur={() => (modHeld = false)} />
+
+<!-- Pointer handling only: keyboard menus go through xterm's key handler. -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div
+	class="host"
+	role="presentation"
+	bind:this={outer}
+	hidden={!visible}
+	onmousedowncapture={onRightDown}
+	onmouseupcapture={onRightUp}
+	oncontextmenucapture={onContextMenu}
+	onmousemovecapture={trackMod}
+	onmousedown={onLeftDown}
+>
 	<div
 		class="clip"
+		bind:this={clip}
 		style:width={ready ? `${devicePx(visibleCells.cols * cell.w)}px` : '100%'}
 		style:height={ready ? `${devicePx(visibleCells.rows * cell.h)}px` : '100%'}
 	>
@@ -302,6 +537,15 @@
 			style:top={`${-devicePx(crop.top * cell.h)}px`}
 		></div>
 	</div>
+	<PaneMenuLayer
+		bind:this={paneMenuLayer}
+		session={name}
+		{view}
+		place={placePane}
+		bounds={outerSize}
+		paste={pasteText}
+		onDone={focusTerm}
+	/>
 	{#if showStopped}
 		<StoppedPanel {name} message={status?.message} error={status?.status === 'error'} onStart={start} />
 	{/if}

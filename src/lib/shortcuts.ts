@@ -6,7 +6,13 @@ export type Action =
 	| { kind: 'prevTab' }
 	| { kind: 'search' }
 	| { kind: 'nextWaiting' }
-	| { kind: 'toggleSidebar' };
+	| { kind: 'nextAgent' }
+	| { kind: 'prevAgent' }
+	| { kind: 'toggleSidebar' }
+	| { kind: 'palette' }
+	| { kind: 'mirrorLayout' }
+	| { kind: 'toggleExplorer' }
+	| { kind: 'fileSearch' };
 
 type KeyLike = Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'metaKey'>;
 
@@ -15,7 +21,13 @@ const KEY_ACTIONS = new Map<string, Action>([
 	['KeyW', { kind: 'closeTab' }],
 	['KeyF', { kind: 'search' }],
 	['KeyA', { kind: 'nextWaiting' }],
+	['BracketRight', { kind: 'nextAgent' }],
+	['BracketLeft', { kind: 'prevAgent' }],
 	['KeyB', { kind: 'toggleSidebar' }],
+	['KeyP', { kind: 'palette' }],
+	['KeyL', { kind: 'mirrorLayout' }],
+	['KeyE', { kind: 'toggleExplorer' }],
+	['KeyO', { kind: 'fileSearch' }],
 	['PageDown', { kind: 'nextTab' }],
 	['PageUp', { kind: 'prevTab' }]
 ]);

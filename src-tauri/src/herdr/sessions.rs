@@ -84,15 +84,15 @@ mod tests {
 
     const LIST_FIXTURE: &str = "name                 status   directory   socket\n\
         default              stopped  /h/.config/herdr  /h/.config/herdr/herdr.sock\n\
-        work-23-nov       running  /h/s/work-23-nov /h/s/work-23-nov/herdr.sock\n";
+        hs-large       running  /h/s/hs-large /h/s/hs-large/herdr.sock\n";
 
     #[test]
     fn parses_session_list_plain() {
         let v = parse_session_list(LIST_FIXTURE);
         assert_eq!(v.len(), 2);
-        assert_eq!(v[1].name, "work-23-nov");
+        assert_eq!(v[1].name, "hs-large");
         assert!(matches!(v[1].status, SessionStatus::Running));
-        assert_eq!(v[1].socket, PathBuf::from("/h/s/work-23-nov/herdr.sock"));
+        assert_eq!(v[1].socket, PathBuf::from("/h/s/hs-large/herdr.sock"));
     }
 
     #[test]

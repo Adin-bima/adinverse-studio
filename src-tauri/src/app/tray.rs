@@ -1,14 +1,18 @@
-use super::{Registry, show_main_window};
+use super::{MAIN_WINDOW, Registry, show_main_window};
 use std::sync::Arc;
 use tauri::{
-    AppHandle, Manager,
+    AppHandle, Emitter, Manager,
     menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent},
 };
 use tauri_plugin_autostart::ManagerExt;
 
 const ID_OPEN: &str = "open";
+const ID_MIRROR: &str = "mirror";
+/// Window event asking the frontend to swap the sidebar side.
+pub const EV_MIRROR: &str = "mirror-layout";
 const ID_AUTOSTART: &str = "autostart";
+const ID_MCP: &str = "mcp";
 const ID_QUIT: &str = "quit";
 
 /// Whether a menu click on the autostart item should enable (true) or disable it.
@@ -23,7 +27,9 @@ struct TrayState {
     tray: TrayIcon,
     menu: Menu<tauri::Wry>,
     open: MenuItem<tauri::Wry>,
+    mirror: MenuItem<tauri::Wry>,
     autostart: CheckMenuItem<tauri::Wry>,
+    mcp: MenuItem<tauri::Wry>,
     quit: MenuItem<tauri::Wry>,
     sep: PredefinedMenuItem<tauri::Wry>,
 }
@@ -31,11 +37,13 @@ struct TrayState {
 pub fn init(app: &AppHandle) -> tauri::Result<()> {
     let enabled = app.autolaunch().is_enabled().unwrap_or(false);
     let open = MenuItem::with_id(app, ID_OPEN, "Buka", true, None::<&str>)?;
+    let mirror = MenuItem::with_id(app, ID_MIRROR, "Tukar sisi", true, None::<&str>)?;
     let autostart =
         CheckMenuItem::with_id(app, ID_AUTOSTART, "Jalankan saat login", true, enabled, None::<&str>)?;
+    let mcp = MenuItem::with_id(app, ID_MCP, "Pasang MCP ke Claude Code", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, ID_QUIT, "Keluar", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&open, &autostart, &sep, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &mirror, &autostart, &mcp, &sep, &quit])?;
 
     let autostart_handle = autostart.clone();
     let mut builder = TrayIconBuilder::with_id("main")
@@ -44,11 +52,37 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| match event.id.as_ref() {
             ID_OPEN => show_main_window(app),
+            ID_MIRROR => {
+                let _ = app.emit_to(MAIN_WINDOW, EV_MIRROR, ());
+            }
             ID_AUTOSTART => {
                 let mgr = app.autolaunch();
                 let now = mgr.is_enabled().unwrap_or(false);
                 let _ = if autostart_target(now) { mgr.enable() } else { mgr.disable() };
                 let _ = autostart.set_checked(mgr.is_enabled().unwrap_or(false));
+            }
+            ID_MCP => {
+                static INSTALLING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+                // Releases the flag when dropped, also if the thread never starts.
+                struct Busy;
+                impl Drop for Busy {
+                    fn drop(&mut self) {
+                        INSTALLING.store(false, std::sync::atomic::Ordering::SeqCst);
+                    }
+                }
+                if INSTALLING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                    return;
+                }
+                let busy = Busy;
+                let app = app.clone();
+                let _ = std::thread::Builder::new().spawn(move || {
+                    let _busy = busy;
+                    use tauri_plugin_notification::NotificationExt;
+                    let body = match crate::mcp::install_into_claude_code() {
+                        Ok(m) | Err(m) => m,
+                    };
+                    let _ = app.notification().builder().title("Herdr Shell").body(body).show();
+                });
             }
             ID_QUIT => {
                 let app = app.clone();
@@ -82,7 +116,9 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
         tray,
         menu,
         open,
+        mirror,
         autostart: autostart_handle,
+        mcp,
         quit,
         sep,
     });
@@ -91,7 +127,12 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::autostart_target;
+    use super::{EV_MIRROR, autostart_target};
+
+    #[test]
+    fn mirror_event_name_matches_frontend() {
+        assert_eq!(EV_MIRROR, "mirror-layout");
+    }
 
     #[test]
     fn toggle_flips_state() {

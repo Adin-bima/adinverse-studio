@@ -6,13 +6,19 @@ function basename(path: string): string {
   return path.replace(/\/+$/, "").split("/").pop() ?? "";
 }
 
-export function filterGroups(groups: SpaceGroup[], query: string, view: SessionView): SpaceGroup[] {
+export function filterGroups(
+  groups: SpaceGroup[],
+  query: string,
+  view: SessionView,
+  branches: Record<string, string | null> = {}
+): SpaceGroup[] {
   const q = query.trim().toLowerCase();
   if (!q) return groups;
   const hit = (w: Workspace) =>
     w.label.toLowerCase().includes(q) ||
     (w.worktree != null && basename(w.worktree.checkoutPath).toLowerCase().includes(q)) ||
-    spaceDescription(w, view).toLowerCase().includes(q);
+    spaceDescription(w, view).toLowerCase().includes(q) ||
+    (w.worktree != null && (branches[w.worktree.checkoutPath] ?? "").toLowerCase().includes(q));
   const out: SpaceGroup[] = [];
   for (const g of groups) {
     const main = g.main && hit(g.main) ? g.main : undefined;

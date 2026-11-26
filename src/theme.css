@@ -8,6 +8,18 @@
 	--ok: #4fbf86;
 	--working: #6aa8f0;
 	--warn: #e0b04a;
+	--danger: #e5736b;
+	--on-danger: #1f0d0b;
+	--space-c0: #e5736b;
+	--space-c1: #e8935a;
+	--space-c2: #e0b04a;
+	--space-c3: #4fbf86;
+	--space-c4: #45b8c4;
+	--space-c5: #6aa8f0;
+	--space-c6: #a98af0;
+	--space-c7: #e07fb4;
+	--low: #e8883a;
+	--crit: #ee5d5d;
 	--sans: 'IBM Plex Sans', system-ui, sans-serif;
 	--mono: 'JetBrains Mono', ui-monospace, monospace;
 	color-scheme: dark;
@@ -93,6 +105,13 @@ button.primary:disabled {
 .dot.stopped {
 	background: transparent;
 	box-shadow: inset 0 0 0 1.5px var(--dim);
+}
+.dot.unseen,
+.marker.unseen {
+	box-shadow: 0 0 0 2px var(--chrome), 0 0 0 4px var(--text);
+}
+.dot.stopped.unseen {
+	box-shadow: inset 0 0 0 1.5px var(--dim), 0 0 0 2px var(--chrome), 0 0 0 4px var(--text);
 }
 
 .sr-only {

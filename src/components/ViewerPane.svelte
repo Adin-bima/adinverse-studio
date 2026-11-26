@@ -1,0 +1,333 @@
+<script lang="ts">
+	import { tick } from 'svelte';
+	import { HugeiconsIcon } from '@hugeicons/svelte';
+	import { Cancel01Icon, LayoutTwoColumnIcon } from '@hugeicons/core-free-icons';
+	import { openInExternalEditor, revealInFileManager } from '../lib/api';
+	import { isMentionKey } from '../lib/mention';
+	import { mentionRange } from '../lib/selection';
+	import { mentionDraft, sendPathToFocusedPane } from '../lib/send';
+	import { copyPath, copyText, joinPath } from '../lib/explorer';
+	import { toast } from '../lib/toast';
+	import { setViewerLayout, viewer } from '../lib/stores';
+	import {
+		activateTab,
+		closeTab,
+		focusGroup,
+		openFile,
+		openOtherSide,
+		setMode,
+		setScroll,
+		toggleSplit,
+		type ViewerGroup
+	} from '../lib/viewer-state';
+	import CodeView from './CodeView.svelte';
+	import MarkdownView from './MarkdownView.svelte';
+	import PathHeader from './PathHeader.svelte';
+
+	let {
+		gi,
+		group,
+		focused,
+		onTabDrag
+	}: { gi: number; group: ViewerGroup; focused: boolean; onTabDrag?: (ti: number, e: PointerEvent) => void } = $props();
+
+	const tab = $derived(group.tabs[group.active] ?? null);
+	const isMd = $derived(!!tab && (tab.mode === 'render' || tab.mode === 'source'));
+	const base = (rel: string) => rel.split('/').pop() ?? rel;
+	let picked = $state<[number, number] | null>(null);
+	let mdView = $state<ReturnType<typeof MarkdownView> | null>(null);
+	let codeView = $state<ReturnType<typeof CodeView> | null>(null);
+	let paneEl: HTMLDivElement | undefined = $state();
+	let menu = $state<{ x: number; y: number; ti: number } | null>(null);
+	let tabEls: Record<number, HTMLElement | undefined> = $state({});
+	let menuEl: HTMLDivElement | undefined = $state();
+
+	$effect(() => {
+		void tab?.root;
+		void tab?.rel;
+		picked = null;
+	});
+
+	function split() {
+		if ($viewer.groups.length >= 2) setViewerLayout(toggleSplit);
+		else viewer.update((s) => openOtherSide(s, gi as 0 | 1, group.active));
+	}
+
+	async function openMenu(e: MouseEvent, ti: number) {
+		e.preventDefault();
+		menu = { x: e.clientX, y: e.clientY, ti };
+		await tick();
+		if (menuEl) {
+			const r = menuEl.getBoundingClientRect();
+			menu = {
+				x: Math.max(4, Math.min(e.clientX, window.innerWidth - r.width - 4)),
+				y: Math.max(4, Math.min(e.clientY, window.innerHeight - r.height - 4)),
+				ti
+			};
+		}
+		menuEl?.querySelector<HTMLElement>('button')?.focus();
+	}
+
+	function run(action: (root: string, rel: string, ti: number) => void) {
+		const m = menu;
+		menu = null;
+		const t = m && group.tabs[m.ti];
+		if (m && t) action(t.root, t.rel, m.ti);
+	}
+
+	const items: { label: string; act: (root: string, rel: string, ti: number) => void }[] = $derived([
+		{ label: 'Buka di sisi lain', act: (_r, _l, ti) => viewer.update((s) => openOtherSide(s, gi as 0 | 1, ti)) },
+		{ label: 'Salin path', act: (r, l) => copyPath(joinPath(r, l)) },
+		{
+			label: 'Salin path relatif',
+			act: async (_r, l) => toast((await copyText(l)) ? 'Path disalin' : 'Gagal menyalin path')
+		},
+		{ label: 'Buka di editor eksternal', act: (r, l) => void openInExternalEditor(r, l) },
+		{ label: 'Tampilkan di file manager', act: (r, l) => void revealInFileManager(r, l) },
+		{ label: 'Kirim path ke pane fokus', act: (r, l) => void sendPathToFocusedPane(r, l) },
+		...($viewer.groups.length > 1
+			? [
+					{
+						label: $viewer.split === 'row' ? 'Pisah atas/bawah' : 'Pisah kiri/kanan',
+						act: () => setViewerLayout(toggleSplit)
+					}
+				]
+			: []),
+		{ label: 'Tutup', act: (_r, _l, ti) => viewer.update((s) => closeTab(s, gi as 0 | 1, ti)) }
+	]);
+
+	function menuKey(e: KeyboardEvent) {
+		if (e.key === 'Escape') {
+			const ti = menu?.ti ?? group.active;
+			menu = null;
+			tick().then(() => tabEls[ti]?.focus());
+			return;
+		}
+		if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+		e.preventDefault();
+		const btns = [...(menuEl?.querySelectorAll<HTMLElement>('button') ?? [])];
+		const at = btns.indexOf(document.activeElement as HTMLElement);
+		const next = (at + (e.key === 'ArrowDown' ? 1 : -1) + btns.length) % btns.length;
+		btns[next]?.focus();
+	}
+
+	/** Where the popover opens: next to the text selection, else near the top of this pane. */
+	function anchor(range: [number, number] | null): { x: number; y: number } {
+		const sel = window.getSelection();
+		if (sel && !sel.isCollapsed && sel.rangeCount) {
+			const r = sel.getRangeAt(0).getBoundingClientRect();
+			if (r.width || r.height) return { x: r.left, y: r.bottom + 6 };
+		}
+		const p = range && (isMd ? mdView?.pointAtLine(range[0]) : codeView?.pointAtLine(range[0]));
+		if (p) return p;
+		const r = paneEl?.getBoundingClientRect();
+		return { x: (r?.left ?? 0) + 48, y: (r?.top ?? 0) + 96 };
+	}
+
+	function mention(range: [number, number] | null) {
+		if (!tab) return;
+		mentionDraft.set({ root: tab.root, rel: tab.rel, range, isDir: false, at: anchor(range) });
+	}
+
+	function paneKey(e: KeyboardEvent) {
+		if (isMentionKey(e, 'viewer') && tab) {
+			e.preventDefault();
+			const inRender = isMd && tab.mode === 'render';
+			mention(mentionRange(inRender, mdView?.selectionLines() ?? null, picked));
+			return;
+		}
+		if (e.key === '\\' && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
+			e.preventDefault();
+			split();
+		}
+	}
+</script>
+
+<svelte:window onpointerdown={(e) => menu && !menuEl?.contains(e.target as Node) && (menu = null)} onblur={() => (menu = null)} />
+
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="pane" bind:this={paneEl} class:focused onpointerdown={() => viewer.update((s) => focusGroup(s, gi))} onkeydown={paneKey}>
+	<div class="vtabs">
+		<div class="tablist" role="tablist" aria-label="File terbuka">
+			{#each group.tabs as t, ti (t.root + '\n' + t.rel)}
+				{@const on = ti === group.active}
+				<div class="vtab" class:on class:focused={on && focused} oncontextmenu={(e) => openMenu(e, ti)} role="presentation">
+					<button
+						bind:this={tabEls[ti]}
+						class="vtab-main"
+						role="tab"
+						aria-selected={on}
+						title={t.rel}
+						onpointerdown={(e) => onTabDrag?.(ti, e)}
+						onclick={() => viewer.update((s) => activateTab(s, gi, ti))}
+					>
+						{base(t.rel)}
+					</button>
+					<button
+						class="vtab-close"
+						aria-label="Tutup {t.rel}"
+						title="Tutup"
+						onclick={() => viewer.update((s) => closeTab(s, gi as 0 | 1, ti))}
+					>
+						<HugeiconsIcon icon={Cancel01Icon} size={14} strokeWidth={1.8} />
+					</button>
+				</div>
+			{/each}
+		</div>
+		<button class="split" aria-label="Split penampil" title="Split (Ctrl+\)" onclick={split}>
+			<HugeiconsIcon icon={LayoutTwoColumnIcon} size={16} strokeWidth={1.8} />
+		</button>
+	</div>
+	{#if tab}
+		<PathHeader title={base(tab.rel)} path={joinPath(tab.root, tab.rel)} />
+		{#key tab.root + '\n' + tab.rel}
+			{@const ti = group.tabs.findIndex((x) => x.root === tab.root && x.rel === tab.rel)}
+			{#if isMd}
+				<MarkdownView
+					bind:this={mdView}
+					root={tab.root}
+					rel={tab.rel}
+					{gi}
+					mode={tab.mode}
+					scroll={tab.scroll}
+					sent={tab.sent}
+					onMode={(m) => ti >= 0 && viewer.update((s) => setMode(s, gi, ti, m))}
+					onScroll={(top) => ti >= 0 && viewer.update((s) => setScroll(s, gi, ti, top))}
+					onSelect={(r) => (picked = r)}
+					onOpenFile={(r) => viewer.update((s) => openFile(s, tab.root, r, gi as 0 | 1))}
+					onMention={(r) => {
+						picked = r;
+						mention(r);
+					}}
+				/>
+			{:else}
+				<CodeView
+					bind:this={codeView}
+					root={tab.root}
+					rel={tab.rel}
+					scroll={tab.scroll}
+					sent={tab.sent}
+					onScroll={(top) => ti >= 0 && viewer.update((s) => setScroll(s, gi, ti, top))}
+					onSelect={(r) => (picked = r)}
+				/>
+			{/if}
+		{/key}
+		{#if picked}
+			<div class="picked" aria-live="polite">
+				{picked[0] === picked[1] ? `Baris ${picked[0]}` : `Baris ${picked[0]}–${picked[1]}`}
+			</div>
+		{/if}
+	{/if}
+</div>
+
+{#if menu}
+	<div class="menu" bind:this={menuEl} style:left="{menu.x}px" style:top="{menu.y}px" role="menu" tabindex="-1" onkeydown={menuKey}>
+		{#each items as it (it.label)}
+			<button role="menuitem" onclick={() => run(it.act)}>{it.label}</button>
+		{/each}
+	</div>
+{/if}
+
+<style>
+	.pane {
+		display: flex;
+		flex-direction: column;
+		flex: 1;
+		min-width: 0;
+		min-height: 0;
+	}
+	.vtabs {
+		display: flex;
+		align-items: stretch;
+		background: var(--chrome);
+		border-bottom: 1px solid var(--line);
+		flex-shrink: 0;
+	}
+	.tablist {
+		display: flex;
+		flex: 1;
+		min-width: 0;
+		overflow-x: auto;
+		scrollbar-width: none;
+	}
+	.vtab {
+		display: flex;
+		align-items: center;
+		flex-shrink: 0;
+		color: var(--dim);
+		border-top: 2px solid transparent;
+	}
+	.vtab.on {
+		background: var(--bg);
+		color: var(--text);
+	}
+	.vtab.focused {
+		border-top-color: var(--working);
+	}
+	.vtab-main,
+	.vtab-close,
+	.split {
+		height: 30px;
+		border: 0;
+		background: none;
+		color: inherit;
+		font: inherit;
+		cursor: pointer;
+		white-space: nowrap;
+	}
+	.vtab-main {
+		padding: 0 4px 0 10px;
+	}
+	.vtab-close {
+		display: grid;
+		place-items: center;
+		width: 24px;
+		margin-right: 4px;
+	}
+	.split {
+		display: grid;
+		place-items: center;
+		width: 30px;
+		flex-shrink: 0;
+		color: var(--dim);
+	}
+	.vtab-close:hover,
+	.vtab-main:hover,
+	.split:hover {
+		color: var(--text);
+	}
+	.picked {
+		padding: 3px 12px;
+		border-top: 1px solid var(--line);
+		background: var(--chrome);
+		color: var(--dim);
+		font-size: 11px;
+		flex-shrink: 0;
+	}
+	.menu {
+		position: fixed;
+		z-index: 50;
+		display: flex;
+		flex-direction: column;
+		min-width: 200px;
+		padding: 4px;
+		background: var(--chrome);
+		border: 1px solid var(--line);
+		border-radius: 8px;
+		box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+	}
+	.menu button {
+		padding: 6px 10px;
+		border: 0;
+		border-radius: 5px;
+		background: none;
+		color: var(--text);
+		font: inherit;
+		text-align: left;
+		cursor: pointer;
+	}
+	.menu button:hover,
+	.menu button:focus-visible {
+		background: var(--tab-active);
+	}
+</style>

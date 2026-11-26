@@ -6,7 +6,7 @@ use crate::herdr::{
 #[cfg(all(test, unix))]
 use crate::herdr::EventEnvelope;
 use crate::herdr::SessionInfo;
-use crate::model::{Applied, SessionView, status_transitions};
+use crate::model::{AgentStatus, Applied, SessionView, status_transitions};
 use crate::notify;
 use crate::pty::{OnData, PtyHost};
 use serde::Serialize;
@@ -27,16 +27,91 @@ pub const ALLOWED_METHODS: &[&str] = &[
     "tab.create",
     "tab.close",
     "pane.focus",
+    "pane.send_text",
+    "pane.send_keys",
     "worktree.create",
-    "worktree.open",
     "worktree.remove",
+    "workspace.rename",
+    "tab.rename",
+    "pane.rename",
+    "pane.split",
+    "pane.zoom",
+    "pane.move",
+    "pane.close",
+    "pane.read",
+    "pane.process_info",
+    "layout.apply",
+    "layout.export",
 ];
 
 pub const EV_VIEW: &str = "session-view";
 pub const EV_STATUS: &str = "session-status";
 pub const EV_FOCUS: &str = "focus-target";
+pub const EV_BRANCH: &str = "branch-changed";
+pub const EV_FILE_CHANGED: &str = "file-changed";
+pub const EV_DIR_CHANGED: &str = "dir-changed";
 
-const RESYNC_DEBOUNCE: Duration = Duration::from_millis(100);
+/// Quiet time after the last resync request. Longer than herdr's 100 ms pace
+/// when it replays history to a new subscriber, so a replay coalesces.
+const RESYNC_DEBOUNCE: Duration = Duration::from_millis(120);
+/// A pending resync waits at most this long after its first request.
+const RESYNC_MAX_WAIT: Duration = Duration::from_millis(600);
+/// After subscribing, events closer together than this are taken as herdr's
+/// history replay (paced at about 100 ms): they only schedule snapshots. The
+/// first longer gap ends the replay.
+const REPLAY_GAP: Duration = Duration::from_millis(250);
+/// A replay window ends after this long at the latest, even without a gap
+/// (a busy session can keep events closer than `REPLAY_GAP` for good).
+const REPLAY_MAX: Duration = Duration::from_secs(60);
+/// ... or after this many events were held back as history.
+const REPLAY_MAX_EVENTS: u32 = 600;
+/// `pane_updated` carries no `state_change_seq`; a snapshot this long after an
+/// agent status change refreshes it (one per burst).
+const STATUS_RESYNC: Duration = Duration::from_millis(300);
+/// herdr's history replay after subscribing: events closer than `REPLAY_GAP`
+/// are history. The window ends at the first longer gap, after `REPLAY_MAX`,
+/// or after `REPLAY_MAX_EVENTS` held-back events, whichever comes first.
+#[derive(Debug)]
+pub(crate) struct ReplayWindow {
+    open: bool,
+    started: tokio::time::Instant,
+    last: tokio::time::Instant,
+    held: u32,
+}
+
+impl ReplayWindow {
+    pub(crate) fn closed() -> Self {
+        let now = tokio::time::Instant::now();
+        ReplayWindow { open: false, started: now, last: now, held: 0 }
+    }
+
+    /// Starts a window at `now` (a new subscription).
+    pub(crate) fn open(&mut self, now: tokio::time::Instant) {
+        *self = ReplayWindow { open: true, started: now, last: now, held: 0 };
+    }
+
+    /// Restarts the gap timer (a snapshot just ran).
+    pub(crate) fn touch(&mut self, now: tokio::time::Instant) {
+        self.last = now;
+    }
+
+    /// True when the event at `now` is history and must not be applied.
+    pub(crate) fn holds(&mut self, now: tokio::time::Instant) -> bool {
+        if !self.open {
+            return false;
+        }
+        let gap = now.saturating_duration_since(self.last) > REPLAY_GAP;
+        let too_long = now.saturating_duration_since(self.started) >= REPLAY_MAX;
+        if gap || too_long || self.held >= REPLAY_MAX_EVENTS {
+            self.open = false;
+            return false;
+        }
+        self.last = now;
+        self.held += 1;
+        true
+    }
+}
+
 /// Window activation within this time after a notification opens its target.
 const REFOCUS_WINDOW: Duration = Duration::from_secs(60);
 
@@ -83,6 +158,32 @@ pub fn status_payload(name: &str, status: Status, message: Option<String>) -> Va
     v
 }
 
+/// Deadline of the next resync snapshot. Each request may push it later, but
+/// never past `RESYNC_MAX_WAIT` (or the request's own delay, when longer)
+/// after the first request since the last snapshot.
+#[derive(Debug, Default)]
+struct Resync {
+    first: Option<tokio::time::Instant>,
+    at: Option<tokio::time::Instant>,
+}
+
+impl Resync {
+    fn request(&mut self, now: tokio::time::Instant, delay: Duration) {
+        let first = *self.first.get_or_insert(now);
+        let cap = first + RESYNC_MAX_WAIT.max(delay);
+        let want = self.at.map_or(now + delay, |at| at.max(now + delay));
+        self.at = Some(want.min(cap));
+    }
+
+    fn at(&self) -> Option<tokio::time::Instant> {
+        self.at
+    }
+
+    fn clear(&mut self) {
+        *self = Resync::default();
+    }
+}
+
 fn err(e: HerdrError) -> String {
     e.to_string()
 }
@@ -111,6 +212,29 @@ struct FocusState {
     last_notified: Option<(FocusTarget, Instant)>,
 }
 
+/// Panes of an attached session as last seen, for the memory watcher.
+#[derive(Debug, Clone)]
+pub struct SessionPanes {
+    pub session: String,
+    pub socket: PathBuf,
+    pub panes: Vec<(String, AgentStatus)>,
+}
+
+/// Panes of `view` with the agent status of the last snapshot (`confirmed`) where that
+/// snapshot has the pane. An event-applied status counts only for a pane no snapshot has
+/// seen yet; a status change from an event is confirmed by the resync it schedules.
+pub(crate) fn snapshot_backed_panes(view: &SessionView, confirmed: Option<&SessionView>) -> Vec<(String, AgentStatus)> {
+    view.panes
+        .iter()
+        .map(|p| {
+            let status = confirmed
+                .and_then(|c| c.panes.iter().find(|q| q.id == p.id))
+                .map_or(p.agent_status, |q| q.agent_status);
+            (p.id.clone(), status)
+        })
+        .collect()
+}
+
 pub struct Registry {
     bin: OnceCell<Result<HerdrBin, String>>,
     app_data: PathBuf,
@@ -125,11 +249,25 @@ pub struct Registry {
     /// Last `session-view` / `session-status` payload per session, re-sent on re-attach.
     last_view: Mutex<HashMap<String, Value>>,
     last_status: Mutex<HashMap<String, Value>>,
+    /// Pane ids and agent status per attached session (typed copy of the last view).
+    last_panes: Mutex<HashMap<String, Vec<(String, AgentStatus)>>>,
     /// PTY size (cols, rows) last applied per session; the layout in a view
     /// describes this size.
     pty_sizes: Mutex<HashMap<String, (u16, u16)>>,
+    /// Bumped whenever `last_panes` changes; the task queue waits on it.
+    panes_changed: tokio::sync::watch::Sender<u64>,
     save_lock: tokio::sync::Mutex<()>,
     focus: Mutex<FocusState>,
+    explorer_watch: Mutex<Option<Arc<crate::fs::watch::ExplorerWatch>>>,
+    /// Bumped by every `fs_watch_set`; a clear carrying an older value is stale.
+    explorer_watch_gen: Mutex<u64>,
+}
+
+/// What `fs_watch_set` returns: how many paths are watched and the token a later clear must carry.
+#[derive(Debug, Clone, Copy, serde::Serialize)]
+pub struct WatchSet {
+    pub count: usize,
+    pub token: u64,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -155,9 +293,13 @@ impl Registry {
             generations: Mutex::new(HashMap::new()),
             last_view: Mutex::new(HashMap::new()),
             last_status: Mutex::new(HashMap::new()),
+            last_panes: Mutex::new(HashMap::new()),
             pty_sizes: Mutex::new(HashMap::new()),
+            panes_changed: tokio::sync::watch::Sender::new(0),
             save_lock: tokio::sync::Mutex::new(()),
             focus: Mutex::new(FocusState { window_focused: true, ..Default::default() }),
+            explorer_watch: Mutex::new(None),
+            explorer_watch_gen: Mutex::new(0),
         })
     }
 
@@ -191,6 +333,47 @@ impl Registry {
     }
 
     // ---- persistence ----
+
+    pub fn data_dir(&self) -> &Path {
+        &self.app_data
+    }
+
+    /// Attached sessions with a known socket and their panes.
+    pub fn pane_snapshot(&self) -> Vec<SessionPanes> {
+        let panes = lock(&self.last_panes).clone();
+        let sockets = lock(&self.sockets);
+        let mut out: Vec<SessionPanes> = panes
+            .into_iter()
+            .filter_map(|(session, panes)| {
+                let socket = sockets.get(&session)?.clone();
+                Some(SessionPanes { session, socket, panes })
+            })
+            .collect();
+        out.sort_by(|a, b| a.session.cmp(&b.session));
+        out
+    }
+
+    /// Panes and agent status of an attached session as last seen; `None` when it is not
+    /// attached.
+    pub fn panes_of(&self, session: &str) -> Option<Vec<(String, AgentStatus)>> {
+        lock(&self.last_panes).get(session).cloned()
+    }
+
+    /// Changes whenever the panes of an attached session change.
+    pub fn subscribe_panes(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.panes_changed.subscribe()
+    }
+
+    fn bump_panes(&self) {
+        self.panes_changed.send_modify(|n| *n = n.wrapping_add(1));
+    }
+
+    /// Backend-only herdr call without the frontend allow-list (`ALLOWED_METHODS`): the task
+    /// queue launches agents with it. Never exposed as a command.
+    pub async fn api_call(&self, name: &str, method: &str, params: Value) -> Result<Value, String> {
+        let socket = self.socket_of(name).await?;
+        call(&socket, method, params).await.map_err(err)
+    }
 
     fn state_path(&self) -> PathBuf {
         self.app_data.join(STATE_FILE)
@@ -300,6 +483,30 @@ impl Registry {
         result
     }
 
+    /// Checkouts, repo roots and pane folders of every session view sent to the GUI.
+    pub fn known_paths(&self) -> Vec<PathBuf> {
+        let views = lock(&self.last_view);
+        let mut out = Vec::new();
+        for payload in views.values() {
+            let v = &payload["view"];
+            for w in v["workspaces"].as_array().into_iter().flatten() {
+                for key in ["checkoutPath", "repoRoot"] {
+                    if let Some(p) = w["worktree"][key].as_str() {
+                        out.push(PathBuf::from(p));
+                    }
+                }
+            }
+            for p in v["panes"].as_array().into_iter().flatten() {
+                if let Some(c) = p["cwd"].as_str() {
+                    out.push(PathBuf::from(c));
+                }
+            }
+        }
+        out.sort();
+        out.dedup();
+        out
+    }
+
     fn reemit(&self, name: &str) {
         let view = lock(&self.last_view).get(name).cloned();
         if let Some(mut v) = view {
@@ -383,6 +590,68 @@ impl Registry {
         lock(&self.last_view).remove(name);
         lock(&self.pty_sizes).remove(name);
         lock(&self.last_status).remove(name);
+        lock(&self.last_panes).remove(name);
+        self.bump_panes();
+        self.prune_explorer_watch();
+    }
+
+    /// Replaces the explorer watch set. Paths outside `root` (or missing) are skipped silently.
+    pub fn fs_watch_set(&self, root: &str, files: Vec<String>, dirs: Vec<String>) -> Result<WatchSet, String> {
+        let canon = super::paths::allowed_root(self, root).map_err(|e| e.to_string())?;
+        let resolve = |rels: Vec<String>| -> Vec<PathBuf> {
+            rels.iter().filter_map(|r| crate::fs::safe::resolve(&canon, r).ok()).collect()
+        };
+        let (files, dirs) = (resolve(files), resolve(dirs));
+        let watch = {
+            let mut slot = lock(&self.explorer_watch);
+            match slot.as_ref() {
+                Some(w) => w.clone(),
+                None => {
+                    let em = self.emitter.clone();
+                    let w = Arc::new(
+                        crate::fs::watch::ExplorerWatch::new(Box::new(move |c| {
+                            use crate::fs::watch::Change;
+                            match c {
+                                Change::File { root, rel, removed } => em.emit(
+                                    EV_FILE_CHANGED,
+                                    json!({"root": root, "rel": rel, "kind": if removed { "removed" } else { "modified" }}),
+                                ),
+                                Change::Dir { root, rel } => em.emit(EV_DIR_CHANGED, json!({"root": root, "rel": rel})),
+                            }
+                        }))?,
+                    );
+                    *slot = Some(w.clone());
+                    w
+                }
+            }
+        };
+        // Held across the set so a clear cannot interleave with a newer set.
+        let mut g = lock(&self.explorer_watch_gen);
+        *g += 1;
+        Ok(WatchSet { count: watch.set(root, &canon, files, dirs), token: *g })
+    }
+
+    /// Drops every explorer watch, unless a newer set happened since the one that returned `token`.
+    /// No root check: the root may already be gone.
+    pub fn fs_watch_clear(&self, token: u64) {
+        let g = lock(&self.explorer_watch_gen);
+        if *g != token {
+            return;
+        }
+        let w = lock(&self.explorer_watch).clone();
+        if let Some(w) = w {
+            w.clear();
+        }
+    }
+
+    /// Releases the explorer watches once their root is no longer a known space root.
+    fn prune_explorer_watch(&self) {
+        let Some(w) = lock(&self.explorer_watch).clone() else { return };
+        if let Some(root) = w.root() {
+            if super::paths::allowed_root(self, &root.to_string_lossy()).is_err() {
+                w.clear();
+            }
+        }
     }
 
     /// Detaches every open session; servers keep running.
@@ -436,13 +705,27 @@ impl Registry {
     }
 
     /// Replaces `view` with a fresh snapshot; false (and an `error` status) on failure.
-    async fn resnapshot(&self, name: &str, socket: &Path, view: &mut Option<SessionView>) -> bool {
+    /// The view is emitted only when it changed, or always with `force`.
+    /// Notifications compare against `confirmed`, the previous snapshot; when it
+    /// is None (first snapshot after subscribing) this one becomes the baseline.
+    async fn resnapshot(
+        &self,
+        name: &str,
+        socket: &Path,
+        view: &mut Option<SessionView>,
+        confirmed: &mut Option<SessionView>,
+        force: bool,
+    ) -> bool {
         match Self::snapshot(name, socket).await {
             Ok(new) => {
-                if let Some(old) = view.as_ref() {
-                    self.notify_transitions(name, old, &new);
+                if let Some(base) = confirmed.as_ref() {
+                    self.notify_transitions(name, base, &new);
                 }
-                self.emit_view(name, &new);
+                if force || view.as_ref() != Some(&new) {
+                    self.emit_view(name, &new);
+                }
+                self.record_panes(name, &new, Some(&new));
+                *confirmed = Some(new.clone());
                 *view = Some(new);
                 true
             }
@@ -459,6 +742,21 @@ impl Registry {
         self.emitter.emit(EV_VIEW, payload);
     }
 
+    /// Updates the typed pane copy the task queue and memory watcher read; see
+    /// [`snapshot_backed_panes`]. Bumps the watch only when it changed.
+    fn record_panes(&self, name: &str, view: &SessionView, confirmed: Option<&SessionView>) {
+        let panes = snapshot_backed_panes(view, confirmed);
+        let changed = lock(&self.last_panes).insert(name.to_string(), panes.clone()).as_ref() != Some(&panes);
+        if changed {
+            self.bump_panes();
+        }
+    }
+
+    /// herdr 0.8 replays its recent event history (about one event per 100 ms)
+    /// to every new subscriber, with no marker. Until the first gap of
+    /// `REPLAY_GAP` after subscribing, events are not applied and only schedule
+    /// snapshots. Afterwards they apply, except focus; focus and notifications
+    /// come only from snapshots.
     async fn run_stream(
         self: Arc<Self>,
         name: String,
@@ -466,15 +764,19 @@ impl Registry {
         mut rx: UnboundedReceiver<SubMsg>,
     ) {
         let mut view: Option<SessionView> = None;
-        let mut resync_at: Option<tokio::time::Instant> = None;
+        // Last snapshot: the baseline for agent status notifications.
+        let mut confirmed: Option<SessionView> = None;
+        let mut resync = Resync::default();
         let mut disconnected = false;
+        let mut replay = ReplayWindow::closed();
         loop {
-            let msg = match resync_at {
+            let msg = match resync.at() {
                 Some(at) => tokio::select! {
                     m = rx.recv() => m,
                     _ = tokio::time::sleep_until(at) => {
-                        resync_at = None;
-                        self.resnapshot(&name, &socket, &mut view).await;
+                        resync.clear();
+                        self.resnapshot(&name, &socket, &mut view, &mut confirmed, false).await;
+                        replay.touch(tokio::time::Instant::now());
                         continue;
                     }
                 },
@@ -484,34 +786,45 @@ impl Registry {
             match msg {
                 SubMsg::Connected => {
                     disconnected = false;
-                    resync_at = None;
-                    if self.resnapshot(&name, &socket, &mut view).await {
+                    resync.clear();
+                    // Status changes before this subscription are not notified.
+                    confirmed = None;
+                    if self.resnapshot(&name, &socket, &mut view, &mut confirmed, true).await {
                         self.emit_status(&name, Status::Running, None);
                     }
+                    replay.open(tokio::time::Instant::now());
                 }
                 SubMsg::Disconnected => {
                     // A resync now would race the ping and could turn `stopped` into `error`.
                     disconnected = true;
-                    resync_at = None;
+                    resync.clear();
                     if call(&socket, "ping", json!({})).await.is_err() {
                         self.emit_status(&name, Status::Stopped, None);
                     }
                 }
                 SubMsg::Event(_) if disconnected => {}
                 SubMsg::Event(ev) => {
+                    let now = tokio::time::Instant::now();
+                    if replay.holds(now) {
+                        resync.request(now, RESYNC_DEBOUNCE);
+                        continue;
+                    }
                     let Some(v) = view.as_mut() else { continue };
                     let before = v.clone();
                     match v.apply(&ev) {
                         Applied::Updated => {
-                            let after = v.clone();
-                            self.notify_transitions(&name, &before, &after);
-                            self.emit_view(&name, &after);
+                            if *v == before {
+                                continue;
+                            }
+                            // The snapshot confirms the change (and refreshes
+                            // `state_change_seq`) before anything is notified.
+                            if !status_transitions(&before, v).is_empty() {
+                                resync.request(now, STATUS_RESYNC);
+                            }
+                            self.emit_view(&name, v);
+                            self.record_panes(&name, v, confirmed.as_ref());
                         }
-                        Applied::NeedsResync => {
-                            resync_at.get_or_insert_with(|| {
-                                tokio::time::Instant::now() + RESYNC_DEBOUNCE
-                            });
-                        }
+                        Applied::NeedsResync => resync.request(now, RESYNC_DEBOUNCE),
                         Applied::Ignored => {}
                     }
                 }

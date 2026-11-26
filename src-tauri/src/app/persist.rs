@@ -3,8 +3,91 @@ use std::collections::HashMap;
 use std::path::Path;
 
 pub const STATE_FILE: &str = "state.json";
+/// Most `seen` entries (all sessions together) kept on save.
+pub const MAX_SEEN: usize = 500;
+const MAX_COLOR: u8 = 7;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Bad entries are skipped; a value of the wrong shape gives an empty map.
+fn lenient_colors<'de, D: serde::Deserializer<'de>>(d: D) -> Result<HashMap<String, u8>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(v.as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(k, v)| {
+            let n = u8::try_from(v.as_u64()?).ok().filter(|n| *n <= MAX_COLOR)?;
+            Some((k.clone(), n))
+        })
+        .collect())
+}
+
+/// String values only; bad entries are skipped, a value of the wrong shape gives an empty map.
+fn lenient_strings<'de, D: serde::Deserializer<'de>>(d: D) -> Result<HashMap<String, String>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(v.as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+        .collect())
+}
+
+/// Per session, pane id to counter; bad sessions or entries are skipped.
+fn lenient_seen<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<HashMap<String, HashMap<String, u64>>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(v.as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(name, panes)| {
+            let panes = panes
+                .as_object()?
+                .iter()
+                .filter_map(|(id, n)| Some((id.clone(), n.as_u64()?)))
+                .collect();
+            Some((name.clone(), panes))
+        })
+        .collect())
+}
+
+/// Bad entries are skipped; a value that is not a list gives an empty list.
+fn lenient_vec<'de, D, T>(d: D) -> Result<Vec<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(v.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|e| serde_json::from_value(e.clone()).ok())
+        .collect())
+}
+
+/// Keeps at most `MAX_SEEN` entries: open and favorite sessions first, then by name.
+fn prune_seen(p: &Persisted) -> HashMap<String, HashMap<String, u64>> {
+    let total: usize = p.seen.values().map(HashMap::len).sum();
+    if total <= MAX_SEEN {
+        return p.seen.clone();
+    }
+    let preferred: Vec<&String> = p.open_tabs.iter().chain(p.favorite_sessions.iter().map(|f| &f.name)).collect();
+    let mut names: Vec<&String> = p.seen.keys().collect();
+    names.sort_by_key(|n| (!preferred.contains(n), n.as_str()));
+    let mut out = HashMap::new();
+    let mut left = MAX_SEEN;
+    for name in names {
+        if left == 0 {
+            break;
+        }
+        let mut panes: Vec<(&String, &u64)> = p.seen[name].iter().collect();
+        panes.sort();
+        let keep: HashMap<String, u64> = panes.into_iter().take(left).map(|(k, v)| (k.clone(), *v)).collect();
+        left -= keep.len();
+        out.insert(name.clone(), keep);
+    }
+    out
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Persisted {
     pub open_tabs: Vec<String>,
@@ -12,6 +95,73 @@ pub struct Persisted {
     pub collapsed: HashMap<String, Vec<String>>,
     pub sidebar_width: u32,
     pub sidebar_open: bool,
+    /// Key `repo:<repoKey>` or `ws:<session>:<workspaceId>`, value a palette index 0..=7.
+    #[serde(deserialize_with = "lenient_colors")]
+    pub colors: HashMap<String, u8>,
+    /// Folder of each `ws:` color key; a color is dropped when the space id names another folder.
+    #[serde(deserialize_with = "lenient_strings")]
+    pub color_paths: HashMap<String, String>,
+    #[serde(deserialize_with = "lenient_vec")]
+    pub favorite_spaces: Vec<FavSpace>,
+    #[serde(deserialize_with = "lenient_vec")]
+    pub favorite_sessions: Vec<FavSession>,
+    /// Session, then pane id, to the `state_change_seq` the user has seen.
+    #[serde(deserialize_with = "lenient_seen")]
+    pub seen: HashMap<String, HashMap<String, u64>>,
+    #[serde(deserialize_with = "lenient_vec")]
+    pub layouts: Vec<SavedLayout>,
+    #[serde(deserialize_with = "lenient_bool")]
+    pub mirrored: bool,
+    #[serde(deserialize_with = "lenient_bool")]
+    pub explorer_open: bool,
+    #[serde(deserialize_with = "tree_width_de")]
+    pub tree_width: u32,
+    #[serde(deserialize_with = "viewer_width_de")]
+    pub viewer_width: u32,
+    #[serde(deserialize_with = "lenient_bool")]
+    pub show_ignored: bool,
+    /// Viewer split direction: "row" or "column".
+    #[serde(deserialize_with = "viewer_split_de")]
+    pub viewer_split: String,
+    /// Share of the first viewer group, 0.2–0.8; `null` or junk becomes 0.5.
+    #[serde(deserialize_with = "ratio_de")]
+    pub viewer_ratio: f32,
+    /// Mentions include the selected lines.
+    #[serde(deserialize_with = "lenient_bool")]
+    pub mention_include_lines: bool,
+    /// Mention reference format: "path" or "at".
+    #[serde(deserialize_with = "mention_format_de")]
+    pub mention_format: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FavSpace {
+    pub session: String,
+    pub workspace_id: String,
+    /// Last label seen, shown while the session is not open.
+    #[serde(default)]
+    pub label: String,
+    /// Folder of the space when saved; herdr may reuse a workspace id after a restart.
+    /// Missing in older entries (filled on the first match).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FavSession {
+    pub name: String,
+    #[serde(default)]
+    pub auto_open: bool,
+}
+
+/// A layout tree without pane ids.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedLayout {
+    pub name: String,
+    pub root: serde_json::Value,
 }
 
 impl Default for Persisted {
@@ -22,16 +172,95 @@ impl Default for Persisted {
             collapsed: HashMap::new(),
             sidebar_width: 250,
             sidebar_open: true,
+            colors: HashMap::new(),
+            color_paths: HashMap::new(),
+            favorite_spaces: Vec::new(),
+            favorite_sessions: Vec::new(),
+            seen: HashMap::new(),
+            layouts: Vec::new(),
+            mirrored: false,
+            explorer_open: false,
+            tree_width: 260,
+            viewer_width: 520,
+            show_ignored: false,
+            viewer_split: "row".into(),
+            viewer_ratio: 0.5,
+            mention_include_lines: false,
+            mention_format: "path".into(),
         }
     }
 }
 
-/// Missing or unreadable file gives the defaults.
+/// `<path>.bad`: where a state file that cannot be parsed is kept.
+pub fn bad_path(path: &Path) -> std::path::PathBuf {
+    let mut p = path.as_os_str().to_owned();
+    p.push(".bad");
+    std::path::PathBuf::from(p)
+}
+
+/// Missing or unreadable file gives the defaults. A file that cannot be parsed
+/// is copied to `<path>.bad` first, so the next save does not lose it for good.
 pub fn load(path: &Path) -> Persisted {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+    let Ok(text) = std::fs::read_to_string(path) else { return Persisted::default() };
+    match serde_json::from_str(&text) {
+        Ok(p) => Persisted::sanitized(p),
+        Err(e) => {
+            eprintln!("{}: {e}; copy kept as .bad", path.display());
+            if let Err(e) = std::fs::write(bad_path(path), &text) {
+                eprintln!("{}: {e}", bad_path(path).display());
+            }
+            Persisted::default()
+        }
+    }
+}
+
+pub fn clamp_ratio(r: f32) -> f32 {
+    if r.is_finite() { r.clamp(0.2, 0.8) } else { 0.5 }
+}
+
+fn ratio_de<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(v.as_f64().map_or(0.5, |f| clamp_ratio(f as f32)))
+}
+
+/// A value of the wrong shape gives `false`.
+fn lenient_bool<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    Ok(serde_json::Value::deserialize(d)?.as_bool().unwrap_or(false))
+}
+
+fn width_or<'de, D: serde::Deserializer<'de>>(d: D, fallback: u32) -> Result<u32, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(v.as_u64().and_then(|n| u32::try_from(n).ok()).unwrap_or(fallback))
+}
+
+fn tree_width_de<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
+    width_or(d, Persisted::default().tree_width)
+}
+
+fn viewer_width_de<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
+    width_or(d, Persisted::default().viewer_width)
+}
+
+/// `value` when it is one of `allowed`, else the first of `allowed`.
+fn one_of<'de, D: serde::Deserializer<'de>>(d: D, allowed: &[&str]) -> Result<String, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    let s = v.as_str().filter(|s| allowed.contains(s)).unwrap_or(allowed[0]);
+    Ok(s.to_string())
+}
+
+fn viewer_split_de<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    one_of(d, &["row", "column"])
+}
+
+fn mention_format_de<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    one_of(d, &["path", "at"])
+}
+
+impl Persisted {
+    fn sanitized(mut self) -> Self {
+        self.viewer_ratio = clamp_ratio(self.viewer_ratio);
+        self
+    }
 }
 
 /// Writes `<path>.tmp` then renames it over `path`.
@@ -42,7 +271,15 @@ pub fn save(path: &Path, p: &Persisted) -> std::io::Result<()> {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp");
     let tmp = std::path::PathBuf::from(tmp);
-    let json = serde_json::to_vec_pretty(p).map_err(std::io::Error::other)?;
+    let pruned;
+    let p = if p.seen.values().map(HashMap::len).sum::<usize>() > MAX_SEEN {
+        pruned = Persisted { seen: prune_seen(p), ..p.clone() };
+        &pruned
+    } else {
+        p
+    };
+    // A NaN would be written as null; keep the file valid.
+    let json = serde_json::to_vec_pretty(&p.clone().sanitized()).map_err(std::io::Error::other)?;
     let mut f = std::fs::File::create(&tmp)?;
     std::io::Write::write_all(&mut f, &json)?;
     f.sync_all()?;
@@ -55,6 +292,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn viewer_ratio_is_clamped_on_load_and_save() {
+        assert_eq!(clamp_ratio(f32::NAN), 0.5);
+        assert_eq!(clamp_ratio(f32::INFINITY), 0.5);
+        assert_eq!(clamp_ratio(0.05), 0.2);
+        assert_eq!(clamp_ratio(0.95), 0.8);
+        assert_eq!(clamp_ratio(0.3), 0.3);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(STATE_FILE);
+        std::fs::write(&path, r#"{"openTabs":["x"],"viewerRatio":null}"#).unwrap();
+        let p = load(&path);
+        assert_eq!((p.viewer_ratio, p.open_tabs.len()), (0.5, 1));
+        std::fs::write(&path, r#"{"viewerRatio":3.0}"#).unwrap();
+        assert_eq!(load(&path).viewer_ratio, 0.8);
+        let p = Persisted { viewer_ratio: f32::NAN, ..Persisted::default() };
+        save(&path, &p).unwrap();
+        assert!(std::fs::read_to_string(&path).unwrap().contains("\"viewerRatio\": 0.5"));
+    }
+
+    #[test]
     fn persisted_roundtrip_and_corrupt_file() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("sub").join(STATE_FILE);
@@ -65,12 +321,57 @@ mod tests {
             collapsed: HashMap::from([("a".into(), vec!["repo1".into()])]),
             sidebar_width: 300,
             sidebar_open: false,
+            colors: HashMap::from([("repo:k".into(), 3), ("ws:s:w2".into(), 1)]),
+            color_paths: HashMap::from([("ws:s:w2".into(), "/p".into())]),
+            favorite_spaces: vec![FavSpace {
+                session: "s".into(),
+                workspace_id: "w1".into(),
+                label: "L".into(),
+                path: Some("/k".into()),
+            }],
+            favorite_sessions: vec![FavSession { name: "s".into(), auto_open: true }],
+            seen: HashMap::from([("s".into(), HashMap::from([("w1:p1".into(), 7)]))]),
+            layouts: vec![SavedLayout { name: "two".into(), root: serde_json::json!({"split": "right"}) }],
+            mirrored: true,
+            explorer_open: true,
+            tree_width: 300,
+            viewer_width: 600,
+            show_ignored: true,
+            viewer_split: "column".into(),
+            viewer_ratio: 0.65,
+            mention_include_lines: true,
+            mention_format: "at".into(),
         };
         save(&path, &p).unwrap();
         assert_eq!(load(&path), p);
         assert!(!path.with_extension("json.tmp").exists());
         std::fs::write(&path, "{oops").unwrap();
         assert_eq!(load(&path), Persisted::default());
+        assert_eq!(std::fs::read_to_string(bad_path(&path)).unwrap(), "{oops", "bad file kept");
+        save(&path, &p).unwrap();
+        assert_eq!(std::fs::read_to_string(bad_path(&path)).unwrap(), "{oops", "save keeps .bad");
+    }
+
+    #[test]
+    fn bad_entries_of_newer_fields_are_skipped() {
+        let p: Persisted = serde_json::from_str(
+            r#"{"sidebarWidth":300,
+                "favoriteSessions":[{"name":"a","autoOpen":true},{"name":2},"x",{"name":"b"}],
+                "layouts":[{"name":"two","root":{"split":"right"}},{"root":1},{"name":"one","root":null}],
+                "seen":{"s":{"p1":3,"p2":"x","p3":-1},"t":[1],"u":{}}}"#,
+        )
+        .unwrap();
+        assert_eq!(p.sidebar_width, 300);
+        assert_eq!(
+            p.favorite_sessions,
+            vec![FavSession { name: "a".into(), auto_open: true }, FavSession { name: "b".into(), auto_open: false }]
+        );
+        assert_eq!(p.layouts.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(), vec!["two", "one"]);
+        assert_eq!(p.seen.get("s"), Some(&HashMap::from([("p1".into(), 3)])));
+        assert!(!p.seen.contains_key("t"));
+        assert_eq!(p.seen.get("u"), Some(&HashMap::new()));
+        let p: Persisted = serde_json::from_str(r#"{"favoriteSessions":{},"layouts":"x","seen":[]}"#).unwrap();
+        assert!(p.favorite_sessions.is_empty() && p.layouts.is_empty() && p.seen.is_empty());
     }
 
     #[test]
@@ -83,5 +384,132 @@ mod tests {
         assert_eq!(p.open_tabs, vec!["x".to_string()]);
         assert_eq!(p.sidebar_width, 250);
         assert!(p.sidebar_open);
+    }
+
+    #[test]
+    fn old_state_json_still_loads() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("state.json");
+        std::fs::write(
+            &p,
+            r#"{"openTabs":["a"],"active":"a","collapsed":{"a":["r"]},"sidebarWidth":300,"sidebarOpen":false}"#,
+        )
+        .unwrap();
+        let s = load(&p);
+        assert_eq!(s.open_tabs, vec!["a"]);
+        assert_eq!(s.sidebar_width, 300);
+        assert!(s.favorite_spaces.is_empty());
+        assert!(!s.mirrored);
+        assert!(s.layouts.is_empty());
+    }
+
+    #[test]
+    fn new_prefs_are_camel_case() {
+        let mut p = Persisted::default();
+        p.favorite_sessions.push(FavSession { name: "s".into(), auto_open: true });
+        p.favorite_spaces.push(FavSpace { session: "s".into(), workspace_id: "w".into(), label: "L".into(), path: None });
+        let v = serde_json::to_value(&p).unwrap();
+        assert_eq!(v["favoriteSessions"][0]["autoOpen"], true);
+        assert_eq!(v["favoriteSpaces"][0]["workspaceId"], "w");
+        assert_eq!(v["mirrored"], false);
+        assert!(v["colors"].is_object() && v["seen"].is_object() && v["layouts"].is_array());
+    }
+
+    #[test]
+    fn bad_colors_and_favorite_spaces_entries_are_skipped() {
+        let p: Persisted = serde_json::from_str(
+            r#"{"openTabs":["a"],"sidebarWidth":300,
+                "colors":{"repo:a":3,"repo:b":9,"repo:c":"x","ws:s:w1":0},
+                "favoriteSpaces":[{"session":"s","workspaceId":"w1","label":"L"},{"session":1},{"session":"s","workspaceId":"w2"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(p.open_tabs, vec!["a"]);
+        assert_eq!(p.sidebar_width, 300);
+        assert_eq!(p.colors, HashMap::from([("repo:a".into(), 3), ("ws:s:w1".into(), 0)]));
+        assert_eq!(p.favorite_spaces.len(), 2);
+        assert_eq!(p.favorite_spaces[1].label, "");
+        let p: Persisted = serde_json::from_str(r#"{"colors":[1],"favoriteSpaces":{"x":1},"sidebarWidth":301}"#).unwrap();
+        assert!(p.colors.is_empty() && p.favorite_spaces.is_empty());
+        assert_eq!(p.sidebar_width, 301);
+    }
+
+    #[test]
+    fn favorite_path_and_color_paths_are_lenient() {
+        let p: Persisted = serde_json::from_str(
+            r#"{"favoriteSpaces":[{"session":"s","workspaceId":"w1","label":"L","path":"/k"},
+                                  {"session":"s","workspaceId":"w2","label":"M"}],
+                "colorPaths":{"ws:s:w1":"/k","ws:s:w2":3}}"#,
+        )
+        .unwrap();
+        assert_eq!(p.favorite_spaces[0].path.as_deref(), Some("/k"));
+        assert_eq!(p.favorite_spaces[1].path, None);
+        assert_eq!(p.color_paths, HashMap::from([("ws:s:w1".into(), "/k".into())]));
+        let v = serde_json::to_value(&p).unwrap();
+        assert_eq!(v["favoriteSpaces"][0]["path"], "/k");
+        assert!(v["favoriteSpaces"][1].get("path").is_none(), "no null for old entries");
+        assert!(v["colorPaths"].is_object());
+    }
+
+    #[test]
+    fn seen_is_pruned_on_save_keeping_open_and_favorite_sessions() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(STATE_FILE);
+        let many = |prefix: &str, n: usize| -> HashMap<String, u64> {
+            (0..n).map(|i| (format!("{prefix}:p{i}"), i as u64)).collect()
+        };
+        let mut p = Persisted::default();
+        p.open_tabs = vec!["open".into()];
+        p.favorite_sessions = vec![FavSession { name: "fav".into(), auto_open: false }];
+        p.seen.insert("open".into(), many("o", 10));
+        p.seen.insert("fav".into(), many("f", 10));
+        p.seen.insert("gone".into(), many("g", 600));
+        save(&path, &p).unwrap();
+        let back = load(&path);
+        let total: usize = back.seen.values().map(HashMap::len).sum();
+        assert!(total <= MAX_SEEN, "{total}");
+        assert_eq!(back.seen["open"].len(), 10);
+        assert_eq!(back.seen["fav"].len(), 10);
+        let small = Persisted { seen: HashMap::from([("x".into(), many("x", 3))]), ..Persisted::default() };
+        save(&path, &small).unwrap();
+        assert_eq!(load(&path), small);
+    }
+
+    #[test]
+    fn persisted_older_state_gets_explorer_defaults() {
+        let old = r#"{"openTabs":["a"],"active":"a","collapsed":{},"sidebarWidth":300,"sidebarOpen":false,"mirrored":true}"#;
+        let p: Persisted = serde_json::from_str(old).unwrap();
+        assert_eq!(p.sidebar_width, 300);
+        assert!(!p.explorer_open);
+        assert_eq!(p.tree_width, 260);
+        assert_eq!(p.viewer_width, 520);
+        assert!(!p.show_ignored);
+        assert_eq!(p.viewer_split, "row");
+        assert_eq!(p.viewer_ratio, 0.5);
+        assert!(!p.mention_include_lines);
+        assert_eq!(p.mention_format, "path");
+        let v = serde_json::to_value(&p).unwrap();
+        assert_eq!(v["treeWidth"], 260);
+        assert_eq!(v["explorerOpen"], false);
+        assert_eq!(v["showIgnored"], false);
+        assert_eq!(v["mentionIncludeLines"], false);
+        assert_eq!(v["mentionFormat"], "path");
+    }
+
+    #[test]
+    fn explorer_fields_of_the_wrong_shape_keep_the_rest() {
+        let p: Persisted = serde_json::from_str(
+            r#"{"openTabs":["a"],"mirrored":"yes","explorerOpen":1,"treeWidth":-5,"viewerWidth":"x",
+                "viewerSplit":"diagonal","mentionFormat":7,"mentionIncludeLines":null,"showIgnored":true,
+                "favoriteSessions":[{"name":"s"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(p.open_tabs, vec!["a"]);
+        assert!(!p.mirrored && !p.explorer_open && !p.mention_include_lines);
+        assert!(p.show_ignored);
+        assert_eq!((p.tree_width, p.viewer_width), (260, 520));
+        assert_eq!((p.viewer_split.as_str(), p.mention_format.as_str()), ("row", "path"));
+        assert_eq!(p.favorite_sessions.len(), 1);
+        let p: Persisted = serde_json::from_str(r#"{"viewerSplit":"column","mentionFormat":"at","treeWidth":333}"#).unwrap();
+        assert_eq!((p.viewer_split.as_str(), p.mention_format.as_str(), p.tree_width), ("column", "at", 333));
     }
 }

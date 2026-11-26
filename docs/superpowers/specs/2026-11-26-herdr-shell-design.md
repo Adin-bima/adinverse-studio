@@ -23,13 +23,13 @@ Pemakai: satu orang (pemilik mesin), Linux desktop, banyak session paralel beris
    ```
    repo-a                 3 worktree
      ● repo-a             (checkout utama, is_linked_worktree=false)
-     │ ● fix-task-1-…  WT      deskripsi utuh
-     │ ● fix-task-2-…  WT
+     │ ● feature-1-…  WT      deskripsi utuh
+     │ ● feature-2-…  WT
    Space lain                   bukan git
      ● alpha
    ```
    Grup = `repo_key`. Checkout utama di atas, worktree (`is_linked_worktree=true`) menjorok di bawahnya, nama = basename `checkout_path`. Space tanpa field `worktree` masuk grup "Space lain". Buka/tutup lewat parent: klik header grup (nama repo, dengan chevron ▾/▸) → worktree di bawahnya disembunyikan/ditampilkan; checkout utama tetap terlihat saat tertutup, header menampilkan jumlah worktree + "tertutup". Grup "Space lain" juga bisa ditutup (semua isinya disembunyikan). State buka/tutup diingat per session antar-restart. Agent `waiting` di grup yang tertutup tetap muncul di bagian "Agent butuh kamu".
-   Skala nyata: session `work-23-nov` punya 100+ space, ~45 di antaranya worktree `repo-a`. Sidebar butuh collapse per grup dan kotak cari (nama, label, branch) di atas daftar space.
+   Skala nyata: session `hs-large` punya 100+ space, ~45 di antaranya worktree `repo-a`. Sidebar butuh collapse per grup dan kotak cari (nama, label, branch) di atas daftar space.
 4. **Sidebar, bagian bawah.** Lintas session yang terbuka dan running:
    - agent yang menunggu input (`waiting`/blocked),
    - agent yang sedang jalan (`working`).
@@ -111,7 +111,7 @@ Pemakai: satu orang (pemilik mesin), Linux desktop, banyak session paralel beris
 21. **File explorer + viewer bawaan (baca saja di v1).**
     - **Tata letak kiri → kanan: pane terminal · viewer · pohon file (paling kanan).** Pohon file menempel di tepi kanan window; viewer di antara terminal dan pohon, muncul saat ada file terbuka (tanpa file terbuka hanya pohon yang tampil).
     - **Panel kanan** yang bisa dibuka/tutup (ikon di kanan bar tab session, `Ctrl+Shift+E` / `Cmd+Shift+E`), lebar bisa di-resize dan diingat. Pane terminal menyempit, tidak tertutup.
-    - **Header panel**: nama space + path folder dalam **satu baris dipotong di tengah dengan elipsis** (`~/.herdr/…/fix-task-2-attachments-select`; bagian akhir selalu terlihat), path lengkap di tooltip. **Klik path = salin** ke clipboard + toast "Path disalin". (Pengecualian dari aturan tanpa-potong, yang berlaku untuk teks sidebar.) Path di header tab viewer mengikuti aturan yang sama.
+    - **Header panel**: nama space + path folder dalam **satu baris dipotong di tengah dengan elipsis** (`~/.herdr/…/feature-b-bulk-select-dialog`; bagian akhir selalu terlihat), path lengkap di tooltip. **Klik path = salin** ke clipboard + toast "Path disalin". (Pengecualian dari aturan tanpa-potong, yang berlaku untuk teks sidebar.) Path di header tab viewer mengikuti aturan yang sama.
     - **Pohon file** berakar di folder space aktif (`checkout_path` untuk worktree, selain itu cwd pane agent/fokus); ikut berganti saat space berganti. Menghormati `.gitignore` (crate `ignore`), dengan toggle "tampilkan file tersembunyi/diabaikan". Penanda status git per file (M/A/U, warna). Folder dimuat malas saat dibuka. Kotak cari nama file fuzzy di atas pohon (`Ctrl+Shift+O`).
     - **Viewer** di panel yang sama (tab-tab file terbuka di atasnya):
       - Kode: CodeMirror 6 mode baca-saja (syntax highlight, nomor baris, cari `Ctrl+F`, lompat ke baris); file besar tetap lancar.
@@ -148,11 +148,19 @@ Pemakai: satu orang (pemilik mesin), Linux desktop, banyak session paralel beris
     - Default: `daftar space (sidebar) · pane terminal · viewer · pohon file`.
     - Ditukar: `pohon file · viewer · pane terminal · daftar space`. Pohon file dan daftar space selalu menempel di tepi luar window; viewer selalu di antara pohon file dan terminal.
     - Pemicu: tombol di menu tray/pengaturan "Tukar sisi", command palette "Tukar sisi layout", shortcut `Ctrl+Shift+L` / `Cmd+Shift+L`. Disimpan per window. Tombol buka/tutup sidebar dan explorer di bar tab session ikut pindah ke sisi panelnya masing-masing; strip sidebar tertutup (poin 17) ikut di sisi barunya.
+24. **Viewer tabel: CSV dan Excel (fase tambahan setelah Plan 2b, permintaan user 2026-11-26).** Tetap baca saja.
+    - Format: `.csv`, `.tsv` (pemisah ditebak: `,` `;` `\t` `|`, encoding UTF-8 dengan BOM / fallback Latin-1), `.xlsx`, `.xlsm`, `.xls`, `.ods`.
+    - Backend Rust membaca (call saya: crate `csv` + `calamine`, bukan parser JS — file besar tidak masuk webview utuh). Perintah membaca jendela baris (`offset`, `limit`) per sheet, cek root sama dengan `fsRead`. Batas: file > 50 MB ditolak dengan pesan; sheet dibaca bertahap.
+    - Grid virtual buatan sendiri (tanpa lib berat): header kolom huruf (A, B, C…) + nomor baris lengket, toggle "Baris pertama = header" (default nyala untuk CSV), lebar kolom bisa ditarik, tab sheet di bawah (Excel), sel tanggal ditampilkan ISO, sel rumus menampilkan nilai tersimpan dan rumusnya di bar status saat sel dipilih.
+    - Seleksi sel / rentang (klik, Shift+klik, drag), `Ctrl+C` menyalin sebagai TSV, `Ctrl+F` cari teks di sheet aktif, urut per kolom (hanya tampilan, file tidak berubah).
+    - Mention (poin 21, `Alt+K`): rentang terpilih dikirim sebagai `path` + rentang (`data.csv baris 3–10`, `laporan.xlsx Sheet1!A2:C10`); tanpa seleksi = file utuh. Popover detail menampilkan pratinjau isi rentang.
+    - Tombol "Lihat mentah" untuk CSV membuka viewer kode biasa. Reload otomatis saat file berubah (poin 21).
+25. **Chrome pane hybrid (Plan 3, keputusan user 2026-11-26).** Isi terminal tetap digambar client herdr asli (herdr 0.8 tidak punya stream output per pane, hanya `pane.read` snapshot). GUI menggambar bagian luar pane: border + header per pane (nama, status agent, tombol split/zoom/tutup), pemisah antar-pane yang bisa ditarik (`pane.resize`), drag pane untuk tukar posisi (`pane.swap`).
 
 ## Nanti (bukan v1)
 
 - Cari teks di scrollback pane (isi pane milik TUI; kandidat: copy mode herdr atau cari di `pane.read recent`).
-- Drag pane untuk tukar posisi (`pane.swap`); v1 cukup lewat klik kanan › Pindah.
+- (Drag pane untuk tukar posisi dipindah ke poin 25, Plan 3.)
 
 ## Non-goals
 

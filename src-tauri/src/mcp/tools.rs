@@ -1,0 +1,689 @@
+//! MCP tool logic: reminders, notifications and the memory gate. Independent of the stdio protocol so it
+//! can be tested directly.
+
+use crate::cli::heavy::{LocalSampler, fake_avail, FAKE_AVAIL_ENV};
+use crate::control::{self, Reply, Request};
+use crate::gate::{Decision, GateState, Need, decide, reason_text, service::MAX_CAPACITY_WAIT_S};
+use crate::memory::{LimitsCache, Sample};
+use crate::queue::{self, QueuedTask, TaskSpec, TaskState};
+use crate::reminders::store::{Origin, Reminder};
+use crate::reminders::{self, REMINDERS_FILE, when};
+use chrono::Local;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+/// Environment of one MCP process. `origin` comes from the env of the agent pane that
+/// spawned it.
+pub struct McpCtx {
+    pub data_dir: PathBuf,
+    pub control: String,
+    pub origin: Origin,
+    /// Debug builds: `HERDR_SHELL_FAKE_AVAIL_MB` for the local (no GUI) sample.
+    pub fake_avail_mb: Option<u64>,
+    /// Working folder of the agent that started this server: default `cwd` for `queue_task`.
+    pub cwd: Option<String>,
+}
+
+impl McpCtx {
+    pub fn from_process() -> Result<Self, String> {
+        let data_dir = control::cli_data_dir().ok_or("folder data aplikasi tidak ditemukan")?;
+        let _ = control::ensure_private_dir(&data_dir);
+        let control = control::control_name(&data_dir, &control::current_user());
+        let env = std::env::vars().collect();
+        let fake_avail_mb = fake_avail(std::env::var(FAKE_AVAIL_ENV).ok().as_deref());
+        let cwd = std::env::current_dir().ok().map(|d| d.to_string_lossy().into_owned());
+        Ok(Self { data_dir, control, origin: reminders::store::origin_from_env(&env), fake_avail_mb, cwd })
+    }
+
+    fn reminders_path(&self) -> PathBuf {
+        self.data_dir.join(REMINDERS_FILE)
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RemindInput {
+    pub message: String,
+    pub at: String,
+    pub title: Option<String>,
+}
+
+/// One request to the GUI; `None` when it is not running.
+async fn ask_gui(ctx: &McpCtx, req: Request) -> Option<Result<Reply, String>> {
+    let mut conn = control::connect(&ctx.control).await?;
+    Some(control::request(&mut conn, &req).await)
+}
+
+/// Like `ask_gui`, but a GUI without a running queue counts as no GUI: the file is used.
+async fn ask_queue(ctx: &McpCtx, req: Request) -> Option<Result<Reply, String>> {
+    match ask_gui(ctx, req).await {
+        Some(Ok(Reply::Error { message })) if message == queue::NOT_RUNNING_MESSAGE => None,
+        other => other,
+    }
+}
+
+fn unexpected(reply: Reply) -> String {
+    match reply {
+        Reply::Error { message } | Reply::Denied { reason: message } => message,
+        other => format!("balasan tidak terduga: {other:?}"),
+    }
+}
+
+fn io_err(e: std::io::Error) -> String {
+    format!("gagal membaca/menulis {REMINDERS_FILE}: {e}")
+}
+
+fn reminder_json(r: &Reminder) -> Value {
+    json!({
+        "id": r.id,
+        "at": r.at.to_rfc3339(),
+        "atText": when::format_id(&r.at),
+        "message": r.message,
+        "title": r.title,
+    })
+}
+
+pub async fn remind(input: RemindInput, ctx: &McpCtx) -> Result<Value, String> {
+    if input.message.trim().is_empty() {
+        return Err("pesan tidak boleh kosong".into());
+    }
+    let now = Local::now();
+    let at = when::parse_when(&input.at, now)?;
+    let req = Request::Remind {
+        at,
+        message: input.message.clone(),
+        title: input.title.clone(),
+        origin: ctx.origin.clone(),
+    };
+    let r = match ask_gui(ctx, req).await {
+        Some(Ok(Reply::Reminder(r))) => r,
+        Some(Ok(other)) => return Err(unexpected(other)),
+        Some(Err(e)) => return Err(e),
+        None => reminders::schedule_in_file(
+            &ctx.reminders_path(),
+            at,
+            input.message,
+            input.title,
+            ctx.origin.clone(),
+            now,
+        )
+        .map_err(io_err)?,
+    };
+    Ok(reminder_json(&r))
+}
+
+pub async fn list_reminders(ctx: &McpCtx) -> Result<Value, String> {
+    let list = match ask_gui(ctx, Request::ListReminders).await {
+        Some(Ok(Reply::Reminders(v))) => v,
+        Some(Ok(other)) => return Err(unexpected(other)),
+        Some(Err(e)) => return Err(e),
+        None => reminders::active_in_file(&ctx.reminders_path()).map_err(io_err)?,
+    };
+    Ok(json!({ "reminders": list.iter().map(reminder_json).collect::<Vec<_>>() }))
+}
+
+pub async fn cancel_reminder(id: String, ctx: &McpCtx) -> Result<Value, String> {
+    let found = match ask_gui(ctx, Request::CancelReminder { id: id.clone() }).await {
+        Some(Ok(Reply::Ok)) => true,
+        Some(Ok(Reply::Error { message })) if message == reminders::not_found_message(&id) => false,
+        Some(Ok(other)) => return Err(unexpected(other)),
+        Some(Err(e)) => return Err(e),
+        None => reminders::cancel_in_file(&ctx.reminders_path(), &id).map_err(io_err)?,
+    };
+    if found {
+        Ok(json!({ "id": id, "cancelled": true }))
+    } else {
+        Err(reminders::not_found_message(&id))
+    }
+}
+
+/// The same title at most once per this interval.
+const NOTIFY_SAME_TITLE: Duration = Duration::from_secs(5);
+/// At most this many notifications per minute from one MCP server.
+const NOTIFY_PER_MINUTE: usize = 12;
+
+/// Keeps a looping agent from flooding the desktop with notifications.
+struct NotifyThrottle {
+    sent: VecDeque<(Instant, String)>,
+}
+
+impl NotifyThrottle {
+    const fn new() -> Self {
+        Self { sent: VecDeque::new() }
+    }
+
+    fn allow(&mut self, title: &str, now: Instant) -> Result<(), String> {
+        let minute = Duration::from_secs(60);
+        while self.sent.front().is_some_and(|(t, _)| now.saturating_duration_since(*t) >= minute) {
+            self.sent.pop_front();
+        }
+        if self.sent.iter().any(|(t, x)| x == title && now.saturating_duration_since(*t) < NOTIFY_SAME_TITLE) {
+            return Err("notifikasi dengan judul sama baru saja dikirim; tunggu 5 detik".into());
+        }
+        if self.sent.len() >= NOTIFY_PER_MINUTE {
+            return Err(format!("terlalu banyak notifikasi (maks {NOTIFY_PER_MINUTE} per menit)"));
+        }
+        self.sent.push_back((now, title.to_string()));
+        Ok(())
+    }
+}
+
+static NOTIFY_THROTTLE: Mutex<NotifyThrottle> = Mutex::new(NotifyThrottle::new());
+
+pub async fn notify(title: String, body: Option<String>, ctx: &McpCtx) -> Result<Value, String> {
+    if title.trim().is_empty() {
+        return Err("judul tidak boleh kosong".into());
+    }
+    NOTIFY_THROTTLE.lock().unwrap_or_else(|p| p.into_inner()).allow(&title, Instant::now())?;
+    match ask_gui(ctx, Request::Notify { title: title.clone(), body: body.clone() }).await {
+        Some(Ok(Reply::Ok)) => return Ok(json!({ "sent": true })),
+        Some(Ok(other)) => return Err(unexpected(other)),
+        Some(Err(e)) => return Err(e),
+        None => {}
+    }
+    notify_direct(title, body.unwrap_or_default()).await?;
+    Ok(json!({ "sent": true }))
+}
+
+#[cfg(target_os = "linux")]
+async fn notify_direct(title: String, body: String) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || {
+        notify_rust::Notification::new()
+            .appname("herdr-shell")
+            .summary(&title)
+            .body(&body)
+            .show()
+            .map(|_| ())
+            .map_err(|e| format!("gagal mengirim notifikasi: {e}"))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[cfg(not(target_os = "linux"))]
+async fn notify_direct(_title: String, _body: String) -> Result<(), String> {
+    Err("GUI tidak jalan; notifikasi butuh Herdr Shell terbuka".into())
+}
+
+/// GB with one decimal as a JSON number.
+fn gb1(mb: u64) -> f64 {
+    (mb as f64 / 1024.0 * 10.0).round() / 10.0
+}
+
+fn memory_json(s: &Sample) -> Value {
+    json!({
+        "level": s.level,
+        "availGb": gb1(s.avail_mb),
+        "swapFreeGb": gb1(s.swap_free_mb),
+        "sessions": s.sessions.iter().map(|x| json!({ "session": x.session, "rssGb": gb1(x.rss_mb) })).collect::<Vec<_>>(),
+    })
+}
+
+/// From the GUI (with load per session); without it, a local sample without sessions.
+pub async fn memory_status(ctx: &McpCtx) -> Result<Value, String> {
+    if let Some(Ok(Reply::Memory(st))) = ask_gui(ctx, Request::MemoryStatus).await
+        && st.is_ready()
+    {
+        return Ok(memory_json(&st.sample));
+    }
+    let limits = crate::memory::Limits::load(&ctx.data_dir);
+    let mut sampler = LocalSampler::new(ctx.fake_avail_mb);
+    Ok(memory_json(&sampler.sample(&limits)))
+}
+
+fn capacity_result(granted: Result<(), String>) -> Value {
+    match granted {
+        Ok(()) => json!({ "granted": true }),
+        Err(reason) => json!({ "granted": false, "reason": reason }),
+    }
+}
+
+/// The GUI's answer; Err when it fails or does not serve the gate.
+async fn gui_capacity(conn: &mut control::ControlConn, expect_mb: u64, timeout_s: u64) -> Result<Value, String> {
+    let req = Request::WaitCapacity { expect_mb, timeout_s };
+    let mut reply = control::request(conn, &req).await;
+    loop {
+        match reply {
+            Ok(Reply::Granted { .. }) => return Ok(capacity_result(Ok(()))),
+            Ok(Reply::Denied { reason }) => return Ok(capacity_result(Err(reason))),
+            Ok(Reply::Waiting { .. }) => {}
+            Ok(other) => return Err(unexpected(other)),
+            Err(e) => return Err(e),
+        }
+        // `Waiting` arrives every 30 s.
+        reply = control::next_reply_timeout(conn, Duration::from_secs(60)).await;
+    }
+}
+
+/// Waits until `expect_mb` (+ margin) is available, at most `timeout_s` (clamped to 600).
+/// Holds no slot. Without a working GUI gate the local sample decides, within the same
+/// deadline.
+pub async fn wait_for_capacity(expect_mb: u64, timeout_s: u64, ctx: &McpCtx) -> Result<Value, String> {
+    let timeout_s = timeout_s.min(MAX_CAPACITY_WAIT_S);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(timeout_s);
+    if let Some(mut conn) = control::connect(&ctx.control).await {
+        match gui_capacity(&mut conn, expect_mb, timeout_s).await {
+            Ok(v) => return Ok(v),
+            Err(e) => eprintln!("herdr-shell mcp: {e}; memakai gerbang lokal"),
+        }
+    }
+    let mut sampler = LocalSampler::new(ctx.fake_avail_mb);
+    let mut cache = LimitsCache::default();
+    let need = Need::Capacity { expect_mb };
+    let g = GateState { heavy_in_use: 0, queue_active: 0, last_launch_ms: None, paused: false };
+    loop {
+        let limits = cache.get(&ctx.data_dir);
+        let s = sampler.sample(&limits);
+        let reason = match decide(&need, &s, &g, &limits, s.at_ms) {
+            Decision::Allow { .. } => return Ok(capacity_result(Ok(()))),
+            Decision::Hold { reason } => reason_text(&reason),
+        };
+        let now = tokio::time::Instant::now();
+        if now >= deadline {
+            return Ok(capacity_result(Err(reason)));
+        }
+        tokio::time::sleep((deadline - now).min(Duration::from_secs(2))).await;
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct QueueInput {
+    pub title: String,
+    pub prompt: String,
+    pub session: Option<String>,
+    pub cwd: Option<String>,
+    pub branch: Option<String>,
+    pub agent: Option<String>,
+}
+
+fn task_json(t: &QueuedTask) -> Value {
+    json!({
+        "id": t.id,
+        "title": t.spec.title,
+        "state": t.state.label(),
+        "message": match &t.state { TaskState::Failed { message } => Some(message.clone()), _ => None },
+        "session": t.spec.session,
+        "branch": t.spec.branch,
+    })
+}
+
+/// Queues an agent task. Session and folder default to the calling agent's pane.
+pub async fn queue_task(input: QueueInput, ctx: &McpCtx) -> Result<Value, String> {
+    let session = input.session.or_else(|| ctx.origin.session.clone()).ok_or("session tidak diketahui; isi session")?;
+    let cwd = input.cwd.or_else(|| ctx.cwd.clone()).ok_or("folder tidak diketahui; isi cwd")?;
+    let spec = TaskSpec {
+        title: input.title,
+        prompt: input.prompt,
+        session,
+        cwd,
+        branch: input.branch,
+        agent: input.agent.unwrap_or_else(|| queue::model::DEFAULT_AGENT.into()),
+    };
+    let (task, position) = match ask_queue(ctx, Request::QueueAdd(spec.clone())).await {
+        Some(Ok(Reply::Queued { task, position })) => (task, position),
+        Some(Ok(other)) => return Err(unexpected(other)),
+        Some(Err(e)) => return Err(e),
+        None => queue::add_in_file(&ctx.data_dir.join(queue::QUEUE_FILE), spec, Local::now())?,
+    };
+    Ok(json!({ "id": task.id, "position": position, "text": queue::added_line(&task, position) }))
+}
+
+pub async fn list_queue(ctx: &McpCtx) -> Result<Value, String> {
+    let tasks = match ask_queue(ctx, Request::QueueList).await {
+        Some(Ok(Reply::Tasks(t))) => t,
+        Some(Ok(other)) => return Err(unexpected(other)),
+        Some(Err(e)) => return Err(e),
+        None => queue::list_in_file(&ctx.data_dir.join(queue::QUEUE_FILE))?,
+    };
+    Ok(json!({ "tasks": tasks.iter().map(task_json).collect::<Vec<_>>() }))
+}
+
+pub async fn cancel_task(id: String, ctx: &McpCtx) -> Result<Value, String> {
+    match ask_queue(ctx, Request::QueueCancel { id: id.clone() }).await {
+        Some(Ok(Reply::Ok)) => {}
+        Some(Ok(other)) => return Err(unexpected(other)),
+        Some(Err(e)) => return Err(e),
+        None => queue::cancel_in_file(&ctx.data_dir.join(queue::QUEUE_FILE), &id, Local::now())?,
+    }
+    Ok(json!({ "id": id, "cancelled": true }))
+}
+
+/// Tool descriptors for `tools/list`, sorted by name.
+pub fn tool_list() -> Value {
+    json!([
+        {
+            "name": "cancel_reminder",
+            "description": "Batalkan pengingat berdasarkan id.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "id": { "type": "string", "description": "Id pengingat, mis. r1abc" } },
+                "required": ["id"]
+            }
+        },
+        {
+            "name": "cancel_task",
+            "description": "Batalkan task antrian yang belum jalan. Task yang sedang jalan dihentikan di pane-nya.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "id": { "type": "string", "description": "Id task, mis. t1abc" } },
+                "required": ["id"]
+            }
+        },
+        {
+            "name": "list_queue",
+            "description": "Daftar task antrian agent dengan statusnya (antre, meluncur, jalan, selesai, gagal, batal).",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "list_reminders",
+            "description": "Daftar pengingat yang masih aktif.",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "memory_status",
+            "description": "Status memori PC: level (OK/TIGHT/LOW/CRITICAL), RAM tersedia, swap kosong, beban per session (GB).",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "notify",
+            "description": "Kirim notifikasi desktop sekarang.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "title": { "type": "string", "description": "Judul notifikasi" },
+                    "body": { "type": "string", "description": "Isi notifikasi (opsional)" }
+                },
+                "required": ["title"]
+            }
+        },
+        {
+            "name": "queue_task",
+            "description": "Masukkan task ke antrian agent. Diluncurkan sebagai coding agent di space (atau worktree bila ada branch) baru saat memori cukup. Session dan folder bawaan dari pane pemanggil.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "title": { "type": "string", "description": "Judul task" },
+                    "prompt": { "type": "string", "description": "Prompt untuk agent, dikirim apa adanya" },
+                    "session": { "type": "string", "description": "Session herdr (bawaan: session pemanggil)" },
+                    "cwd": { "type": "string", "description": "Folder kerja absolut (bawaan: folder pemanggil)" },
+                    "branch": { "type": "string", "description": "Branch worktree baru (opsional)" },
+                    "agent": { "type": "string", "description": "Jenis agent (bawaan: claude)" }
+                },
+                "required": ["title", "prompt"]
+            }
+        },
+        {
+            "name": "remind",
+            "description": "Jadwalkan pengingat. Waktu: HH:MM, 2026-11-27T09:00, atau relatif +30m / +2h / +1h30m.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "message": { "type": "string", "description": "Isi pengingat" },
+                    "at": { "type": "string", "description": "Waktu: HH:MM, ISO lokal, atau +30m / +2h" },
+                    "title": { "type": "string", "description": "Judul (opsional)" }
+                },
+                "required": ["message", "at"]
+            }
+        },
+        {
+            "name": "wait_for_capacity",
+            "description": "Tunggu sampai memori cukup sebelum menjalankan perintah berat. Tidak memegang slot. Balas {granted:true} atau {granted:false, reason} saat waktu habis.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "expect_mb": { "type": "integer", "minimum": 0, "description": "Perkiraan memori yang dibutuhkan (MB)" },
+                    "timeout_s": { "type": "integer", "minimum": 0, "maximum": 600, "description": "Batas tunggu dalam detik (maks 600, bawaan 120)" }
+                },
+                "required": ["expect_mb"]
+            }
+        }
+    ])
+}
+
+/// Runs a tool by name. Err = tool error (`isError: true`).
+pub async fn call(name: &str, args: Value, ctx: &McpCtx) -> Result<Value, String> {
+    fn parse<T: serde::de::DeserializeOwned>(args: Value) -> Result<T, String> {
+        serde_json::from_value(args).map_err(|e| format!("argumen tidak valid: {e}"))
+    }
+    #[derive(Deserialize)]
+    struct IdArg {
+        id: String,
+    }
+    #[derive(Deserialize)]
+    struct CapacityArg {
+        expect_mb: u64,
+        #[serde(default = "default_timeout")]
+        timeout_s: u64,
+    }
+    fn default_timeout() -> u64 {
+        120
+    }
+    #[derive(Deserialize)]
+    struct NotifyArg {
+        title: String,
+        body: Option<String>,
+    }
+    let args = if args.is_null() { json!({}) } else { args };
+    match name {
+        "remind" => remind(parse(args)?, ctx).await,
+        "list_reminders" => list_reminders(ctx).await,
+        "cancel_reminder" => cancel_reminder(parse::<IdArg>(args)?.id, ctx).await,
+        "notify" => {
+            let a = parse::<NotifyArg>(args)?;
+            notify(a.title, a.body, ctx).await
+        }
+        "memory_status" => memory_status(ctx).await,
+        "queue_task" => queue_task(parse(args)?, ctx).await,
+        "list_queue" => list_queue(ctx).await,
+        "cancel_task" => cancel_task(parse::<IdArg>(args)?.id, ctx).await,
+        "wait_for_capacity" => {
+            let a = parse::<CapacityArg>(args)?;
+            wait_for_capacity(a.expect_mb, a.timeout_s, ctx).await
+        }
+        other => Err(format!("tool tidak dikenal: {other}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::datafile::read_json;
+    use crate::reminders::store::ReminderFile;
+
+    fn ctx(dir: &std::path::Path) -> McpCtx {
+        McpCtx {
+            data_dir: dir.to_path_buf(),
+            control: "nope".into(),
+            origin: Origin { pane_id: Some("p1".into()), ..Default::default() },
+            fake_avail_mb: None,
+            cwd: Some(dir.to_string_lossy().into_owned()),
+        }
+    }
+
+    #[tokio::test]
+    async fn queue_tools_without_gui_use_the_file_and_pane_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut c = ctx(dir.path());
+        assert_eq!(
+            call("queue_task", json!({"title": "t", "prompt": "p"}), &c).await.unwrap_err(),
+            "session tidak diketahui; isi session"
+        );
+        c.origin.session = Some("hs-p2c".into());
+        let v = call("queue_task", json!({"title": "judul tugas", "prompt": "balas OK"}), &c).await.unwrap();
+        let id = v["id"].as_str().unwrap().to_string();
+        assert_eq!(v["position"], 1);
+        assert_eq!(v["text"], format!("Task {id} masuk antrian (posisi 1)"));
+        let f: queue::QueueFile = read_json(&dir.path().join(queue::QUEUE_FILE)).unwrap();
+        assert_eq!(f.tasks[0].spec.session, "hs-p2c");
+        assert_eq!(f.tasks[0].spec.cwd, dir.path().to_string_lossy());
+        assert_eq!(f.tasks[0].spec.agent, "claude");
+        let l = call("list_queue", json!({}), &c).await.unwrap();
+        assert_eq!(l["tasks"][0]["state"], "antre");
+        assert_eq!(l["tasks"][0]["title"], "judul tugas");
+        assert_eq!(call("cancel_task", json!({"id": id}), &c).await.unwrap()["cancelled"], true);
+        assert!(call("cancel_task", json!({"id": id}), &c).await.is_err());
+        let names: Vec<String> = tool_list().as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
+        let mut sorted = names.clone();
+        sorted.sort();
+        assert_eq!(names, sorted);
+        assert!(names.contains(&"queue_task".to_string()));
+    }
+
+    #[tokio::test]
+    async fn remind_tool_without_gui_writes_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = ctx(dir.path());
+        let v = remind(RemindInput { message: "cek".into(), at: "+30m".into(), title: None }, &ctx)
+            .await
+            .unwrap();
+        assert!(v["id"].as_str().unwrap().starts_with('r'));
+        assert!(v["at"].as_str().unwrap().contains('T'));
+        assert!(!v["atText"].as_str().unwrap().is_empty());
+        let f: ReminderFile = read_json(&ctx.data_dir.join(REMINDERS_FILE)).unwrap();
+        assert_eq!(f.reminders[0].origin.pane_id.as_deref(), Some("p1"));
+    }
+
+    #[tokio::test]
+    async fn bad_time_is_tool_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = remind(RemindInput { message: "x".into(), at: "nanti".into(), title: None }, &ctx(dir.path())).await;
+        assert!(r.is_err());
+        assert!(
+            remind(RemindInput { message: " ".into(), at: "+1m".into(), title: None }, &ctx(dir.path()))
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn list_and_cancel_roundtrip() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = ctx(dir.path());
+        let v = call("remind", json!({"message": "m", "at": "+1h", "title": "t"}), &c).await.unwrap();
+        let id = v["id"].as_str().unwrap().to_string();
+        let l = call("list_reminders", Value::Null, &c).await.unwrap();
+        assert_eq!(l["reminders"].as_array().unwrap().len(), 1);
+        assert_eq!(l["reminders"][0]["title"], "t");
+        let r = call("cancel_reminder", json!({"id": id}), &c).await.unwrap();
+        assert_eq!(r["cancelled"], true);
+        assert_eq!(call("cancel_reminder", json!({"id": id}), &c).await.unwrap_err(), reminders::not_found_message(&id));
+        assert!(call("list_reminders", json!({}), &c).await.unwrap()["reminders"].as_array().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn bad_arguments_and_unknown_tool() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = ctx(dir.path());
+        assert!(call("remind", json!({"message": "x"}), &c).await.unwrap_err().starts_with("argumen tidak valid"));
+        assert!(call("nope", json!({}), &c).await.is_err());
+        assert!(notify("  ".into(), None, &c).await.is_err());
+    }
+
+    #[test]
+    fn notify_throttle_per_title_and_per_minute() {
+        let mut t = NotifyThrottle::new();
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        t.allow("selesai", at(0)).unwrap();
+        assert!(t.allow("selesai", at(4)).is_err(), "same title within 5 s");
+        t.allow("lain", at(4)).unwrap();
+        t.allow("selesai", at(5)).unwrap();
+        for i in 0..9 {
+            t.allow(&format!("n{i}"), at(10)).unwrap();
+        }
+        let e = t.allow("satu lagi", at(10)).unwrap_err();
+        assert!(e.contains("maks 12 per menit"), "{e}");
+        // A minute after the first ones, room again.
+        t.allow("satu lagi", at(60)).unwrap();
+    }
+
+    #[test]
+    fn tool_names_sorted() {
+        let names: Vec<_> = tool_list().as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
+        assert_eq!(
+            names,
+            ["cancel_reminder", "cancel_task", "list_queue", "list_reminders", "memory_status", "notify", "queue_task", "remind", "wait_for_capacity"]
+        );
+    }
+
+    fn local(dir: &std::path::Path, avail: u64) -> McpCtx {
+        McpCtx { fake_avail_mb: Some(avail), ..ctx(dir) }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn wait_for_capacity_times_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = local(dir.path(), 5000);
+        let t0 = tokio::time::Instant::now();
+        let v = call("wait_for_capacity", json!({"expect_mb": 2000, "timeout_s": 1}), &c).await.unwrap();
+        assert_eq!(v, json!({"granted": false, "reason": "tersedia 4,9 GB, butuh 6,0 GB"}));
+        assert_eq!((tokio::time::Instant::now() - t0).as_secs(), 1);
+        // Clamped to 600 s.
+        let t0 = tokio::time::Instant::now();
+        let v = wait_for_capacity(2000, 9999, &c).await.unwrap();
+        assert_eq!(v["granted"], false);
+        assert_eq!((tokio::time::Instant::now() - t0).as_secs(), 600);
+        let v = wait_for_capacity(2000, 1, &local(dir.path(), 9000)).await.unwrap();
+        assert_eq!(v, json!({"granted": true}));
+    }
+
+    #[tokio::test]
+    async fn wait_for_capacity_through_gui() {
+        let dir = tempfile::tempdir().unwrap();
+        let name = control::control_name(dir.path(), &dir.path().file_name().unwrap().to_string_lossy().replace('.', ""));
+        let (tx, rx) = tokio::sync::watch::channel(Sample { at_ms: 1, avail_mb: 5000, ..Default::default() });
+        let gate = crate::gate::GateService::with_limits(
+            rx,
+            std::sync::Arc::new(crate::reminders::scheduler::NullEmitter),
+            dir.path().to_path_buf(),
+            crate::memory::Limits::default(),
+        );
+        let _srv = control::spawn_server(
+            name.clone(),
+            std::sync::Arc::new(control::handler::AppControl {
+                reminders: crate::reminders::scheduler::ReminderService::headless(dir.path()),
+                memory: Some(crate::memory::MemoryWatch { rx: tx.subscribe(), history: Default::default() }),
+                gate: Some(gate),
+                queue: None,
+            }),
+        );
+        // The local fake says plenty: the answer must come from the GUI.
+        let c = McpCtx { control: name, ..local(dir.path(), 20000) };
+        let v = wait_for_capacity(2000, 1, &c).await.unwrap();
+        assert_eq!(v, json!({"granted": false, "reason": "tersedia 4,9 GB, butuh 6,0 GB"}));
+        let m = memory_status(&c).await.unwrap();
+        assert_eq!(m["availGb"], 4.9);
+        assert_eq!(m["level"], "OK", "level comes from the GUI sample");
+        assert_eq!(m["sessions"], json!([]));
+    }
+
+    struct Broken;
+    impl control::ControlHandler for Broken {
+        fn handle(&self, _req: Request, out: control::ReplySink) -> control::BoxFuture<'_, ()> {
+            Box::pin(async move {
+                out.send(Reply::Error { message: "rusak".into() }).await;
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn wait_for_capacity_falls_back_to_local_on_gui_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let name = control::control_name(dir.path(), &dir.path().file_name().unwrap().to_string_lossy().replace('.', ""));
+        let _srv = control::spawn_server(name.clone(), std::sync::Arc::new(Broken));
+        let c = McpCtx { control: name.clone(), ..local(dir.path(), 9000) };
+        assert_eq!(wait_for_capacity(2000, 1, &c).await.unwrap(), json!({"granted": true}));
+        let c = McpCtx { control: name, ..local(dir.path(), 5000) };
+        assert_eq!(wait_for_capacity(2000, 1, &c).await.unwrap()["granted"], false);
+    }
+
+    #[tokio::test]
+    async fn memory_status_without_gui_is_local() {
+        let dir = tempfile::tempdir().unwrap();
+        let v = call("memory_status", json!({}), &local(dir.path(), 5222)).await.unwrap();
+        assert_eq!(v, json!({"level": "LOW", "availGb": 5.1, "swapFreeGb": 0.0, "sessions": []}));
+    }
+}

@@ -190,7 +190,7 @@ test('remove worktree only for linked worktrees', () => {
   const ids = (m: MenuModel) => m.items.flatMap(i => ('children' in i && i.children ? [i.id, ...i.children.map(c => c.id)] : [i.id]));
   expect(ids(spaceMenu(wsLinked, { branch: 'fix-x', favorite: false, colorIndex: null }))).toContain('removeWorktree');
   expect(ids(spaceMenu(wsMain, { branch: 'main', favorite: false, colorIndex: null }))).not.toContain('removeWorktree');
-  expect(spaceMenu(wsLinked, { branch: 'fix-x', favorite: false, colorIndex: null }).header).toEqual({ title: 'fix-task-1-x', sub: 'fix-x' });
+  expect(spaceMenu(wsLinked, { branch: 'fix-x', favorite: false, colorIndex: null }).header).toEqual({ title: 'feature-1-x', sub: 'fix-x' });
 });
 test('session tab menu has no rename and stop only when running', () => {
   expect(sessionTabMenu('a', { running: false, favorite: false }).items.map(i => i.id)).not.toContain('stop');
@@ -437,8 +437,8 @@ test('strip removes pane ids recursively', () => {
 
 ```ts
 test('fuzzy prefers word starts', () => {
-  expect(fuzzyScore('tk1', 'fix-task-1-attachments')).not.toBeNull();
-  expect(fuzzyScore('xyz', 'fix-task-1')).toBeNull();
+  expect(fuzzyScore('fta', 'feature-a')).not.toBeNull();
+  expect(fuzzyScore('xyz', 'feature-1')).toBeNull();
   expect(fuzzyScore('fa', 'fix-as')!).toBeGreaterThan(fuzzyScore('fa', 'xfxa')!);
 });
 test('spaces and agents rank above actions', () => {
@@ -536,5 +536,5 @@ CARGO_BUILD_JOBS=2 <ws>/run/heavy pnpm tauri build --debug --no-bundle
 ```
 Expected: semua PASS, build OK, tanpa warning Svelte baru.
 
-- [ ] **Step 2: Checklist manual** — jalankan Review Focus 1–5 di `work-23-nov` (hanya baca/aksi aman: rename + kembalikan, tanpa tutup/hapus) dan di session uji `hs-p2a` (aksi merusak). Catat hasil di `docs/manual-checklist.md`.
+- [ ] **Step 2: Checklist manual** — jalankan Review Focus 1–5 di `hs-large` (hanya baca/aksi aman: rename + kembalikan, tanpa tutup/hapus) dan di session uji `hs-p2a` (aksi merusak). Catat hasil di `docs/manual-checklist.md`.
 - [ ] **Step 3: Commit** — `git add docs/manual-checklist.md && git commit -m "docs: plan 2a manual checklist"`

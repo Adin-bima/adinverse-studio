@@ -6,6 +6,7 @@ import {
 	clampWidth,
 	filterByStatus,
 	nextBlockedAgent,
+	spaceFolder,
 	spaceName,
 	statusMarker,
 	tabStatus
@@ -40,6 +41,8 @@ const pane = (over: Partial<Pane>): Pane => ({
 	title: null,
 	focused: false,
 	cwd: null,
+	label: null,
+	stateChangeSeq: 0,
 	...over
 });
 
@@ -103,9 +106,18 @@ describe('filterByStatus', () => {
 
 describe('spaceName', () => {
 	it('uses the checkout folder for a linked worktree, the label otherwise', () => {
-		expect(spaceName(ws('a', 'idle', true, 'Label A'))).toBe('a-dir');
+		expect(spaceName(ws('a', 'idle', true, 'a-dir'))).toBe('a-dir');
+		expect(spaceName(ws('a', 'idle', true, ''))).toBe('a-dir');
 		expect(spaceName(ws('b', 'idle', false, 'Main'))).toBe('Main');
 		expect(spaceName(ws('c', 'idle', null, 'Other'))).toBe('Other');
+	});
+	it('shows a rename of a linked worktree, and the folder again once cleared', () => {
+		expect(spaceName(ws('a', 'idle', true, 'Label A'))).toBe('Label A');
+		expect(spaceFolder(ws('a', 'idle', true, 'Label A'))).toBe('a-dir');
+		// A cleared rename sends the folder name as the label (spaceAutoName).
+		expect(spaceName(ws('a', 'idle', true, 'a-dir'))).toBe('a-dir');
+		expect(spaceFolder(ws('a', 'idle', true, 'a-dir'))).toBeNull();
+		expect(spaceFolder(ws('b', 'idle', false, 'Main'))).toBeNull();
 	});
 });
 
@@ -116,7 +128,8 @@ describe('activeSpaceCwd', () => {
 		protocol: 19,
 		tabs: [],
 		focusedTabId: null,
-		layoutArea: null
+		layoutArea: null,
+		layout: null
 	};
 	it('prefers the focused pane of the focused space', () => {
 		const v: SessionView = {

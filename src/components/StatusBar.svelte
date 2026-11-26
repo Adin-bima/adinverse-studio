@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { Alert02Icon } from '@hugeicons/core-free-icons';
+	import * as api from '../lib/api';
+	import { memory, memoryLabel, memoryTooltip } from '../lib/memory';
 	import { active, statuses, views } from '../lib/stores';
 
 	const TESTED_PROTOCOL = 19;
@@ -56,6 +58,18 @@
 			{/if}
 		{/if}
 	{/if}
+	{#if $memory}
+		<!-- Hovering asks for per-session load every sample (see ui_state). -->
+		<span
+			class="item mono mem {$memory.level.toLowerCase()}"
+			title={memoryTooltip($memory)}
+			role="status"
+			onmouseenter={() => api.uiState('memoryTip', true)}
+			onmouseleave={() => api.uiState('memoryTip', false)}
+		>
+			{memoryLabel($memory)}
+		</span>
+	{/if}
 </footer>
 
 <style>
@@ -97,5 +111,21 @@
 	}
 	.warn {
 		color: var(--warn);
+	}
+	.mem {
+		flex-shrink: 0;
+	}
+	.mem.ok {
+		color: var(--ok);
+	}
+	.mem.tight {
+		color: var(--warn);
+	}
+	.mem.low {
+		color: var(--low);
+	}
+	.mem.critical {
+		color: var(--crit);
+		font-weight: 600;
 	}
 </style>

@@ -124,10 +124,15 @@ jobs:
           $dir = "portable"
           New-Item -ItemType Directory -Force $dir | Out-Null
           Copy-Item src-tauri\target\release\herdr-shell.exe $dir\
+          # Console binary for the CLI and MCP (herdr-shell.exe has no stdio).
+          $cli = "src-tauri\target\release\herdr-shell-cli.exe"
+          if (-not (Test-Path $cli) -or (Get-Item $cli).Length -eq 0) { throw "herdr-shell-cli.exe missing or empty" }
+          Copy-Item $cli $dir\
           @"
           Herdr Shell (portable)
 
           Jalankan herdr-shell.exe langsung, tanpa instalasi.
+          herdr-shell-cli.exe (CLI dan server MCP) harus tetap di folder yang sama.
           Butuh WebView2 (bawaan Windows 10/11) dan herdr >= 0.8.0.
           Jika SmartScreen muncul: More info > Run anyway.
           "@ | Set-Content $dir\README-portable.txt

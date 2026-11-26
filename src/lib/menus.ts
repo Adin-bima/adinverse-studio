@@ -1,0 +1,221 @@
+import type { ArrowRight01Icon } from '@hugeicons/core-free-icons';
+import type { Pane, SessionView, Tab, Workspace } from './types';
+import type { SpaceGroup } from './grouping';
+import { SPACE_COLORS } from './colors';
+import { paneName } from './pane-actions';
+import { spaceName } from './sidebar';
+
+export type MenuItem =
+	| {
+			id: string;
+			label: string;
+			icon?: IconSvgObject;
+			shortcut?: string;
+			disabled?: boolean;
+			danger?: boolean;
+			children?: MenuItem[];
+	  }
+	| { id: 'sep' };
+
+export type MenuModel = { header?: { title: string; sub?: string }; items: MenuItem[] };
+
+/** The icon type is not exported by the package; every icon shares it. */
+type IconSvgObject = typeof ArrowRight01Icon;
+
+const SEP: MenuItem = { id: 'sep' };
+
+/** `model` with the items whose id is in `ids` (at any depth) disabled. */
+export function withDisabled(model: MenuModel, ids: string[]): MenuModel {
+	const off = new Set(ids);
+	const walk = (items: MenuItem[]): MenuItem[] =>
+		items.map((i) => {
+			if (!('label' in i)) return i;
+			const next = off.has(i.id) ? { ...i, disabled: true } : { ...i };
+			if (i.children) next.children = walk(i.children);
+			return next;
+		});
+	return { ...model, items: walk(model.items) };
+}
+
+function colorChildren(colorIndex: number | null): MenuItem[] {
+	return [
+		...SPACE_COLORS.map((c, i) => ({
+			id: `color:${i}`,
+			label: c.name,
+			disabled: colorIndex === i
+		})),
+		SEP,
+		{ id: 'color:none', label: 'Tanpa warna', disabled: colorIndex === null }
+	];
+}
+
+export function spaceMenu(
+	ws: Workspace,
+	ctx: { branch: string | null; favorite: boolean; colorIndex: number | null; queueable?: boolean }
+): MenuModel {
+	const items: MenuItem[] = [
+		{ id: 'rename', label: 'Rename…', shortcut: 'F2' },
+		{ id: 'color', label: 'Warna', children: colorChildren(ctx.colorIndex) },
+		{ id: 'newTab', label: 'Tab baru di space ini' },
+		// A task runs in the space's folder; without one there is nothing to queue.
+		{ id: 'queue', label: 'Tambahkan ke antrian…', disabled: !ctx.queueable },
+		SEP,
+		{ id: 'copyPath', label: 'Salin path' },
+		{ id: 'openFolder', label: 'Buka folder' },
+		ctx.favorite
+			? { id: 'unfavorite', label: 'Hapus dari favorit' }
+			: { id: 'favorite', label: 'Favoritkan' },
+		SEP,
+		{ id: 'close', label: 'Tutup space', danger: true }
+	];
+	if (ws.worktree?.isLinkedWorktree) {
+		items.push({ id: 'removeWorktree', label: 'Hapus worktree…', danger: true });
+	}
+	return { header: { title: spaceName(ws), sub: ctx.branch ?? undefined }, items };
+}
+
+export function groupMenu(
+	g: SpaceGroup,
+	ctx: { collapsed: boolean; colorIndex: number | null }
+): MenuModel {
+	const items: MenuItem[] = [
+		{ id: 'toggle', label: ctx.collapsed ? 'Buka grup' : 'Tutup grup' }
+	];
+	if (g.key !== '') {
+		items.push(
+			{ id: 'color', label: 'Warna', children: colorChildren(ctx.colorIndex) },
+			{ id: 'newWorktree', label: 'Worktree baru…' }
+		);
+	}
+	return { header: { title: g.name }, items };
+}
+
+export function sessionTabMenu(
+	name: string,
+	ctx: { running: boolean; favorite: boolean }
+): MenuModel {
+	const items: MenuItem[] = [
+		ctx.favorite
+			? { id: 'unfavorite', label: 'Hapus dari favorit' }
+			: { id: 'favorite', label: 'Favoritkan' },
+		{ id: 'closeTab', label: 'Tutup tab' }
+	];
+	if (ctx.running) items.push(SEP, { id: 'stop', label: 'Stop session…', danger: true });
+	return { header: { title: name }, items };
+}
+
+export function herdrTabMenu(tab: Tab): MenuModel {
+	return {
+		header: { title: tab.label ?? `Tab ${tab.number}` },
+		items: [
+			{ id: 'rename', label: 'Rename…' },
+			{ id: 'newTab', label: 'Tab baru' },
+			{ id: 'saveLayout', label: 'Simpan layout ini…' },
+			SEP,
+			{ id: 'close', label: 'Tutup tab', danger: true }
+		]
+	};
+}
+
+export type LayoutMenuEntries = {
+	presets: { id: string; label: string; disabled?: boolean }[];
+	saved: { name: string; label?: string; disabled?: boolean }[];
+};
+
+export function paneMenu(
+	pane: Pane,
+	ctx: {
+		tabs: Tab[];
+		workspaces: Workspace[];
+		layouts: LayoutMenuEntries;
+	}
+): MenuModel {
+	const siblings = ctx.tabs.filter(
+		(t) => t.workspaceId === pane.workspaceId && t.id !== pane.tabId
+	);
+	const move: MenuItem[] = [
+		...siblings.map((t) => ({ id: `move:tab:${t.id}`, label: t.label ?? `Tab ${t.number}` })),
+		...(siblings.length ? [SEP] : []),
+		{ id: 'move:newTab', label: 'Tab baru' },
+		{ id: 'move:newSpace', label: 'Space baru' }
+	];
+	const layout: MenuItem[] = [
+		...ctx.layouts.presets.map((p) => ({
+			id: `layout:preset:${p.id}`,
+			label: p.label,
+			disabled: p.disabled
+		})),
+		...(ctx.layouts.saved.length
+			? [
+					SEP,
+					...ctx.layouts.saved.map((l) => ({
+						id: `layout:saved:${l.name}`,
+						label: l.label ?? l.name,
+						disabled: l.disabled
+					})),
+					{
+						id: 'layout:delete',
+						label: 'Hapus',
+						children: ctx.layouts.saved.map((l) => ({
+							id: `layout:delete:${l.name}`,
+							label: l.name
+						}))
+					}
+				]
+			: []),
+		SEP,
+		{ id: 'saveLayout', label: 'Simpan layout ini…' }
+	];
+	return {
+		header: { title: paneName(pane) },
+		items: [
+			{ id: 'splitRight', label: 'Split ke kanan' },
+			{ id: 'splitDown', label: 'Split ke bawah' },
+			{ id: 'zoom', label: 'Zoom' },
+			{ id: 'rename', label: 'Rename pane…' },
+			{ id: 'move', label: 'Pindah ke', children: move },
+			{ id: 'layout', label: 'Layout', children: layout },
+			SEP,
+			{ id: 'copyScreen', label: 'Salin isi layar' },
+			{ id: 'paste', label: 'Tempel' },
+			SEP,
+			{ id: 'close', label: 'Tutup pane', danger: true }
+		]
+	};
+}
+
+function workingCount(panes: Pane[]): { working: number } | null {
+	const working = panes.filter((p) => p.agentStatus === 'working').length;
+	return working > 0 ? { working } : null;
+}
+
+/** Closing a space asks first only while one of its agents is working. */
+export function closeSpaceNeedsConfirm(
+	view: SessionView,
+	workspaceId: string
+): { working: number } | null {
+	return workingCount(view.panes.filter((p) => p.workspaceId === workspaceId));
+}
+
+/** Closing a herdr tab asks first only while one of its agents is working. */
+export function closeTabNeedsConfirm(view: SessionView, tabId: string): { working: number } | null {
+	return workingCount(view.panes.filter((p) => p.tabId === tabId));
+}
+
+function basename(path: string): string {
+	return path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '';
+}
+
+/** Space path: the checkout, else the cwd of its focused pane or any pane with one. */
+export function spacePath(view: SessionView, ws: Workspace): string | null {
+	if (ws.worktree) return ws.worktree.checkoutPath;
+	const panes = view.panes.filter((p) => p.workspaceId === ws.id);
+	const focused = panes.find((p) => p.id === view.focusedPaneId) ?? panes.find((p) => p.focused);
+	return focused?.cwd ?? panes.find((p) => p.cwd)?.cwd ?? null;
+}
+
+/** herdr's automatic space name, sent when a rename is cleared; "" when unknown. */
+export function spaceAutoName(view: SessionView, ws: Workspace): string {
+	const path = spacePath(view, ws);
+	return path ? basename(path) : '';
+}

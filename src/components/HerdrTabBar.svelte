@@ -1,13 +1,83 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { PlusSignIcon } from '@hugeicons/core-free-icons';
 	import * as api from '../lib/api';
+	import { askConfirm, menuPoint, openMenu } from '../lib/menu-store';
+	import { saveTabLayout } from '../lib/layout-save';
+	import { closeTabNeedsConfirm, herdrTabMenu } from '../lib/menus';
+	import { renameParams } from '../lib/rename';
+	import { hasUnseen, unseenText } from '../lib/seen';
 	import { statusMarker, tabStatus } from '../lib/sidebar';
-	import type { SessionView } from '../lib/types';
+	import { prefs, seenMap } from '../lib/stores';
+	import type { SessionView, Tab } from '../lib/types';
+	import InlineRename from './InlineRename.svelte';
+	import type SaveLayoutDialogType from './SaveLayoutDialog.svelte';
+	import { loadSaveLayoutDialog } from '../lib/lazy';
+	import { toast } from '../lib/toast';
 
 	let { session, view }: { session: string; view: SessionView } = $props();
 
 	let error = $state('');
+	let renamingId = $state<string | null>(null);
+	let savingTabId = $state<string | null>(null);
+	// Loaded on first use; most sessions never save a layout.
+	let SaveLayoutDialog = $state<typeof SaveLayoutDialogType | null>(null);
+
+	function startSave(tabId: string) {
+		loadSaveLayoutDialog().then(
+			(c) => {
+				SaveLayoutDialog = c;
+				savingTabId = tabId;
+			},
+			(e) => toast(api.errorText(e))
+		);
+	}
+	const tabEls: Record<string, HTMLButtonElement> = {};
+
+	/** herdr reports a reset tab label as its number; show it once. */
+	const shownLabel = (t: Tab) => (t.label && t.label !== String(t.number) ? t.label : null);
+	const tabName = (t: Tab) => shownLabel(t) ?? `Tab ${t.number}`;
+
+	async function endRename(id: string) {
+		renamingId = null;
+		await tick();
+		if (document.activeElement === document.body) tabEls[id]?.focus();
+	}
+
+	async function commitRename(t: Tab, value: string) {
+		const params = renameParams('tab', t.id, value, { tabNumber: t.number });
+		if (params.label === '' || params.label === (t.label ?? String(t.number))) {
+			await endRename(t.id);
+			return;
+		}
+		await api.herdrCall(session, 'tab.rename', params);
+		await endRename(t.id);
+	}
+
+	async function closeHerdrTab(t: Tab) {
+		const need = closeTabNeedsConfirm(view, t.id);
+		if (need) {
+			const ok = await askConfirm({
+				title: `Tutup tab ${tabName(t)}?`,
+				body: `${need.working} agent masih bekerja. Agent di tab ini akan berhenti.`,
+				confirmLabel: 'Tutup tab',
+				danger: true
+			});
+			if (!ok) return;
+		}
+		await call('tab.close', { tab_id: t.id });
+	}
+
+	function onContextMenu(e: MouseEvent, t: Tab) {
+		e.preventDefault();
+		openMenu(herdrTabMenu(t), menuPoint(e), (id) => {
+			if (id === 'rename') renamingId = t.id;
+			else if (id === 'newTab') call('tab.create', { workspace_id: t.workspaceId, focus: true });
+			else if (id === 'saveLayout') startSave(t.id);
+			else if (id === 'close') closeHerdrTab(t);
+		});
+	}
 
 	const wsId = $derived(view.focusedWorkspaceId);
 	const tabs = $derived(
@@ -24,26 +94,61 @@
 	}
 </script>
 
+{#if savingTabId && SaveLayoutDialog}
+	{@const tabId = savingTabId}
+	<SaveLayoutDialog
+		existing={$prefs.layouts.map((l) => l.name)}
+		onSave={(name) => {
+			savingTabId = null;
+			saveTabLayout(session, tabId, name);
+		}}
+		onCancel={() => (savingTabId = null)}
+	/>
+{/if}
+
 {#if wsId}
 	<nav class="bar" aria-label="Tab space">
 		<ul class="tabs">
 			{#each tabs as t (t.id)}
 				{@const marker = statusMarker(tabStatus(view.panes, t.id))}
+				{@const unseen = hasUnseen(
+					session,
+					view.panes.filter((p) => p.tabId === t.id),
+					$seenMap
+				)}
+				{@const markerText = unseenText(marker.text, unseen)}
 				{@const isActive = t.id === view.focusedTabId}
+				{@const label = shownLabel(t)}
 				<li>
-					<button
-						class="tab"
-						class:active={isActive}
-						class:blocked={marker.kind === 'blocked'}
-						aria-current={isActive ? 'true' : undefined}
-						title={marker.text}
-						onclick={() => call('tab.focus', { tab_id: t.id })}
-					>
-						<span class="marker {marker.kind}" aria-hidden="true"></span>
-						<span class="label">{t.number}{t.label ? ` · ${t.label}` : ''}</span>
-						<span class="panes">{t.paneCount} pane</span>
-						<span class="sr-only">, {marker.text}</span>
-					</button>
+					{#if renamingId === t.id}
+						<div class="tab active editing">
+							<span class="marker {marker.kind}" class:unseen aria-hidden="true"></span>
+							<span class="label">{t.number}</span>
+							<InlineRename
+								value={label ?? ''}
+								label="Nama tab {t.number}"
+								onCommit={(v) => commitRename(t, v)}
+								onCancel={() => endRename(t.id)}
+							/>
+						</div>
+					{:else}
+						<button
+							bind:this={tabEls[t.id]}
+							class="tab"
+							class:active={isActive}
+							class:blocked={marker.kind === 'blocked'}
+							aria-current={isActive ? 'true' : undefined}
+							title={markerText}
+							onclick={() => call('tab.focus', { tab_id: t.id })}
+							ondblclick={() => (renamingId = t.id)}
+							oncontextmenu={(e) => onContextMenu(e, t)}
+						>
+							<span class="marker {marker.kind}" class:unseen aria-hidden="true"></span>
+							<span class="label">{t.number}{label ? ` · ${label}` : ''}</span>
+							<span class="panes">{t.paneCount} pane</span>
+							<span class="sr-only">, {markerText}</span>
+						</button>
+					{/if}
 				</li>
 			{/each}
 		</ul>
@@ -101,6 +206,12 @@
 	.tab:focus-visible,
 	.new:focus-visible {
 		outline-offset: -2px;
+	}
+	.tab.editing {
+		cursor: default;
+	}
+	.tab.editing :global(.field) {
+		width: 140px;
 	}
 	.panes {
 		color: var(--dim);

@@ -130,7 +130,7 @@
 **Interfaces:**
 - `paths.ts`:
   - `export function homeShort(path: string, home: string): string` — awalan home → `~`.
-  - `export function middleEllipsis(path: string, maxChars: number): string` — muat → apa adanya; selain itu pertahankan segmen pertama dan sebanyak mungkin segmen akhir utuh: `~/.herdr/…/fix-task-2-attachments-select`; bila segmen terakhir sendiri terlalu panjang → `…` + akhir segmen itu.
+  - `export function middleEllipsis(path: string, maxChars: number): string` — muat → apa adanya; selain itu pertahankan segmen pertama dan sebanyak mungkin segmen akhir utuh: `~/.herdr/…/feature-b-bulk-select-dialog`; bila segmen terakhir sendiri terlalu panjang → `…` + akhir segmen itu.
   - `export function spaceRoot(ws: Workspace, view: SessionView): string | null` — `worktree.checkoutPath`, selain itu cwd pane agent di tab aktif, lalu cwd pane fokus.
   - `export function relTo(root: string, abs: string): string | null` (pemisah `/` atau `\`).
 - `viewer-state.ts` (immutable; disimpan per window di memori, rasio di prefs):
@@ -148,8 +148,8 @@
 
 ```ts
 test('middle ellipsis keeps the tail', () => {
-  const p = '~/.herdr/sessions/work-23-nov/worktrees/repo-a/fix-task-2-attachments-select';
-  expect(middleEllipsis(p, 48)).toBe('~/…/repo-a/fix-task-2-attachments-select');
+  const p = '~/.herdr/sessions/hs-large/worktrees/repo-a/feature-b-bulk-select-dialog';
+  expect(middleEllipsis(p, 48)).toBe('~/…/repo-a/feature-b-bulk-select-dialog');
   expect(middleEllipsis(p, 200)).toBe(p);
   const long = middleEllipsis('/a/' + 'x'.repeat(80), 20);
   expect(long).toBe('…' + 'x'.repeat(19));

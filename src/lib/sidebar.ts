@@ -43,10 +43,21 @@ function basename(path: string): string {
 	return path.replace(/\/+$/, '').split('/').pop() ?? '';
 }
 
-/** Linked worktree: folder name of the checkout. Otherwise the space label. */
+/**
+ * Linked worktree: its label when the user renamed it, else the checkout folder name.
+ * Otherwise the space label.
+ */
 export function spaceName(w: Workspace): string {
-	if (w.worktree?.isLinkedWorktree) return basename(w.worktree.checkoutPath) || w.label;
-	return w.label;
+	if (!w.worktree?.isLinkedWorktree) return w.label;
+	const auto = basename(w.worktree.checkoutPath);
+	return w.label && w.label !== auto ? w.label : auto || w.label;
+}
+
+/** Checkout folder of a renamed linked worktree, shown under its name; else null. */
+export function spaceFolder(w: Workspace): string | null {
+	if (!w.worktree?.isLinkedWorktree) return null;
+	const auto = basename(w.worktree.checkoutPath);
+	return auto && auto !== spaceName(w) ? auto : null;
 }
 
 /** Working directory of the focused space: its focused pane, any pane, or the checkout. */

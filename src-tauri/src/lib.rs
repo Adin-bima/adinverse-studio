@@ -1,17 +1,35 @@
+pub mod cli;
+pub mod control;
+pub mod datafile;
+pub mod gate;
+pub mod reminders;
 pub mod app;
+pub mod git;
+pub mod fs;
 pub mod herdr;
+pub mod mcp;
+pub mod memory;
 pub mod model;
 pub mod notify;
 pub mod pty;
+pub mod watch;
+pub mod queue;
 
 use app::{DesktopNotifier, Registry, commands};
+use serde_json::json;
 use std::sync::Arc;
 use tauri::{Manager, WindowEvent};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // Must be the first plugin: a second GUI launch focuses the running window and exits.
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            app::show_main_window(app);
+        }))
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             None,
@@ -19,8 +37,67 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle().clone();
             let data_dir = app.path().app_data_dir()?;
+            control::ensure_private_dir(&data_dir)?;
             let notifier = Arc::new(DesktopNotifier { app: handle.clone() });
-            app.manage(Registry::new(None, data_dir, Arc::new(handle), notifier));
+            let emitter = handle.clone();
+            let heads = git::HeadWatch::new(Arc::new(move |path, branch| {
+                app::Emitter::emit(&emitter, app::registry::EV_BRANCH, json!({"path": path, "branch": branch}));
+            }));
+            app.manage(heads.map_err(|e| eprintln!("head watch: {e}")).ok());
+            app.manage(Registry::new(None, data_dir.clone(), Arc::new(handle.clone()), notifier));
+            let reminders = reminders::scheduler::ReminderService::new(
+                &data_dir,
+                Arc::new(app::ReminderDesktopNotifier { app: handle.clone() }),
+                Arc::new(handle.clone()),
+                Arc::new(reminders::scheduler::SystemClock),
+            );
+            app.manage(reminders.clone());
+            {
+                let _rt = tauri::async_runtime::handle().inner().enter();
+                let name = control::control_name(&data_dir, &control::current_user());
+                let history = Arc::new(memory::History::default());
+                let reg = app.state::<Arc<Registry>>().inner().clone();
+                let ui = Arc::new(memory::UiActivity::default());
+                app.manage(ui.clone());
+                let limits = memory::SharedLimits::new(&data_dir);
+                let (_sampler, rx) = memory::spawn_sampler(
+                    reg.clone(),
+                    Arc::new(handle.clone()),
+                    reminders.clone(),
+                    history.clone(),
+                    ui,
+                    limits.clone(),
+                );
+                let gate = gate::GateService::new(rx.clone(), Arc::new(handle.clone()), data_dir.clone());
+                gate.set_shared_limits(limits);
+                gate.set_notifier(Arc::new(app::LimitDesktopNotifier { app: handle.clone() }));
+                gate.spawn_watch();
+                app.manage(gate.clone());
+                let queue = queue::scheduler::QueueService::new(&data_dir, Arc::new(handle.clone()));
+                queue.set_alert(reminders.clone());
+                app.manage(queue.clone());
+                queue::scheduler::Scheduler {
+                    svc: queue.clone(),
+                    gate: gate.clone(),
+                    api: reg.clone(),
+                    panes: reg.clone(),
+                    notifier: reminders.clone(),
+                    sample: rx.clone(),
+                }
+                .spawn();
+                let watch = memory::MemoryWatch { rx, history };
+                app.manage(watch.clone());
+                control::spawn_server(
+                    name,
+                    Arc::new(control::handler::AppControl {
+                        reminders: reminders.clone(),
+                        memory: Some(watch),
+                        gate: Some(gate),
+                        queue: Some(queue),
+                    }),
+                );
+                reminders.spawn();
+            }
             app::tray::init(app.handle())?;
             Ok(())
         })
@@ -28,6 +105,9 @@ pub fn run() {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 let _ = window.hide();
+                if let Some(ui) = window.try_state::<Arc<memory::UiActivity>>() {
+                    ui.set_visible(false);
+                }
             }
             if let WindowEvent::Focused(focused) = event {
                 let reg = window.state::<Arc<Registry>>();
@@ -48,6 +128,37 @@ pub fn run() {
             commands::pty_resize,
             commands::herdr_call,
             commands::set_active_session,
+            commands::git_branch,
+            commands::git_dirty,
+            commands::watch_heads,
+            commands::open_path,
+            commands::reveal_path,
+            commands::fs_list_dir,
+            commands::fs_git_status,
+            commands::fs_read,
+            commands::fs_list_files,
+            commands::fs_watch_set,
+            commands::fs_watch_clear,
+            commands::fs_stat,
+            commands::fs_open_external,
+            commands::fs_open_default,
+            commands::fs_reveal,
+            commands::reminders_list,
+            commands::reminder_add,
+            commands::reminder_cancel,
+            commands::reminder_snooze,
+            commands::reminder_complete,
+            commands::reminder_reschedule,
+            commands::memory_status,
+            commands::limit_answer,
+            commands::limits_get,
+            commands::heavy_slots,
+            commands::limits_set,
+            commands::queue_list,
+            commands::queue_add,
+            commands::queue_cancel,
+            commands::queue_pause,
+            commands::ui_state,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

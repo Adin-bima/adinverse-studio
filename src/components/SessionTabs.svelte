@@ -1,7 +1,11 @@
 <script lang="ts">
+	import { confirmStopSession } from '../lib/session-actions';
 	import { tick } from 'svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
-	import { Cancel01Icon, PlusSignIcon, SidebarLeftIcon } from '@hugeicons/core-free-icons';
+	import { Cancel01Icon, PlusSignIcon, SidebarLeftIcon, SidebarRightIcon } from '@hugeicons/core-free-icons';
+	import { toggleFavoriteSession } from '../lib/favorites';
+	import { menuPoint, openMenu } from '../lib/menu-store';
+	import { sessionTabMenu } from '../lib/menus';
 	import { blockedAgents } from '../lib/navigate';
 	import {
 		activate,
@@ -9,11 +13,20 @@
 		closeTab,
 		openTabs,
 		panelOpen,
+		prefs,
+		seenMap,
+		sessions,
 		setSidebarOpen,
 		sidebarOpen,
 		statuses,
+		updatePrefs,
 		views
 	} from '../lib/stores';
+	import { sidebarEdge } from '../lib/panels';
+	import { hasUnseen, unseenText } from '../lib/seen';
+
+	let { explorerShown, onToggleExplorer }: { explorerShown: boolean; onToggleExplorer: () => void } =
+		$props();
 
 	const STATUS_TEXT: Record<string, string> = {
 		running: 'berjalan',
@@ -21,6 +34,8 @@
 		connecting: 'menyambung',
 		error: 'gagal'
 	};
+
+	const right = $derived(sidebarEdge($prefs.mirrored) === 'right');
 
 	let tabEls: HTMLButtonElement[] = $state([]);
 	// Roving tabindex: the tab that takes Tab focus. Follows the active tab.
@@ -34,6 +49,26 @@
 	function spaceCount(name: string): number | null {
 		return $views[name]?.workspaces.length ?? null;
 	}
+
+	function isRunning(name: string): boolean {
+		const st = $statuses[name]?.status;
+		if (st === 'running' || st === 'connecting') return true;
+		return $sessions.find((s) => s.name === name)?.status === 'running';
+	}
+
+	function onContextMenu(e: MouseEvent, name: string) {
+		e.preventDefault();
+		const favorite = $prefs.favoriteSessions.some((f) => f.name === name);
+		const model = sessionTabMenu(name, { running: isRunning(name), favorite });
+		openMenu(model, menuPoint(e), (id) => {
+			if (id === 'favorite' || id === 'unfavorite') {
+				updatePrefs({ favoriteSessions: toggleFavoriteSession($prefs.favoriteSessions, name) });
+			} else if (id === 'closeTab') closeTab(name);
+			else if (id === 'stop') stop(name);
+		});
+	}
+
+	const stop = confirmStopSession;
 
 	async function moveFocus(i: number) {
 		focusIdx = i;
@@ -62,18 +97,20 @@
 <nav class="bar">
 	<button
 		class="toggle"
+		class:right
 		aria-expanded={$sidebarOpen}
 		aria-controls={$sidebarOpen ? 'sidebar' : 'sidebar-strip'}
 		aria-label={$sidebarOpen ? 'Tutup sidebar' : 'Buka sidebar'}
 		title={$sidebarOpen ? 'Tutup sidebar' : 'Buka sidebar'}
 		onclick={() => setSidebarOpen(!$sidebarOpen)}
 	>
-		<HugeiconsIcon icon={SidebarLeftIcon} size={18} strokeWidth={1.8} />
+		<HugeiconsIcon icon={right ? SidebarRightIcon : SidebarLeftIcon} size={18} strokeWidth={1.8} />
 	</button>
 	<div class="tabs" role="tablist" aria-label="Session">
 		{#each $openTabs as name, i (name)}
 			{@const st = $statuses[name]?.status ?? 'stopped'}
 			{@const count = spaceCount(name)}
+			{@const unseen = hasUnseen(name, $views[name]?.panes ?? [], $seenMap)}
 			<div class="tab" class:active={name === $active}>
 				<button
 					bind:this={tabEls[i]}
@@ -83,11 +120,12 @@
 					tabindex={i === focusIdx ? 0 : -1}
 					onclick={() => activate(name)}
 					onkeydown={(e) => onKeydown(e, i)}
-					title={name}
+					oncontextmenu={(e) => onContextMenu(e, name)}
+					title={unseen ? `${name} \u00b7 ${STATUS_TEXT[st] ?? st} \u00b7 belum dilihat` : name}
 				>
-					<span class="dot {st}" aria-hidden="true"></span>
+					<span class="dot {st}" class:unseen aria-hidden="true"></span>
 					<span class="name">{name}</span>
-					<span class="sr-only">, {STATUS_TEXT[st] ?? st}</span>
+					<span class="sr-only">, {unseenText(STATUS_TEXT[st] ?? st, unseen)}</span>
 					{#if count !== null}
 						<span class="count" aria-hidden="true">{count}</span>
 						<span class="sr-only">, {count} space</span>
@@ -109,12 +147,24 @@
 		<HugeiconsIcon icon={PlusSignIcon} size={18} strokeWidth={1.8} />
 		Session
 	</button>
-	{#if !$sidebarOpen && $blockedAgents.length > 0}
-		<button class="badge" onclick={() => setSidebarOpen(true)}>
-			<span class="marker blocked" aria-hidden="true"></span>
-			{$blockedAgents.length} butuh kamu
+	<div class="end" class:mirrored={right}>
+		{#if !$sidebarOpen && $blockedAgents.length > 0}
+			<button class="badge" onclick={() => setSidebarOpen(true)}>
+				<span class="marker blocked" aria-hidden="true"></span>
+				{$blockedAgents.length} butuh kamu
+			</button>
+		{/if}
+		<button
+			class="toggle"
+			aria-expanded={explorerShown}
+			aria-controls={explorerShown ? 'explorer' : undefined}
+			aria-label={explorerShown ? 'Tutup panel file' : 'Buka panel file'}
+			title={explorerShown ? 'Tutup panel file (Ctrl+Shift+E)' : 'Buka panel file (Ctrl+Shift+E)'}
+			onclick={onToggleExplorer}
+		>
+			<HugeiconsIcon icon={right ? SidebarLeftIcon : SidebarRightIcon} size={18} strokeWidth={1.8} />
 		</button>
-	{/if}
+	</div>
 </nav>
 
 <style>
@@ -220,12 +270,35 @@
 		color: var(--text);
 		background: var(--line);
 	}
+	/* Mirrored: the toggle sits at the far end, on the sidebar's side. */
+	.toggle.right {
+		order: 1;
+		margin: 0 0 0 auto;
+	}
+	.end {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		margin-left: auto;
+		padding-left: 6px;
+		flex-shrink: 0;
+	}
+	/* Mirrored: the explorer toggle leads, on the explorer's side. */
+	.end.mirrored {
+		order: -1;
+		flex-direction: row-reverse;
+		margin-left: 0;
+		padding-left: 0;
+		padding-right: 6px;
+	}
+	.end .toggle {
+		margin-right: 0;
+	}
 	.badge {
 		display: flex;
 		align-items: center;
 		gap: 6px;
 		align-self: center;
-		margin-left: auto;
 		padding: 2px 10px;
 		border: 1px solid var(--warn);
 		border-radius: 999px;
