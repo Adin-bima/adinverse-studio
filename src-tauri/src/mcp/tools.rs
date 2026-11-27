@@ -617,6 +617,19 @@ pub fn tool_list() -> Value {
             }
         },
         {
+            "name": "record_triage",
+            "description": "Tim bugfix: catat hasil triage (ranah FE/BE/keduanya + bukti singkat) sebelum membagi tugas.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "item": { "type": "string", "description": "Butir yang di-triage, mis. Form login" },
+                    "domain": { "type": "string", "enum": ["fe", "be", "keduanya"], "description": "Ranah penyebab" },
+                    "evidence": { "type": "string", "description": "Bukti singkat (maks 4000 karakter; yang panjang tulis ke file dan kirim path-nya)" }
+                },
+                "required": ["item", "domain", "evidence"]
+            }
+        },
+        {
             "name": "release_account",
             "description": "Lepas lease akun (id berawalan a) dari lease_account.",
             "inputSchema": {
@@ -833,6 +846,16 @@ pub async fn call(name: &str, args: Value, ctx: &McpCtx) -> Result<Value, String
             let a = parse::<ReportTaskArg>(args)?;
             super::team_tools::team_call(ctx, crate::team::ops::TeamOp::ReportTask { status: a.status, summary: a.summary, report_path: a.report_path }).await
         }
+        "record_triage" => {
+            #[derive(Deserialize)]
+            struct TriageArg {
+                item: String,
+                domain: String,
+                evidence: String,
+            }
+            let a = parse::<TriageArg>(args)?;
+            super::team_tools::team_call(ctx, crate::team::ops::TeamOp::RecordTriage { item: a.item, domain: a.domain, evidence: a.evidence }).await
+        }
         "retire_assistant" => {
             #[derive(Deserialize)]
             struct RetireArg {
@@ -998,7 +1021,7 @@ mod tests {
         let names: Vec<_> = tool_list().as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
         assert_eq!(
             names,
-            ["acquire_slot", "cancel_reminder", "cancel_task", "lease_account", "list_leases", "list_queue", "list_reminders", "memory_status", "notify", "queue_task", "release_account", "release_by_holder", "release_slot", "remind", "renew_lease", "report_task", "retire_assistant", "send_message", "spawn_assistant", "spawn_senior", "team_config", "wait_for_capacity"]
+            ["acquire_slot", "cancel_reminder", "cancel_task", "lease_account", "list_leases", "list_queue", "list_reminders", "memory_status", "notify", "queue_task", "record_triage", "release_account", "release_by_holder", "release_slot", "remind", "renew_lease", "report_task", "retire_assistant", "send_message", "spawn_assistant", "spawn_senior", "team_config", "wait_for_capacity"]
         );
     }
 

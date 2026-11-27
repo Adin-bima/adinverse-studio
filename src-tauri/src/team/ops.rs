@@ -11,6 +11,8 @@ use crate::studio::personas::{PersonaDef, assistants_of_field, persona as person
 use tokio::time::{Duration, Instant};
 use super::model::*;
 use super::service::TeamService;
+use super::triage::{Domain, slug, triage_markdown};
+use crate::studio::project::Backend;
 use crate::control::ReplySink;
 use crate::gate::lease::LeaseHolder;
 use crate::studio::personas::{Role, persona};
@@ -34,6 +36,15 @@ pub enum TeamOp {
     SendMessage { to: String, text: String, task: Option<String> },
     ReportTask { status: String, summary: String, report_path: String },
     RetireAssistant { pane: String },
+    RecordTriage { item: String, domain: String, evidence: String },
+}
+
+fn domain_word(d: Domain) -> &'static str {
+    match d {
+        Domain::Fe => "fe",
+        Domain::Be => "be",
+        Domain::Both => "keduanya",
+    }
 }
 
 const MAX_TASK_CHARS: usize = 4000;
@@ -74,6 +85,7 @@ impl TeamService {
             TeamOp::SendMessage { to, text, task } => self.send_message(&holder, &to, &text, task).await,
             TeamOp::ReportTask { status, summary, report_path } => self.report_task(&holder, &status, &summary, &report_path).await,
             TeamOp::RetireAssistant { pane } => self.retire_assistant(&holder, &pane).await,
+            TeamOp::RecordTriage { item, domain, evidence } => self.record_triage(&holder, &item, &domain, &evidence),
         }
     }
 
@@ -160,6 +172,43 @@ impl TeamService {
         })?;
         started.map_err(|e| format!("{} gagal dijalankan: {e}", def.label))?;
         Ok(json!({ "pane": pane, "persona": def.id }))
+    }
+
+    /// Writes the triage note of a bugfix item to `<results>/triage/<slug>.md`. Orchestrator only.
+    fn record_triage(&self, holder: &LeaseHolder, item: &str, domain: &str, evidence: &str) -> Result<Value, String> {
+        let (team, caller) = {
+            let f = self.lock();
+            let (t, m) = f.member(&holder.session, &holder.pane).ok_or("pane ini bukan anggota tim Studio")?;
+            (t.clone(), m.clone())
+        };
+        if caller.role != Role::Orchestrator {
+            return Err("Hanya orchestrator yang mencatat triage".into());
+        }
+        if team.kind != TeamKind::Bugfix {
+            return Err("Triage hanya untuk tim bugfix".into());
+        }
+        let domain = Domain::parse(domain).ok_or("Ranah harus fe, be, atau keduanya")?;
+        if evidence.trim().is_empty() {
+            return Err("Bukti wajib diisi".into());
+        }
+        if evidence.chars().count() > MAX_TASK_CHARS {
+            return Err("Bukti terlalu panjang; tulis ke file dan kirim path-nya".into());
+        }
+        let stem = slug(item)?;
+        let backend = load_layer(std::path::Path::new(&team.cwd), &self.studio.get()).map(|l| l.front.backend).unwrap_or_default();
+        let at = chrono::DateTime::from_timestamp_millis((self.clock)() as i64)
+            .map(|t| t.format("%Y-%m-%d %H:%M UTC").to_string())
+            .unwrap_or_default();
+        let dir = std::path::Path::new(&team.results_dir).join("triage");
+        std::fs::create_dir_all(&dir).map_err(|e| format!("gagal menulis triage: {e}"))?;
+        let path = dir.join(format!("{stem}.md"));
+        std::fs::write(&path, triage_markdown(item.trim(), domain, evidence, backend, &at)).map_err(|e| format!("gagal menulis triage: {e}"))?;
+        let be_action = match (domain.has_be(), backend) {
+            (false, _) => None,
+            (true, Backend::External) => Some("evidence_packet"),
+            (true, Backend::Own) => Some("fix"),
+        };
+        Ok(json!({ "path": path.to_string_lossy(), "domain": domain_word(domain), "be_action": be_action }))
     }
 
     /// Step 1 of `spawn_assistant`: role, field, persona and input checks. No side effects,
@@ -640,6 +689,47 @@ mod tests {
 
     use crate::model::AgentStatus;
     use crate::team::model::EV_TEAM_MESSAGE;
+
+    fn triage(item: &str, domain: &str, evidence: &str) -> TeamOp {
+        TeamOp::RecordTriage { item: item.into(), domain: domain.into(), evidence: evidence.into() }
+    }
+
+    #[tokio::test]
+    async fn record_triage_rules() {
+        let f = fx();
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        fe_team(&f).await;
+        let e = f.svc.handle(holder("w1:p2"), triage("Form login", "fe", "x"), &out).await.unwrap_err();
+        assert_eq!(e, "Hanya orchestrator yang mencatat triage");
+        let e = f.svc.handle(holder("w1:p1"), triage("Form login", "fe", "x"), &out).await.unwrap_err();
+        assert_eq!(e, "Triage hanya untuk tim bugfix");
+
+        let b = fx();
+        let mut r = req(&b, &["senior-fe"]);
+        r.kind = crate::team::model::TeamKind::Bugfix;
+        r.epic_key = None;
+        let team = b.svc.create_team(r).await.unwrap();
+        let ask = |item: &'static str, domain: &'static str, ev: String| {
+            let (b, out) = (&b, &out);
+            async move { b.svc.handle(holder("w1:p1"), triage(item, domain, &ev), out).await }
+        };
+        assert_eq!(ask("Form login", "x", "bukti".into()).await.unwrap_err(), "Ranah harus fe, be, atau keduanya");
+        assert_eq!(ask("Form login", "fe", " ".into()).await.unwrap_err(), "Bukti wajib diisi");
+        assert_eq!(ask("Form login", "fe", "a".repeat(4001)).await.unwrap_err(), "Bukti terlalu panjang; tulis ke file dan kirim path-nya");
+        assert_eq!(ask(" ", "fe", "bukti".into()).await.unwrap_err(), "Butir triage wajib diisi");
+
+        let v = ask("Form login", "fe", "tombol tidak merespons".into()).await.unwrap();
+        let path = std::path::Path::new(&team.results_dir).join("triage/form-login.md");
+        assert_eq!(v, json!({"path": path.to_string_lossy(), "domain": "fe", "be_action": null}));
+        assert!(std::fs::read_to_string(&path).unwrap().contains("tombol tidak merespons"));
+        let v = ask("Form login", "be", "500 dari API".into()).await.unwrap();
+        assert_eq!(v["be_action"], "fix", "{v}");
+        assert!(std::fs::read_to_string(&path).unwrap().contains("500 dari API"), "overwrites the old note");
+        std::fs::write(b.repo.path().join("STUDIO.md"), "---\nversion: 1\nbackend: external\n---\n").unwrap();
+        let v = ask("Form login", "keduanya", "500 dari API".into()).await.unwrap();
+        assert_eq!(v["be_action"], "evidence_packet", "{v}");
+        assert!(std::fs::read_to_string(&path).unwrap().contains("Tindak lanjut BE"));
+    }
 
     fn say(to: &str, text: &str) -> TeamOp {
         TeamOp::SendMessage { to: to.into(), text: text.into(), task: None }
