@@ -74,7 +74,7 @@ fn skipped(name: &str) -> bool {
 }
 
 /// Copies `src` into `dst`, skipping locks, the control socket and symlinks.
-/// Existing files in `dst` are never overwritten. Returns the number of files written.
+/// Existing files in `dst` are overwritten: legacy data wins. Returns the number of files written.
 fn copy_tree(src: &Path, dst: &Path) -> io::Result<usize> {
     fs::create_dir_all(dst)?;
     let mut count = 0;
@@ -91,7 +91,7 @@ fn copy_tree(src: &Path, dst: &Path) -> io::Result<usize> {
             continue;
         } else if ft.is_dir() {
             count += copy_tree(&entry.path(), &target)?;
-        } else if ft.is_file() && !target.exists() {
+        } else if ft.is_file() {
             fs::copy(entry.path(), &target)?;
             count += 1;
         }
@@ -207,18 +207,46 @@ pub fn migrate_dir(old: &Path, new: &Path) -> io::Result<Outcome> {
         }
         let merged = merge_into(&tmp, new);
         let _ = fs::remove_dir_all(&tmp);
-        merged?;
+        if !merged? {
+            return Ok(Outcome::AlreadyDone);
+        }
     }
     Ok(Outcome::Copied { files })
 }
 
-/// `new` already exists: copy without overwriting, then write the marker last.
-fn merge_into(tmp: &Path, new: &Path) -> io::Result<()> {
+/// `new` already exists without a marker: legacy files overwrite, then the marker goes last.
+/// Returns false (copying nothing) when a peer already finished.
+fn merge_into(tmp: &Path, new: &Path) -> io::Result<bool> {
+    if new.join(MARKER).exists() {
+        return Ok(false);
+    }
     copy_tree(tmp, new)?;
     if !new.join(MARKER).exists() {
         write_marker(new, false)?;
     }
-    Ok(())
+    Ok(true)
+}
+
+/// Blocks until the migration can run, nagging with `notify` (first poll, then every
+/// 60 polls) while the legacy app is running.
+pub fn wait_for_legacy(
+    mut prepare: impl FnMut() -> io::Result<Startup>,
+    mut notify: impl FnMut(),
+    mut sleep: impl FnMut(Duration),
+) -> io::Result<Outcome> {
+    let mut polls: u32 = 0;
+    loop {
+        match prepare()? {
+            Startup::Ready(o) => return Ok(o),
+            Startup::LegacyRunning => {
+                if polls % 60 == 0 {
+                    notify();
+                }
+                polls += 1;
+                sleep(Duration::from_secs(1));
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -289,17 +317,58 @@ mod tests {
     }
 
     #[test]
-    fn existing_new_is_merged_without_overwrite() {
+    fn existing_new_without_marker_takes_legacy() {
         let tmp = tempfile::tempdir().unwrap();
         let (old, new) = (tmp.path().join("old"), tmp.path().join("new"));
         write(&old.join("localstorage/a.db"), "lama");
         write(&old.join("state.json"), "s");
         write(&new.join("localstorage/a.db"), "baru");
         migrate_dir(&old, &new).unwrap();
-        assert_eq!(fs::read_to_string(new.join("localstorage/a.db")).unwrap(), "baru");
+        assert_eq!(fs::read_to_string(new.join("localstorage/a.db")).unwrap(), "lama");
         assert!(new.join("state.json").exists());
         assert!(new.join(MARKER).exists());
         assert!(!mcp_done(&new));
+    }
+
+    #[test]
+    fn merge_stops_if_peer_marked() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (src, new) = (tmp.path().join("src"), tmp.path().join("new"));
+        write(&src.join("a.db"), "lama");
+        write(&new.join("a.db"), "baru");
+        write_marker(&new, true).unwrap();
+        assert!(!merge_into(&src, &new).unwrap());
+        assert_eq!(fs::read_to_string(new.join("a.db")).unwrap(), "baru");
+        assert_eq!(migrate_dir(&src, &new).unwrap(), Outcome::AlreadyDone);
+    }
+
+    #[test]
+    fn wait_notifies_then_proceeds() {
+        let mut calls = 0;
+        let mut notes = 0;
+        let out = wait_for_legacy(
+            || {
+                calls += 1;
+                Ok(if calls <= 2 { Startup::LegacyRunning } else { Startup::Ready(Outcome::Fresh) })
+            },
+            || notes += 1,
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!((out, notes), (Outcome::Fresh, 1));
+
+        let mut calls = 0;
+        let mut notes = 0;
+        wait_for_legacy(
+            || {
+                calls += 1;
+                Ok(if calls <= 61 { Startup::LegacyRunning } else { Startup::Ready(Outcome::Fresh) })
+            },
+            || notes += 1,
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(notes, 2);
     }
 
     #[test]
@@ -415,7 +484,7 @@ mod tests {
         for f in ["a.json", "b.json"] {
             fs::set_permissions(src.join(f), fs::Permissions::from_mode(0o000)).unwrap();
         }
-        let res = merge_into(&src, &new);
+        let res = merge_into(&src, &new).map(|_| ());
         for f in ["a.json", "b.json"] {
             fs::set_permissions(src.join(f), fs::Permissions::from_mode(0o600)).unwrap();
         }

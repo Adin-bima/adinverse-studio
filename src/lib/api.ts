@@ -89,8 +89,6 @@ export const listSessions = () => invoke<SessionInfo[]>('list_sessions');
 /** Runs herdr's official installer when herdr is missing. */
 export const installHerdr = () => invoke<void>('install_herdr');
 export const loadPersisted = () => invoke<Persisted>('load_persisted');
-export const migrationStatus = () => invoke<'ready' | 'legacyRunning'>('migration_status');
-export const migrationRetry = () => invoke<'ready' | 'legacyRunning'>('migration_retry');
 export const appRestart = () => invoke<null>('app_restart');
 export const autostartGet = () => invoke<boolean>('autostart_get');
 export const autostartSet = (enabled: boolean) => invoke<boolean>('autostart_set', { enabled });

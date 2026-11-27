@@ -22,19 +22,35 @@ use serde_json::json;
 use std::sync::Arc;
 use tauri::{Manager, WindowEvent};
 
+fn notify_desktop(body: &str) {
+    #[cfg(target_os = "linux")]
+    let _ = notify_rust::Notification::new()
+        .appname("adinverse-studio")
+        .summary("Adinverse Studio")
+        .body(body)
+        .show();
+    #[cfg(not(target_os = "linux"))]
+    let _ = body;
+}
+
+fn startup_migration() {
+    let result = migrate::wait_for_legacy(
+        || migrate::prepare_default().unwrap_or_else(|| Err(std::io::Error::other("folder data aplikasi tidak ditemukan"))),
+        || notify_desktop("Herdr Shell lama masih berjalan. Tutup dulu, Adinverse Studio akan terbuka sendiri."),
+        std::thread::sleep,
+    );
+    if let Err(e) = result {
+        eprintln!("migrasi data gagal: {e}");
+        notify_desktop(&format!("Migrasi dari Herdr Shell gagal: {e}. Dicoba lagi saat app dibuka berikutnya."));
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // Before anything touches the data dir: copy the legacy "Herdr Shell" data once.
-    let startup = match migrate::prepare_default() {
-        Some(Ok(s)) => s,
-        Some(Err(e)) => {
-            eprintln!("migrasi data gagal: {e}");
-            migrate::Startup::Ready(migrate::Outcome::AlreadyDone)
-        }
-        None => migrate::Startup::Ready(migrate::Outcome::AlreadyDone),
-    };
+    // Before anything touches the data dir: copy the legacy "Herdr Shell" data once,
+    // waiting for a still-running legacy app to close.
+    startup_migration();
     tauri::Builder::default()
-        .manage(commands::MigrationState::new(startup))
         // Must be the first plugin: a second GUI launch focuses the running window and exits.
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             app::show_main_window(app);
@@ -140,8 +156,6 @@ pub fn run() {
             commands::load_persisted,
             commands::save_persisted,
             commands::app_restart,
-            commands::migration_status,
-            commands::migration_retry,
             commands::set_smooth_scroll,
             commands::autostart_get,
             commands::autostart_set,
