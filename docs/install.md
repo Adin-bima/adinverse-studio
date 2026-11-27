@@ -1,6 +1,11 @@
 # Instalasi Herdr Shell
 
-Prasyarat: herdr >= 0.8.0 terpasang di mesin.
+Tidak perlu memasang herdr dulu. Saat dibuka, Herdr Shell mencari herdr (>= 0.8.0) di PATH. Kalau belum ada, app langsung memasangnya lewat installer resmi herdr.dev (butuh internet):
+
+- Linux/macOS: `curl -fsSL https://herdr.dev/install.sh | sh`, ke `~/.local/bin/herdr`. Paket `.deb` ikut memasang `curl`.
+- Windows: `irm https://herdr.dev/install.ps1 | iex`, ke `%USERPROFILE%\.herdr` dan PATH user.
+
+Kalau pemasangan otomatis gagal (misalnya offline), layar "herdr belum terpasang" menampilkan pesan error, tombol "Pasang herdr", dan perintah manual di atas.
 
 Unduh artefak dari halaman Releases.
 

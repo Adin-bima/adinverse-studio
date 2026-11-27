@@ -15,7 +15,6 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
-use tokio::sync::OnceCell;
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::task::JoinHandle;
 
@@ -249,7 +248,8 @@ pub(crate) fn snapshot_backed_panes(view: &SessionView, confirmed: Option<&Sessi
 }
 
 pub struct Registry {
-    bin: OnceCell<Result<HerdrBin, String>>,
+    /// Cached once found; a miss is looked up again (herdr may be installed meanwhile).
+    bin: Mutex<Option<HerdrBin>>,
     app_data: PathBuf,
     emitter: Arc<dyn Emitter>,
     notifier: Arc<dyn Notifier>,
@@ -296,7 +296,7 @@ impl Registry {
         notifier: Arc<dyn Notifier>,
     ) -> Arc<Self> {
         Arc::new(Registry {
-            bin: OnceCell::new_with(bin.map(Ok)),
+            bin: Mutex::new(bin),
             app_data,
             emitter,
             notifier,
@@ -317,14 +317,27 @@ impl Registry {
     }
 
     async fn bin(&self) -> Result<HerdrBin, String> {
-        self.bin
-            .get_or_init(|| async {
-                tokio::task::spawn_blocking(|| resolve_bin().map_err(err))
-                    .await
-                    .unwrap_or_else(|e| Err(e.to_string()))
-            })
+        if let Some(b) = lock(&self.bin).clone() {
+            return Ok(b);
+        }
+        let b = tokio::task::spawn_blocking(|| resolve_bin().map_err(err))
             .await
-            .clone()
+            .unwrap_or_else(|e| Err(e.to_string()))?;
+        *lock(&self.bin) = Some(b.clone());
+        Ok(b)
+    }
+
+    /// Installs herdr with its official installer unless it is already found.
+    pub async fn install_herdr(&self) -> Result<(), String> {
+        if self.bin().await.is_ok() {
+            return Ok(());
+        }
+        tokio::task::spawn_blocking(crate::herdr::install::install)
+            .await
+            .map_err(|e| e.to_string())??;
+        self.bin().await.map(|_| ()).map_err(|e| {
+            format!("herdr sudah dipasang tapi belum ditemukan ({e}). Tutup lalu buka lagi Herdr Shell.")
+        })
     }
 
     fn emit_status(&self, name: &str, status: Status, message: Option<String>) {

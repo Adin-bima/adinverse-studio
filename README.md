@@ -6,7 +6,7 @@ Aplikasi desktop (Tauri 2) yang menjadi cangkang untuk session herdr: menampilka
 
 ## Install
 
-Prasyarat: herdr >= 0.8.0. Detail lengkap di [docs/install.md](docs/install.md).
+herdr (>= 0.8.0) dideteksi otomatis. Kalau belum ada, Herdr Shell memasangnya saat pertama dibuka lewat installer resmi herdr.dev (butuh internet). Detail lengkap di [docs/install.md](docs/install.md).
 
 - macOS: app ditandatangani ad-hoc, tidak di-notarize. Buka app sekali, lalu System Settings > Privacy & Security > "Open Anyway" (macOS 15+), atau jalankan `xattr -dr com.apple.quarantine "/Applications/Herdr Shell.app"`.
 - Windows: jika SmartScreen muncul, klik More info > Run anyway.

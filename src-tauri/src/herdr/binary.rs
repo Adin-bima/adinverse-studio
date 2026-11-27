@@ -16,13 +16,33 @@ pub fn resolve_bin() -> Result<HerdrBin, HerdrError> {
     let out = cmd.output()?;
     let text = String::from_utf8_lossy(&out.stdout);
     let first = text.lines().map(str::trim).find(|l| !l.is_empty());
-    match first {
-        Some(p) => {
-            let path = PathBuf::from(p);
-            Ok(HerdrBin { shell: path.clone(), path })
-        }
-        None => Err(HerdrError::NotFound("herdr tidak ditemukan di PATH".into())),
+    let path = match first {
+        Some(p) => PathBuf::from(p),
+        // Installed after the app started: the user PATH in the registry has it, ours not yet.
+        None => fresh_path_lookup()
+            .ok_or_else(|| HerdrError::NotFound("herdr tidak ditemukan di PATH".into()))?,
+    };
+    Ok(HerdrBin { shell: path.clone(), path })
+}
+
+/// Looks herdr up with the PATH currently stored for the user and the machine.
+#[cfg(windows)]
+fn fresh_path_lookup() -> Option<PathBuf> {
+    use std::os::windows::process::CommandExt;
+    const SCRIPT: &str = "$env:Path = [Environment]::GetEnvironmentVariable('Path','User') + ';' + \
+        [Environment]::GetEnvironmentVariable('Path','Machine'); \
+        (Get-Command herdr -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source";
+    let out = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
+        .stdin(std::process::Stdio::null())
+        .creation_flags(0x0800_0000)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
     }
+    let text = String::from_utf8_lossy(&out.stdout);
+    text.lines().map(str::trim).find(|l| !l.is_empty()).map(PathBuf::from)
 }
 
 #[cfg(not(windows))]

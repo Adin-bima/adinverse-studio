@@ -16,6 +16,12 @@ pub async fn list_sessions(reg: Reg<'_>) -> Result<Vec<SessionInfo>, String> {
     reg.list_sessions().await
 }
 
+/// Installs herdr when it is missing; the frontend calls it from the "not found" screen.
+#[tauri::command]
+pub async fn install_herdr(reg: Reg<'_>) -> Result<(), String> {
+    reg.install_herdr().await
+}
+
 #[tauri::command]
 pub async fn load_persisted(reg: Reg<'_>) -> Result<Persisted, String> {
     Ok(reg.load_persisted().await)

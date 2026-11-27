@@ -1,5 +1,6 @@
 pub mod binary;
 pub mod error;
+pub mod install;
 pub mod rpc;
 pub mod sessions;
 pub mod start;

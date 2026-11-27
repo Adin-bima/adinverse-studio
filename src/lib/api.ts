@@ -86,6 +86,8 @@ export type FocusTargetEvent = { name: string; workspaceId: string; paneId: stri
 export type BranchChangedEvent = { path: string; branch: string | null };
 
 export const listSessions = () => invoke<SessionInfo[]>('list_sessions');
+/** Runs herdr's official installer when herdr is missing. */
+export const installHerdr = () => invoke<void>('install_herdr');
 export const loadPersisted = () => invoke<Persisted>('load_persisted');
 export const appRestart = () => invoke<null>('app_restart');
 export const autostartGet = () => invoke<boolean>('autostart_get');
