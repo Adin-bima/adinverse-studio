@@ -178,9 +178,20 @@ pub fn held_slots(dir: &Path, gate: &GateName, slots: u8, skip: &BTreeSet<u8>) -
 mod tests {
     use super::*;
     use crate::gate::GateName;
+    use std::sync::{Mutex, MutexGuard};
+
+    /// A spawned child shares every open lock file of this process until its exec, so a slot
+    /// dropped meanwhile still reads as held. Tests that spawn, or check a slot after a drop,
+    /// run one at a time.
+    static FORK: Mutex<()> = Mutex::new(());
+
+    fn no_fork() -> MutexGuard<'static, ()> {
+        FORK.lock().unwrap_or_else(|e| e.into_inner())
+    }
 
     #[test]
     fn existing_and_held() {
+        let _fork = no_fork();
         let heavy = GateName::heavy();
         let dir = tempfile::tempdir().unwrap();
         assert!(existing_slots(dir.path(), &heavy).is_empty());
@@ -262,6 +273,7 @@ mod tests {
 
     #[test]
     fn pid_alive_sees_self_and_not_a_finished_child() {
+        let _fork = no_fork();
         assert!(pid_alive(std::process::id()));
         assert!(!pid_alive(0));
         let mut child = std::process::Command::new(if cfg!(windows) { "cmd" } else { "true" })
