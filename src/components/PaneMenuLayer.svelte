@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { readText as readClipboard, writeText } from '@tauri-apps/plugin-clipboard-manager';
+	import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 	import * as api from '../lib/api';
 	import { layoutEntries, removeLayout } from '../lib/layout-actions';
 	import { loadSaveLayoutDialog } from '../lib/lazy';
@@ -31,8 +31,8 @@
 		/** Where a pane is on screen, in px relative to the terminal host. */
 		place: (paneId: string) => Box | null;
 		bounds: { w: number; h: number };
-		/** Sends clipboard text to the PTY the way a terminal paste does. */
-		paste: (text: string) => void;
+		/** Pastes the clipboard (text, file paths or a screenshot path) the way a terminal paste does. */
+		paste: () => void;
 		/** The rename popover closed; the terminal can take the keyboard back. */
 		onDone: () => void;
 	} = $props();
@@ -131,7 +131,7 @@
 				copyScreen(pane);
 				break;
 			case 'paste':
-				pasteClipboard();
+				paste();
 				break;
 			case 'close':
 				closePane(session, pane);
@@ -157,15 +157,6 @@
 		try {
 			await writeText(readText(r));
 			toast('Isi layar disalin');
-		} catch (e) {
-			toast(api.errorText(e));
-		}
-	}
-
-	async function pasteClipboard() {
-		try {
-			const text = await readClipboard();
-			if (text) paste(text);
 		} catch (e) {
 			toast(api.errorText(e));
 		}

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onDestroy, untrack } from 'svelte';
+	import { onDestroy, onMount, untrack } from 'svelte';
 	import { FOCUS_TERMINAL } from '../lib/navigate';
 	import { Terminal } from '@xterm/xterm';
 	import { FitAddon } from '@xterm/addon-fit';
@@ -14,11 +14,14 @@
 	import { matchShortcut, matchZoom } from '../lib/shortcuts';
 	import { linkHint, openTerminalLink, openTerminalPath, oscHint, type CellRef } from '../lib/term-open';
 	import { findPaths, hitAtCell, rowText, type PathHit } from '../lib/term-links';
+	import { decidePaste, isPasteKey, paneToFocus, pathStyle, typedPaths } from '../lib/term-drop';
+	import { registerDropHost } from '../lib/term-drop-host';
 	import { ModClicks, paneRow } from '../lib/mod-click';
 	import { panelOpen, prefs, ptySizes, setStatus, statuses, views } from '../lib/stores';
 	import { toast } from '../lib/toast';
 	import { isLinux, useWebgl } from '../lib/settings';
 	import { termFontSize, uiZoom, ZOOM_REFIT_MS } from '../lib/zoom';
+	import { viewportRect } from '../lib/uiscale';
 	import { get } from 'svelte/store';
 	import PaneMenuLayer from './PaneMenuLayer.svelte';
 	import StoppedPanel from './StoppedPanel.svelte';
@@ -164,6 +167,13 @@
 				if (e.type === 'keydown') {
 					e.preventDefault();
 					openKeyboardMenu();
+				}
+				return false;
+			}
+			if (isPasteKey(e, platform === 'mac')) {
+				if (e.type === 'keydown') {
+					e.preventDefault();
+					void smartPaste();
 				}
 				return false;
 			}
@@ -693,6 +703,43 @@
 		focusTerm();
 	}
 
+	/** Clipboard into the PTY: file paths and screenshot paths instead of their bytes, text as before. */
+	async function smartPaste() {
+		try {
+			const d = decidePaste(await api.clipboardPasteSnapshot());
+			if (d.kind === 'text') pasteText(d.text);
+			else if (d.kind === 'paths') typePaths(d.paths);
+		} catch (e) {
+			toast(api.errorText(e));
+		}
+	}
+
+	function typePaths(paths: string[]) {
+		const text = typedPaths(paths, pathStyle(navigator.platform));
+		if (text) pasteText(text.trimEnd() + ' ');
+	}
+
+	/** A drop goes to the pane under the cursor: focus it first, falling back to the focused pane. */
+	async function dropPaths(paths: string[], x: number, y: number) {
+		if (outer && cell.w > 0 && cell.h > 0) {
+			const r = viewportRect(outer);
+			const hit = hitPane(view?.layout ?? null, view?.focusedPaneId ?? null, x - r.left, y - r.top, cell, crop);
+			const target = paneToFocus(hit.paneId, view?.focusedPaneId ?? null);
+			if (target) await api.herdrCall(name, 'pane.focus', { pane_id: target }).catch(() => {});
+		}
+		typePaths(paths);
+	}
+
+	let dropOver = $state(false);
+	onMount(() =>
+		registerDropHost({
+			el: () => outer,
+			active: () => visible && ready && !showStopped,
+			over: (on) => (dropOver = on),
+			drop: dropPaths
+		})
+	);
+
 	onDestroy(() => {
 		destroyed = true;
 		clearTimeout(resizeTimer);
@@ -720,6 +767,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
 	class="host"
+	class:drop-over={dropOver}
 	role="presentation"
 	bind:this={outer}
 	hidden={!visible}
@@ -752,7 +800,7 @@
 		{view}
 		place={placePane}
 		bounds={outerSize}
-		paste={pasteText}
+		paste={smartPaste}
 		onDone={focusTerm}
 	/>
 	{#if showStopped}
@@ -766,6 +814,14 @@
 		inset: 0;
 		background: var(--bg);
 		overflow: hidden;
+	}
+	.host.drop-over::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		pointer-events: none;
+		border: 2px solid var(--working);
+		background: color-mix(in srgb, var(--working) 10%, transparent);
 	}
 	.clip {
 		position: absolute;

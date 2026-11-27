@@ -342,3 +342,14 @@ Pengukuran otomatis (Linux, release; xlsx lewat child `table-convert` dari build
 | "Sembunyikan viewer" di tab bar viewer: terminal lebar penuh, tab file tetap; tombol "Tampilkan viewer (N file)" muncul di tab bar herdr | belum | belum | belum |
 | Viewer tersembunyi lalu buka file (penjelajah, path terminal): viewer tampil lagi dengan tab sebelumnya | belum | belum | belum |
 | Sembunyikan viewer saat terminal tersembunyi (dan sebaliknya): yang lain tampil, tidak pernah keduanya tersembunyi; perintah palet "Sembunyikan/Tampilkan viewer" bekerja | belum | belum | belum |
+
+## Seret dan tempel file ke terminal
+
+| Skenario | Linux | macOS | Windows |
+| --- | --- | --- | --- |
+| Seret satu file dari Nautilus ke terminal: path absolut diketik di pane aktif (tanpa Enter, spasi di akhir), terminal tersorot saat diseret | belum | belum | belum |
+| Seret beberapa file/folder, salah satunya bernama dengan spasi dan tanda kutip: semua path terkutip benar dan dipisah spasi | belum | belum | belum |
+| Seret file ke area di luar terminal (sidebar, viewer): tidak ada yang diketik; tab viewer dan urutan sidebar tetap bisa diseret/diubah | belum | belum | belum |
+| Salin file di Nautilus lalu `Ctrl+Shift+V` di terminal: path file terketik, bukan URI | belum | belum | belum |
+| Salin screenshot ke clipboard lalu `Ctrl+Shift+V`: path `paste-YYYYMMDD-HHMMSS.png` di folder cache terketik dan file berisi gambarnya | belum | belum | belum |
+| Tempel teks biasa (`Ctrl+Shift+V` dan menu klik kanan "Tempel"): perilaku sama seperti sebelumnya, termasuk bracketed paste | belum | belum | belum |

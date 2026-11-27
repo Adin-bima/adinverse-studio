@@ -135,6 +135,7 @@ pub fn run() {
             commands::create_session,
             commands::stop_session,
             commands::pty_write,
+            crate::app::clipboard::clipboard_paste_snapshot,
             commands::pty_resize,
             commands::herdr_call,
             commands::set_active_session,
