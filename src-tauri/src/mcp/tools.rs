@@ -488,6 +488,7 @@ pub async fn queue_task(input: QueueInput, ctx: &McpCtx) -> Result<Value, String
         cwd,
         branch: input.branch,
         agent: input.agent.unwrap_or_else(|| queue::model::DEFAULT_AGENT.into()),
+        ..Default::default()
     };
     let (task, position) = match ask_queue(ctx, Request::QueueAdd(spec.clone())).await {
         Some(Ok(Reply::Queued { task, position })) => (task, position),

@@ -28,6 +28,9 @@ pub struct TaskSpec {
     pub branch: Option<String>,
     #[serde(default = "default_agent")]
     pub agent: String,
+    /// Extra arguments for the agent command (`agent.start` `args`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
 }
 
 impl Default for TaskSpec {
@@ -39,6 +42,7 @@ impl Default for TaskSpec {
             cwd: String::new(),
             branch: None,
             agent: default_agent(),
+            args: Vec::new(),
         }
     }
 }
@@ -405,6 +409,7 @@ pub(crate) mod tests {
             cwd: cwd.clone(),
             branch: Some(" ".into()),
             agent: "".into(),
+            ..Default::default()
         };
         let v = validate_spec(ok.clone()).unwrap();
         assert_eq!(v.title, "judul tugas");

@@ -223,7 +223,7 @@ fn queue_path(ctx: &CliCtx) -> PathBuf {
 pub async fn run_queue(cmd: QueueCmd, ctx: &CliCtx) -> Result<String, String> {
     match cmd {
         QueueCmd::Add { title, prompt, session, cwd, branch, agent } => {
-            let spec = queue::TaskSpec { title, prompt, session, cwd, branch, agent };
+            let spec = queue::TaskSpec { title, prompt, session, cwd, branch, agent, ..Default::default() };
             let (task, position) = match ask_queue(ctx, Request::QueueAdd(spec.clone())).await {
                 Some(Ok(Reply::Queued { task, position })) => (task, position),
                 Some(Ok(other)) => return Err(unexpected(other)),

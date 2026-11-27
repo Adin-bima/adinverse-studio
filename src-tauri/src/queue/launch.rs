@@ -108,32 +108,69 @@ pub async fn launch(
         .ok_or_else(|| LaunchFailure::before_space("pane awal space baru tidak ditemukan".into()))?;
     on_created(&ws, &pane);
     let ids = Some((ws.clone(), pane.clone()));
-    let fail = |message: String, agent_started: bool| LaunchFailure { message, ids: ids.clone(), agent_started };
-    let started = timeout_at(
-        start_deadline,
-        api.call(s, "agent.start", json!({ "name": name, "kind": spec.agent, "pane_id": pane })),
-    )
-    .await
-    .unwrap_or_else(|_| Err(TOO_SLOW.into()))
-    // A slow reply may still have started the agent: count it as started to stay safe.
-    .map_err(|e| fail(format!("gagal menjalankan agent: {e}"), e == TOO_SLOW))?;
+    let fail = |(message, agent_started): (String, bool)| LaunchFailure { message, ids: ids.clone(), agent_started };
+    let args = (!spec.args.is_empty()).then_some(spec.args.as_slice());
+    start_inner(api, s, &pane, name, &spec.agent, args, &spec.prompt, start_deadline).await.map_err(fail)?;
+    Ok((ws, pane))
+}
+
+/// Starts agent `name` of `kind` in an existing pane and sends `prompt`; `args` go to
+/// `agent.start` only when not empty. Same budgets and retries as `launch`. The error is
+/// the message alone.
+pub async fn start_in_pane(
+    api: &dyn HerdrApi,
+    session: &str,
+    pane: &str,
+    name: &str,
+    kind: &str,
+    args: &[String],
+    prompt: &str,
+) -> Result<(), String> {
+    let args = (!args.is_empty()).then_some(args);
+    start_inner(api, session, pane, name, kind, args, prompt, Instant::now() + START_BUDGET)
+        .await
+        .map_err(|(m, _)| m)
+}
+
+/// `agent.start` (until `start_deadline`), readiness and the prompt. The error carries
+/// whether the agent may be running in the pane.
+#[allow(clippy::too_many_arguments)]
+async fn start_inner(
+    api: &dyn HerdrApi,
+    s: &str,
+    pane: &str,
+    name: &str,
+    kind: &str,
+    args: Option<&[String]>,
+    prompt: &str,
+    start_deadline: Instant,
+) -> Result<(), (String, bool)> {
+    let mut params = json!({ "name": name, "kind": kind, "pane_id": pane });
+    if let Some(a) = args {
+        params["args"] = json!(a);
+    }
+    let started = timeout_at(start_deadline, api.call(s, "agent.start", params))
+        .await
+        .unwrap_or_else(|_| Err(TOO_SLOW.into()))
+        // A slow reply may still have started the agent: count it as started to stay safe.
+        .map_err(|e| (format!("gagal menjalankan agent: {e}"), e == TOO_SLOW))?;
     let deadline = Instant::now() + PROMPT_BUDGET;
     let pending = started.pointer("/agent/launch_pending").and_then(Value::as_bool) == Some(true);
     if pending {
-        wait_ready(api, s, &pane, deadline).await.map_err(|e| fail(format!("agent tidak siap: {e}"), true))?;
+        wait_ready(api, s, pane, deadline).await.map_err(|e| (format!("agent tidak siap: {e}"), true))?;
     }
-    let prompt = json!({ "target": pane, "text": spec.prompt });
+    let prompt = json!({ "target": pane, "text": prompt });
     loop {
         let r = timeout_at(deadline, api.call(s, "agent.prompt", prompt.clone()))
             .await
             .unwrap_or_else(|_| Err(TOO_SLOW.into()));
         match r {
-            Ok(_) => return Ok((ws, pane)),
+            Ok(_) => return Ok(()),
             // Ready per agent.get but not yet accepting a prompt: try again shortly.
             Err(e) if not_ready(&e) && Instant::now() + READY_POLL < deadline => {
                 tokio::time::sleep(READY_POLL).await;
             }
-            Err(e) => return Err(fail(format!("gagal mengirim prompt: {e}"), true)),
+            Err(e) => return Err((format!("gagal mengirim prompt: {e}"), true)),
         }
     }
 }
@@ -228,6 +265,20 @@ pub(crate) mod tests {
         // The prompt goes out verbatim as text, aimed at the pane.
         assert_eq!(calls[2].2, json!({"target": "p9", "text": "balas OK; $(echo x)"}));
         assert!(calls.iter().all(|c| c.0 == "s1"));
+    }
+
+    #[tokio::test]
+    async fn launch_passes_args_only_when_set() {
+        let api = FakeApi::with(&[("workspace.create", json!({"workspace": {"workspace_id": "w"}, "root_pane": {"pane_id": "p"}}))]);
+        launch(&api, "t", &spec(), &|_, _| {}).await.unwrap();
+        assert_eq!(api.calls.lock().unwrap()[1].2, json!({"name": "t", "kind": "claude", "pane_id": "p"}));
+        let api = FakeApi::with(&[("workspace.create", json!({"workspace": {"workspace_id": "w"}, "root_pane": {"pane_id": "p"}}))]);
+        let with = TaskSpec { args: vec!["--agent".into(), "studio-fe-assistant".into()], ..spec() };
+        launch(&api, "t", &with, &|_, _| {}).await.unwrap();
+        assert_eq!(
+            api.calls.lock().unwrap()[1].2,
+            json!({"name": "t", "kind": "claude", "pane_id": "p", "args": ["--agent", "studio-fe-assistant"]})
+        );
     }
 
     #[tokio::test(start_paused = true)]
