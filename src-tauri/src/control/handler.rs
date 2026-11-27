@@ -1,6 +1,6 @@
 use super::proto::{Reply, Request};
 use super::server::{BoxFuture, ControlHandler, ReplySink};
-use crate::gate::GateService;
+use crate::gate::{GateName, GateService};
 use crate::memory::MemoryWatch;
 use crate::queue::scheduler::QueueService;
 use crate::reminders::{self, scheduler::ReminderService};
@@ -81,7 +81,7 @@ impl ControlHandler for AppControl {
         Box::pin(async move {
             // Waiting requests run on the async side: they hold the lease until hang-up.
             match (req, gate) {
-                (Request::HeavyAcquire { expect_mb, label }, Some(g)) => g.serve_heavy(expect_mb, label, out).await,
+                (Request::HeavyAcquire { expect_mb, label }, Some(g)) => g.serve_slot(GateName::heavy(), expect_mb, label, out).await,
                 (Request::WaitCapacity { expect_mb, timeout_s }, Some(g)) => {
                     g.serve_capacity(expect_mb, timeout_s, out).await
                 }

@@ -20,7 +20,7 @@ use crate::datafile::update_json;
 use crate::memory::sampler::gb_text;
 use crate::memory::{LIMITS_FILE, Limits, LimitsCache, Sample, SharedLimits};
 use serde_json::json;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock, Weak};
@@ -58,6 +58,8 @@ pub struct Waiter {
     pub override_once: bool,
     /// `limit-reached` was emitted for this waiter.
     pub asked: bool,
+    /// The waiter gives up on its own (bounded wait): it never opens the dialog.
+    pub deadline: bool,
     answered: bool,
     reason: HoldReason,
     tx: Option<oneshot::Sender<SlotGuard>>,
@@ -70,25 +72,26 @@ pub enum LimitAnswer {
     RaiseLimits(Limits),
 }
 
-/// A granted lease. Dropping a heavy lease frees its slot and re-evaluates the waiters.
-/// For heavy leases `slot` is the real slot number: the client locks `heavy.slot<n>.lock`
-/// while its command runs.
+/// A granted lease. Dropping a slot lease frees its slot and re-evaluates the waiters.
+/// For slot leases `gate` and `slot` are set; `slot` is the real slot number: the client
+/// locks `<gate>.slot<n>.lock` while its command runs.
 pub struct SlotGuard {
     svc: Option<Arc<GateService>>,
+    pub gate: Option<GateName>,
     pub slot: Option<u8>,
 }
 
 impl Drop for SlotGuard {
     fn drop(&mut self) {
-        if let (Some(svc), Some(n)) = (self.svc.take(), self.slot) {
-            svc.release_heavy(n);
+        if let (Some(svc), Some(g), Some(n)) = (self.svc.take(), self.gate.take(), self.slot) {
+            svc.release_slot_number(&g, n);
         }
     }
 }
 
 impl std::fmt::Debug for SlotGuard {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SlotGuard").field("slot", &self.slot).field("heavy", &self.svc.is_some()).finish()
+        f.debug_struct("SlotGuard").field("gate", &self.gate).field("slot", &self.slot).finish()
     }
 }
 
@@ -112,8 +115,8 @@ pub struct GateService {
     notifier: Mutex<Option<Arc<dyn LimitNotifier>>>,
     last_notified_ms: Mutex<Option<u64>>,
     seq: AtomicU64,
-    /// Locked after `state` and `waiters`.
-    slots: Mutex<SlotBook>,
+    /// One book per gate. Locked after `state` and `waiters`.
+    slots: Mutex<BTreeMap<GateName, SlotBook>>,
     /// The GUI's one `limits.json` cache, refreshed by the sampler.
     shared_limits: Mutex<Option<Arc<SharedLimits>>>,
 }
@@ -140,16 +143,18 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-/// A heavy command waiting this long for a slot gets the "Batas tercapai" dialog: the slot
-/// may be kept by a daemon the earlier command left behind, which never frees it.
+/// A command waiting this long for a slot gets the "Batas tercapai" dialog: the slot may be
+/// kept by a daemon the earlier command left behind, which never frees it.
 pub const SLOT_ASK_AFTER_MS: u64 = 120_000;
 
 /// Hold reasons worth a "Batas tercapai" dialog and notification: memory (level, CRITICAL,
-/// too little available even with swap), and full heavy slots once a heavy command has
-/// waited `SLOT_ASK_AFTER_MS`. The queue's active limit waits silently with its status in
-/// the panel; no sample yet, a paused queue and the launch gap resolve on their own.
-fn dialog_worthy(need: &Need, r: &HoldReason, waited_ms: u64) -> bool {
+/// too little available even with swap), and full slots of any gate once a command has
+/// waited `SLOT_ASK_AFTER_MS`. A waiter with its own deadline never asks. The queue's active
+/// limit waits silently with its status in the panel; no sample yet, a paused queue and the
+/// launch gap resolve on their own.
+fn dialog_worthy(need: &Need, r: &HoldReason, waited_ms: u64, has_deadline: bool) -> bool {
     match (need, r) {
+        _ if has_deadline => false,
         (Need::Capacity { .. }, _) => false,
         (_, HoldReason::Level(_) | HoldReason::MinAvail { .. }) => true,
         (Need::Slot { .. }, HoldReason::Slots { .. }) => waited_ms >= SLOT_ASK_AFTER_MS,
@@ -157,15 +162,25 @@ fn dialog_worthy(need: &Need, r: &HoldReason, waited_ms: u64) -> bool {
     }
 }
 
-/// A heavy slot in use and who holds it, for the queue panel.
+/// A slot in use and who holds it, for the queue panel.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SlotHolder {
+    pub gate: GateName,
     pub slot: u8,
     /// `slots::holder_text`, when the holder file can be read.
     pub holder: Option<String>,
     /// Herdr session of the caller; `None` when unknown.
     pub session: Option<String>,
+}
+
+/// Slots in use of one gate, for the panel.
+#[derive(serde::Serialize, Clone, PartialEq, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct GateUsage {
+    pub gate: GateName,
+    pub in_use: u8,
+    pub slots: u8,
 }
 
 /// Removes its waiter when the waiting future ends for any reason (grant, hang-up,
@@ -227,7 +242,7 @@ impl GateService {
             notifier: Mutex::new(None),
             last_notified_ms: Mutex::new(None),
             seq: AtomicU64::new(0),
-            slots: Mutex::new(SlotBook::default()),
+            slots: Mutex::new(BTreeMap::new()),
             shared_limits: Mutex::new(None),
         })
     }
@@ -353,50 +368,88 @@ impl GateService {
         Ok(())
     }
 
-    fn release_heavy(self: &Arc<Self>, n: u8) {
+    fn release_slot_number(self: &Arc<Self>, gate: &GateName, n: u8) {
         {
             let mut st = lock(&self.state);
-            let mut book = lock(&self.slots);
+            let mut books = lock(&self.slots);
+            let book = books.entry(gate.clone()).or_default();
             book.own.remove(&n);
-            st.in_use.insert(GateName::heavy(), book.in_use());
+            st.in_use.insert(gate.clone(), book.in_use());
         }
         // The command tree may still hold the slot file after the client hung up.
         self.refresh_external();
         self.pump();
     }
 
-    /// Probes the slot lock files this GUI did not lease. Does not re-evaluate by itself.
+    /// Built-in gates, gates with a limit entry, and every gate with a book or a waiter.
+    pub fn known_gates(&self) -> BTreeSet<GateName> {
+        let mut gates: BTreeSet<GateName> = [GateName::heavy(), GateName::browser()].into();
+        gates.extend(self.limits().gate_slots.keys().filter_map(|k| GateName::parse(k).ok()));
+        gates.extend(lock(&self.waiters).iter().filter_map(|w| match &w.need {
+            Need::Slot { gate, .. } => Some(gate.clone()),
+            _ => None,
+        }));
+        gates.extend(lock(&self.slots).keys().cloned());
+        gates
+    }
+
+    /// Probes the slot lock files this GUI did not lease, for every known gate. Does not
+    /// re-evaluate by itself.
     pub fn refresh_external(&self) {
-        let own = lock(&self.slots).own.clone();
-        let held = slots::held_slots(&self.data_dir, &GateName::heavy(), self.limits().heavy_slots, &own);
-        let mut book = lock(&self.slots);
-        let own = book.own.clone();
-        book.external = held.difference(&own).copied().collect();
+        let limits = self.limits();
+        for gate in self.known_gates() {
+            let own = lock(&self.slots).get(&gate).map(|b| b.own.clone()).unwrap_or_default();
+            let held = slots::held_slots(&self.data_dir, &gate, limits.slots_for(&gate), &own);
+            let mut books = lock(&self.slots);
+            let book = books.entry(gate).or_default();
+            let own = book.own.clone();
+            book.external = held.difference(&own).copied().collect();
+        }
+    }
+
+    /// Slots in use per known gate.
+    pub fn usage(&self) -> Vec<GateUsage> {
+        let limits = self.limits();
+        let gates = self.known_gates();
+        let books = lock(&self.slots);
+        gates
+            .into_iter()
+            .map(|gate| GateUsage {
+                in_use: books.get(&gate).map_or(0, SlotBook::in_use),
+                slots: limits.slots_for(&gate),
+                gate,
+            })
+            .collect()
     }
 
     /// Current reason text and whether a dialog is open for the waiter. Full slots name
-    /// their holders.
+    /// their holders (of that gate only).
     fn waiter_status(&self, id: &str) -> Option<(String, bool)> {
         let (reason, awaiting) = lock(&self.waiters)
             .iter()
             .find(|w| w.id == id)
             .map(|w| (w.reason.clone(), w.asked && !w.answered))?;
         let mut text = reason_text(&reason);
-        if matches!(reason, HoldReason::Slots { .. }) {
-            let used = lock(&self.slots).used();
-            text.push_str(&slots::holders_suffix(&self.data_dir, &GateName::heavy(), used));
+        if let HoldReason::Slots { gate, .. } = &reason {
+            let used = lock(&self.slots).get(gate).map(SlotBook::used).unwrap_or_default();
+            text.push_str(&slots::holders_suffix(&self.data_dir, gate, used));
         }
         Some((text, awaiting))
     }
 
-    /// Heavy slots in use (leased here or held by other processes) and their holders.
+    /// Slots in use (leased here or held by other processes) of every gate and their
+    /// holders, ordered by gate then slot.
     pub fn slot_holders(&self) -> Vec<SlotHolder> {
-        let used = lock(&self.slots).used();
+        let used: Vec<(GateName, BTreeSet<u8>)> = lock(&self.slots).iter().map(|(g, b)| (g.clone(), b.used())).collect();
         used.into_iter()
-            .map(|slot| SlotHolder {
+            .flat_map(|(gate, slots_used)| {
+                slots_used.into_iter().map(move |slot| (gate.clone(), slot))
+            })
+            .map(|(gate, slot)| SlotHolder {
+                holder: slots::describe_holder(&self.data_dir, &gate, slot),
+                session: slots::read_holder(&self.data_dir, &gate, slot).and_then(|h| h.session),
+                gate,
                 slot,
-                holder: slots::describe_holder(&self.data_dir, &GateName::heavy(), slot),
-                session: slots::read_holder(&self.data_dir, &GateName::heavy(), slot).and_then(|h| h.session),
             })
             .collect()
     }
@@ -414,60 +467,72 @@ impl GateService {
         {
             let mut st = lock(&self.state);
             let mut ws = lock(&self.waiters);
-            let mut book = lock(&self.slots);
+            let mut books = lock(&self.slots);
             st.clamp_clock(now);
-            st.in_use.insert(GateName::heavy(), book.in_use());
-            let mut head_heavy: Option<HoldReason> = None;
+            for (g, b) in books.iter() {
+                st.in_use.insert(g.clone(), b.in_use());
+            }
+            // FIFO head per gate: a full `heavy` never holds back `browser`.
+            let mut heads: BTreeMap<GateName, HoldReason> = BTreeMap::new();
             let mut head_queue: Option<HoldReason> = None;
             let mut i = 0;
             while i < ws.len() {
                 let w = &mut ws[i];
                 let d = decide(&w.need, &sample, &st, &limits, now);
                 // Capacity waiters take nothing, so they never wait behind each other.
-                let mut unordered = None;
-                let ahead = match w.need {
-                    Need::Slot { .. } => &mut head_heavy,
-                    Need::QueueTask => &mut head_queue,
-                    Need::Capacity { .. } => &mut unordered,
+                let gate = match &w.need {
+                    Need::Slot { gate, .. } => Some(gate.clone()),
+                    _ => None,
                 };
-                let grant = w.override_once || (matches!(d, Decision::Allow { .. }) && ahead.is_none());
+                let ahead_reason = match (&gate, &w.need) {
+                    (Some(g), _) => heads.get(g).cloned(),
+                    (None, Need::QueueTask) => head_queue.clone(),
+                    _ => None,
+                };
+                let grant = w.override_once || (matches!(d, Decision::Allow { .. }) && ahead_reason.is_none());
                 if grant {
-                    let heavy = matches!(w.need, Need::Slot { .. });
                     let mut slot = None;
-                    if heavy {
+                    if let Some(g) = &gate {
+                        let book = books.entry(g.clone()).or_default();
                         // Lowest free number; may lie above the slot count only on override.
                         let used = book.used();
                         let Some(n) = (1..=u8::MAX).find(|n| !used.contains(n)) else {
                             i += 1;
                             continue;
                         };
-                        if slots::is_held(&self.data_dir, &GateName::heavy(), n) {
+                        if slots::is_held(&self.data_dir, g, n) {
                             // Taken since the last probe: count it and decide this waiter again.
                             book.external.insert(n);
-                            st.in_use.insert(GateName::heavy(), book.in_use());
+                            st.in_use.insert(g.clone(), book.in_use());
                             continue;
                         }
                         book.own.insert(n);
-                        st.in_use.insert(GateName::heavy(), book.in_use());
+                        st.in_use.insert(g.clone(), book.in_use());
                         slot = Some(n);
                     }
                     let mut w = ws.remove(i);
                     if w.asked {
                         cleared.push(w.id.clone());
                     }
-                    let guard = SlotGuard { svc: heavy.then(|| self.clone()), slot };
+                    let guard = SlotGuard { svc: gate.is_some().then(|| self.clone()), gate, slot };
                     grants.push((w.tx.take(), guard));
                     continue;
                 }
                 let reason = match d {
                     Decision::Hold { reason } => reason,
                     // Allowed on its own but queued behind an earlier waiter.
-                    Decision::Allow { .. } => ahead.clone().unwrap_or(HoldReason::NoSample),
+                    Decision::Allow { .. } => ahead_reason.clone().unwrap_or(HoldReason::NoSample),
                 };
-                if ahead.is_none() {
-                    *ahead = Some(reason.clone());
+                if ahead_reason.is_none() {
+                    match (&gate, &w.need) {
+                        (Some(g), _) => {
+                            heads.insert(g.clone(), reason.clone());
+                        }
+                        (None, Need::QueueTask) => head_queue = Some(reason.clone()),
+                        _ => {}
+                    }
                 }
-                if !w.asked && dialog_worthy(&w.need, &reason, now.saturating_sub(w.since_ms)) {
+                if !w.asked && dialog_worthy(&w.need, &reason, now.saturating_sub(w.since_ms), w.deadline) {
                     w.asked = true;
                     let si = swap_info(&sample, &w.need, &limits);
                     let lv = gate_level(&sample, &limits);
@@ -522,7 +587,8 @@ impl GateService {
         deadline: Option<Instant>,
     ) -> Outcome {
         let (tx, mut rx) = oneshot::channel();
-        let heavy = matches!(need, Need::Slot { .. });
+        let is_slot = matches!(need, Need::Slot { .. });
+        let has_deadline = deadline.is_some();
         let id = format!("w{}", self.seq.fetch_add(1, Ordering::Relaxed) + 1);
         {
             let mut ws = lock(&self.waiters);
@@ -536,13 +602,14 @@ impl GateService {
                 since_ms: (self.clock)(),
                 override_once: false,
                 asked: false,
+                deadline: has_deadline,
                 answered: false,
                 reason: HoldReason::NoSample,
                 tx: Some(tx),
             });
         }
         let _reg = Registration { svc: self, id: id.clone() };
-        if heavy {
+        if is_slot {
             // The idle probe may be up to 15 s old.
             self.refresh_external();
         }
@@ -578,9 +645,9 @@ impl GateService {
         }
     }
 
-    /// Serves `HeavyAcquire`: holds the lease until the client's connection closes.
-    pub async fn serve_heavy(self: &Arc<Self>, expect_mb: Option<u64>, label: String, out: ReplySink) {
-        let Some(guard) = self.acquire(Need::Slot { gate: GateName::heavy(), expect_mb }, label, out.clone()).await else { return };
+    /// Serves a slot request of `gate`: holds the lease until the client's connection closes.
+    pub async fn serve_slot(self: &Arc<Self>, gate: GateName, expect_mb: Option<u64>, label: String, out: ReplySink) {
+        let Some(guard) = self.acquire(Need::Slot { gate, expect_mb }, label, out.clone()).await else { return };
         if out.send(Reply::Granted { slot: guard.slot.unwrap_or(1) }).await {
             out.closed().await;
         }
@@ -949,7 +1016,7 @@ mod tests {
         let f = fx(sample(3000));
         let (out, mut rx, closed) = ReplySink::test_pair(1);
         let svc = f.svc.clone();
-        let h = tokio::spawn(async move { svc.serve_heavy(None, "x".into(), out).await });
+        let h = tokio::spawn(async move { svc.serve_slot(GateName::heavy(), None, "x".into(), out).await });
         assert!(matches!(next(&mut rx).await, Reply::Waiting { .. }));
         closed.send(true).unwrap();
         h.await.unwrap();
@@ -958,7 +1025,7 @@ mod tests {
         set(&f, sample(9000));
         let (out, mut rx, closed) = ReplySink::test_pair(2);
         let svc = f.svc.clone();
-        let h = tokio::spawn(async move { svc.serve_heavy(None, "x".into(), out).await });
+        let h = tokio::spawn(async move { svc.serve_slot(GateName::heavy(), None, "x".into(), out).await });
         assert_eq!(next(&mut rx).await, Reply::Granted { slot: 1 });
         settle().await;
         assert_eq!(f.svc.state().in_use_of(&GateName::heavy()), 1);
@@ -1102,5 +1169,90 @@ mod tests {
         let f = fx(sample(10000));
         f.svc.update_state(|g| g.last_launch_ms = Some(u64::MAX));
         assert!(f.svc.state().last_launch_ms.unwrap() < u64::MAX);
+    }
+
+    fn browser() -> Need {
+        Need::Slot { gate: GateName::browser(), expect_mb: None }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn heavy_head_does_not_block_browser() {
+        let f = fx(sample(20000));
+        let (o1, _r1, _c1) = ReplySink::test_pair(1);
+        let (o2, _r2, _c2) = ReplySink::test_pair(2);
+        let _a = f.svc.acquire(heavy(), "a".into(), o1).await.unwrap();
+        let _b = f.svc.acquire(heavy(), "b".into(), o2).await.unwrap();
+        let (o3, mut r3, _c3) = ReplySink::test_pair(3);
+        let svc = f.svc.clone();
+        let c = tokio::spawn(async move { svc.acquire(heavy(), "c".into(), o3).await });
+        assert!(matches!(next(&mut r3).await, Reply::Waiting { .. }));
+        let (o4, _r4, _c4) = ReplySink::test_pair(4);
+        let g = f.svc.acquire(browser(), "br".into(), o4).await.unwrap();
+        assert_eq!(g.slot, Some(1));
+        assert_eq!(g.gate, Some(GateName::browser()));
+        assert!(!c.is_finished(), "heavy waiter keeps waiting");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn browser_slots_full_then_freed() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_tx, rx) = watch::channel(sample(20000));
+        let em = Arc::new(VecEmitter::default());
+        let limits = Limits { browser_slots: 1, ..Limits::default() };
+        let svc = GateService::with_limits(rx, em, dir.path().to_path_buf(), limits);
+        let (o1, _r1, _c1) = ReplySink::test_pair(1);
+        let a = svc.acquire(browser(), "a".into(), o1).await.unwrap();
+        let (o2, mut r2, _c2) = ReplySink::test_pair(2);
+        let s2 = svc.clone();
+        let b = tokio::spawn(async move { s2.acquire(browser(), "b".into(), o2).await });
+        let Reply::Waiting { reason, .. } = next(&mut r2).await else { panic!() };
+        assert!(reason.starts_with("slot browser penuh (1/1)"), "{reason}");
+        drop(a);
+        assert_eq!(b.await.unwrap().unwrap().slot, Some(1));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn external_browser_lock_is_counted() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_tx, rx) = watch::channel(sample(20000));
+        let em = Arc::new(VecEmitter::default());
+        let limits = Limits { browser_slots: 1, ..Limits::default() };
+        let svc = GateService::with_limits(rx, em, dir.path().to_path_buf(), limits);
+        let _held = slots::try_lock_slot(dir.path(), &GateName::browser(), 1).unwrap().unwrap();
+        svc.refresh_external();
+        assert!(svc.usage().contains(&GateUsage { gate: GateName::browser(), in_use: 1, slots: 1 }));
+        let (o, mut r, _c) = ReplySink::test_pair(1);
+        let s2 = svc.clone();
+        let h = tokio::spawn(async move { s2.acquire(browser(), "x".into(), o).await });
+        assert!(matches!(next(&mut r).await, Reply::Waiting { .. }));
+        assert!(!h.is_finished());
+        assert_eq!(svc.slot_holders().iter().map(|h| (h.gate.clone(), h.slot)).collect::<Vec<_>>(), vec![(GateName::browser(), 1)]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn usage_lists_builtin_gates() {
+        let f = fx(sample(20000));
+        assert_eq!(
+            f.svc.usage(),
+            vec![
+                GateUsage { gate: GateName::browser(), in_use: 0, slots: 4 },
+                GateUsage { gate: GateName::heavy(), in_use: 0, slots: 2 },
+            ]
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn deadline_waiter_never_asks() {
+        let f = fx(sample(3000));
+        let (o1, _r1, _c1) = ReplySink::test_pair(1);
+        let svc = f.svc.clone();
+        let deadline = Instant::now() + Duration::from_secs(300);
+        let w = tokio::spawn(async move { svc.wait(browser(), "br".into(), &o1, Some(deadline)).await });
+        settle().await;
+        let reached = |f: &Fx| lock(&f.em.0).iter().filter(|e| e.0 == EV_LIMIT_REACHED).count();
+        assert_eq!(reached(&f), 0, "waiter with a deadline never opens the dialog");
+        let _hs = held(&f, &["h"]).await;
+        assert_eq!(reached(&f), 1, "no deadline still asks");
+        w.abort();
     }
 }
