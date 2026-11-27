@@ -6,7 +6,7 @@
 	import { isMentionKey } from '../lib/mention';
 import { viewerContentMenu } from '../lib/menus';
 import { askConfirm, menuPoint, openMenu as openContextMenu } from '../lib/menu-store';
-	import { editKey, edits, endEdit, isDirtyKey, startEdit } from '../lib/edit-session';
+	import { canEdit, editKey, edits, endEdit, isDirtyKey, startEdit, viewFor } from '../lib/edit-session';
 	import { mentionRange } from '../lib/selection';
 	import { mentionDraft, sendPathToFocusedPane, type MentionDraft } from '../lib/send';
 	import { writeText } from '@tauri-apps/plugin-clipboard-manager';
@@ -40,7 +40,9 @@ import { askConfirm, menuPoint, openMenu as openContextMenu } from '../lib/menu-
 	}: { gi: number; group: ViewerGroup; focused: boolean; onTabDrag?: (ti: number, e: PointerEvent) => void } = $props();
 
 	const tab = $derived(group.tabs[group.active] ?? null);
-	const isMd = $derived(!!tab && (tab.mode === 'render' || tab.mode === 'source'));
+	const editingTab = $derived(!!tab && !!$edits[editKey(tab.root, tab.rel)]);
+	/** The Markdown view draws this tab; an edited Markdown tab is drawn by CodeView instead. */
+	const isMd = $derived(!!tab && viewFor(tab.mode, editingTab) === 'markdown');
 	const base = (rel: string) => rel.split('/').pop() ?? rel;
 	let picked = $state<[number, number] | null>(null);
 	let mdView = $state<ReturnType<typeof MarkdownView> | null>(null);
@@ -53,7 +55,6 @@ import { askConfirm, menuPoint, openMenu as openContextMenu } from '../lib/menu-
 	} | null>(null);
 	let paneEl: HTMLDivElement | undefined = $state();
 	let editInfo = $state({ editable: false, prettier: false });
-	const editingTab = $derived(!!tab && !!$edits[editKey(tab.root, tab.rel)]);
 	const dirtyTab = $derived(!!tab && isDirtyKey($edits, tab.root, tab.rel));
 
 	/** Asks before unsaved edits of `t` are thrown away; true when there are none or the user agrees. */
@@ -218,7 +219,7 @@ import { askConfirm, menuPoint, openMenu as openContextMenu } from '../lib/menu-
 		const isTable = tab.mode === 'table';
 		const text = isTable ? '' : (mdView && isMd ? mdView.selectedText() : (codeView?.selectedText() ?? ''));
 		const canCopy = isTable ? !!tableView?.hasSelection() : text !== '';
-		const canSelectAll = !isTable && tab.mode !== 'render' && !!(isMd ? mdView : codeView) && tab.mode !== 'image' && tab.mode !== 'binary';
+		const canSelectAll = !isTable && !(isMd && tab.mode === 'render') && !!(isMd ? mdView : codeView) && tab.mode !== 'image' && tab.mode !== 'binary';
 		openContextMenu(viewerContentMenu(tab.rel, { canCopy, canSelectAll }), at, (id) => {
 			if (id === 'copy') {
 				if (isTable) void tableView?.copySelection();
@@ -287,7 +288,7 @@ import { askConfirm, menuPoint, openMenu as openContextMenu } from '../lib/menu-
 		{@const tabIdx = group.tabs.findIndex((x) => x.root === tab.root && x.rel === tab.rel)}
 		<div class="path-row">
 			<PathHeader title={base(tab.rel)} path={joinPath(tab.root, tab.rel)} />
-			{#if tab.mode === 'code' && editInfo.editable}
+			{#if canEdit(tab.mode, editInfo.editable)}
 				{#if editingTab}
 					{#if editInfo.prettier}
 						<button class="as-table" title="Format dengan Prettier project (Shift+Alt+F)" onclick={() => void codeView?.format()}>Format</button>
@@ -340,13 +341,14 @@ import { askConfirm, menuPoint, openMenu as openContextMenu } from '../lib/menu-
 					}}
 				/>
 			{:else}
+				{@const mdEdit = tab.mode === 'render' || tab.mode === 'source'}
 				<CodeView
 					bind:this={codeView}
 					root={tab.root}
 					rel={tab.rel}
-					scroll={tab.scroll}
+					scroll={mdEdit ? 0 : tab.scroll}
 					sent={tab.sent}
-					onScroll={(top) => ti >= 0 && viewer.update((s) => setScroll(s, gi, ti, top))}
+					onScroll={(top) => !mdEdit && ti >= 0 && viewer.update((s) => setScroll(s, gi, ti, top))}
 					onSelect={(r) => (picked = r)}
 					onEditInfo={(i) => (editInfo = i)}
 				/>

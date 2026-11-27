@@ -2,6 +2,12 @@
 
 Semua perubahan penting pada Adinverse Studio dicatat di sini. Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 
+## [Unreleased]
+
+### Ditambahkan
+- Edit file teks langsung di viewer: tombol "Edit" di baris path membuka editor dengan "Simpan" (`Ctrl+S`), "Format" lewat Prettier milik project (`Shift+Alt+F`), pengaturan "Format saat simpan", tanda ● untuk perubahan yang belum disimpan, banner kalau file berubah di disk, dan konfirmasi "Buang perubahan?" saat keluar atau menutup tab.
+- File Markdown juga bisa diedit: "Edit" di tampilan render maupun source membuka editor dengan syntax highlighting Markdown, lalu "Selesai" kembali ke tampilan sebelumnya dengan isi terbaru.
+
 ## [0.4.0-alpha.1] - 2026-11-27
 
 ### Diubah

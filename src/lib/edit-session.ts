@@ -1,4 +1,5 @@
 import { writable } from 'svelte/store';
+import type { ViewerTab } from './viewer-state';
 
 /** Files open for editing in the viewer, by `editKey`; `dirty` while unsaved changes exist. */
 export const edits = writable<Record<string, { dirty: boolean }>>({});
@@ -38,4 +39,18 @@ export function takeDraft(key: string): Draft | null {
 	const d = drafts.get(key) ?? null;
 	drafts.delete(key);
 	return d;
+}
+
+type TabMode = ViewerTab['mode'];
+const isMdMode = (mode: TabMode) => mode === 'render' || mode === 'source';
+
+/** Which view draws a tab: a Markdown tab switches to the code editor while it is edited, and back after. */
+export function viewFor(mode: TabMode, editing: boolean): 'markdown' | 'table' | 'code' {
+	if (mode === 'table') return 'table';
+	return isMdMode(mode) && !editing ? 'markdown' : 'code';
+}
+
+/** Whether a tab offers Edit: Markdown always (the editor itself refuses truncated files), code once its whole text loaded. */
+export function canEdit(mode: TabMode, editable: boolean): boolean {
+	return isMdMode(mode) || (mode === 'code' && editable);
 }
