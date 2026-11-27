@@ -75,7 +75,7 @@ pub fn nominal_gb(total_mb: u64) -> u64 {
 pub fn preset_for_ram(total_mb: u64) -> Preset {
     match nominal_gb(total_mb) {
         0..=16 => Preset::Ringan,
-        17..=24 => Preset::Sedang,
+        17..=31 => Preset::Sedang,
         _ => Preset::Kuat,
     }
 }
@@ -245,6 +245,9 @@ mod tests {
         assert_eq!(preset_for_ram(16_384), Preset::Ringan);
         assert_eq!(nominal_gb(17_500), 20);
         assert_eq!(preset_for_ram(17_500), Preset::Sedang);
+        assert_eq!(nominal_gb(27_000), 28);
+        assert_eq!(preset_for_ram(27_000), Preset::Sedang);
+        assert_eq!(preset_for_ram(32_768), Preset::Kuat);
     }
 
     #[test]
