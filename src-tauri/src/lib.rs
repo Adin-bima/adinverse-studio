@@ -147,6 +147,7 @@ pub fn run() {
             commands::watch_heads,
             commands::open_path,
             commands::reveal_path,
+            commands::complete_dirs,
             commands::fs_list_dir,
             commands::fs_git_status,
             commands::fs_read,

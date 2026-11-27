@@ -57,6 +57,16 @@ pub async fn create_session(reg: Reg<'_>, name: String, cwd: String) -> Result<(
     reg.create_session(&name, &cwd).await
 }
 
+/// Folder suggestions while a path is typed (new-session form).
+#[tauri::command]
+pub async fn complete_dirs(input: String) -> Result<Vec<String>, String> {
+    tokio::task::spawn_blocking(move || {
+        crate::fs::complete::complete_dirs(&input, dirs::home_dir().as_deref(), 50)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn stop_session(reg: Reg<'_>, name: String) -> Result<(), String> {
     reg.stop_session(&name).await

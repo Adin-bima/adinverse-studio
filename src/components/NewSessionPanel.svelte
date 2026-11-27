@@ -10,6 +10,7 @@
 		PlusSignIcon,
 		StarIcon
 	} from '@hugeicons/core-free-icons';
+	import FolderInput from './FolderInput.svelte';
 	import * as api from '../lib/api';
 	import { sortSessionsForPanel, toggleFavoriteSession } from '../lib/favorites';
 	import {
@@ -186,7 +187,7 @@
 				<label for="new-session-folder">Folder awal</label>
 				<span class="with-icon">
 					<HugeiconsIcon icon={Folder01Icon} size={16} strokeWidth={1.8} />
-					<input id="new-session-folder" bind:value={folder} autocomplete="off" spellcheck="false" />
+					<FolderInput id="new-session-folder" bind:value={folder} />
 					<button
 						type="button"
 						class="icon-btn"

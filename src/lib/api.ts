@@ -111,6 +111,7 @@ export function attach(
 export const detach = (name: string) => invoke<null>('detach', { name });
 export const createSession = (name: string, cwd: string) =>
 	invoke<null>('create_session', { name, cwd });
+export const completeDirs = (input: string) => invoke<string[]>('complete_dirs', { input });
 export const stopSession = (name: string) => invoke<null>('stop_session', { name });
 export const ptyWrite = (name: string, data: string) => invoke<null>('pty_write', { name, data });
 export const ptyResize = (name: string, cols: number, rows: number) =>

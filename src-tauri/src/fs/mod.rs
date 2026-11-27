@@ -1,3 +1,4 @@
+pub mod complete;
 pub mod external;
 pub mod gitstatus;
 pub mod read;
