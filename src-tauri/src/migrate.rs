@@ -4,11 +4,14 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::{Duration, SystemTime};
 
 pub const MARKER: &str = "migrated-from-herdr-shell.json";
 
 const LEGACY_IDENTIFIER: &str = "dev.adin.herdr-shell";
 const TEMP_INFIX: &str = ".migrating-";
+// A peer process still copying keeps its temp dir fresh; only older ones are stale.
+const STALE_AFTER: Duration = Duration::from_secs(10 * 60);
 
 // Serializes in-process callers; they share one temp dir name (same pid).
 static LOCK: Mutex<()> = Mutex::new(());
@@ -79,7 +82,15 @@ fn copy_tree(src: &Path, dst: &Path) -> io::Result<usize> {
     Ok(count)
 }
 
-fn clean_leftovers(new: &Path) {
+fn is_stale(path: &Path) -> bool {
+    fs::metadata(path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| SystemTime::now().duration_since(t).ok())
+        .is_some_and(|age| age > STALE_AFTER)
+}
+
+fn clean_leftovers(new: &Path, own: &Path) {
     let (Some(parent), Some(base)) = (new.parent(), new.file_name()) else {
         return;
     };
@@ -88,8 +99,9 @@ fn clean_leftovers(new: &Path) {
         return;
     };
     for e in entries.flatten() {
-        if e.file_name().to_string_lossy().starts_with(&prefix) {
-            let _ = fs::remove_dir_all(e.path());
+        let path = e.path();
+        if path != own && e.file_name().to_string_lossy().starts_with(&prefix) && is_stale(&path) {
+            let _ = fs::remove_dir_all(path);
         }
     }
 }
@@ -111,8 +123,10 @@ pub fn migrate_dir(old: &Path, new: &Path) -> io::Result<Outcome> {
         return Ok(Outcome::Fresh);
     }
 
-    clean_leftovers(new);
     let tmp = temp_path(new);
+    // Same pid under the mutex: anything here is left over from a crashed run.
+    let _ = fs::remove_dir_all(&tmp);
+    clean_leftovers(new, &tmp);
     let files = match copy_tree(old, &tmp).and_then(|n| write_marker(&tmp, false).map(|_| n)) {
         Ok(n) => n,
         Err(e) => {
@@ -198,9 +212,27 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let (old, new) = (tmp.path().join("old"), tmp.path().join("new"));
         write(&old.join("state.json"), "s");
-        write(&tmp.path().join("new.migrating-999/x"), "x");
+        let stale = tmp.path().join("new.migrating-999");
+        write(&stale.join("x"), "x");
+        // Age the dir itself: staleness is judged by the directory's mtime.
+        let aged = SystemTime::now() - Duration::from_secs(11 * 60);
+        fs::File::open(&stale)
+            .unwrap()
+            .set_times(fs::FileTimes::new().set_modified(aged))
+            .unwrap();
         migrate_dir(&old, &new).unwrap();
-        assert!(!tmp.path().join("new.migrating-999").exists());
+        assert!(!stale.exists());
+    }
+
+    #[test]
+    fn fresh_peer_temp_is_kept() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (old, new) = (tmp.path().join("old"), tmp.path().join("new"));
+        write(&old.join("state.json"), "s");
+        write(&tmp.path().join("new.migrating-424242/x"), "x");
+        assert_eq!(migrate_dir(&old, &new).unwrap(), Outcome::Copied { files: 1 });
+        assert!(tmp.path().join("new.migrating-424242/x").exists());
+        assert!(new.join("state.json").exists());
     }
 
     #[test]
