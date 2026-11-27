@@ -77,7 +77,7 @@ Any other client:
 | `notify` | `title`, `body?` | `{"sent":true}` |
 | `memory_status` | none | level (OK/TIGHT/LOW/CRITICAL), available RAM, free swap, load per session (GB) |
 | `wait_for_capacity` | `expect_mb`, `timeout_s?` (max 600, default 120) | `{"granted":true}` or `{"granted":false,"reason"}` on timeout. Holds no slot. |
-| `queue_task` | `title`, `prompt`, `session?`, `cwd?`, `branch?`, `agent?` | the queued task. Launched as a coding agent in a new space (or worktree when `branch` is set) once memory allows. Session and folder default to the calling pane. |
+| `queue_task` | `title`, `prompt`, `session?`, `cwd?`, `branch?`, `agent?`, `persona?` | the queued task. Launched as a coding agent in a new space (or worktree when `branch` is set) once memory allows. Session and folder default to the calling pane. `persona` (a Studio assistant such as `fe-assistant`, agent `claude` only) makes the task take the `assistant:<field>` and `assistant:total` slots before it queues for the launch, and keep them until it finishes. The queue is strictly head-of-line: a persona task waiting for a full field holds up every task behind it, plain ones included. |
 | `list_queue` | none | `{"tasks":[...]}` with status queued, launching, running, done, failed, cancelled |
 | `cancel_task` | `id` | `{"id","cancelled":true}`. A running task is stopped in its pane. |
 | `team_config` | none | Team config for the calling pane's folder: enabled personas with model, assistant limits, gate slots, team identity (when called from a team pane), and the project layer from `STUDIO.md` (rules, skills, heavy and browser commands, account pool names, errors, warnings). Call it at the start. |

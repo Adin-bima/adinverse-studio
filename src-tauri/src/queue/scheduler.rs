@@ -4,16 +4,23 @@
 //! "Batas tercapai" dialog); a grant launches it. Launches never exceed what the gate grants
 //! and are never retried automatically.
 
-use super::launch::{BoxFuture, HerdrApi, LaunchFailure, PROMPT_BUDGET, START_BUDGET, launch};
+use super::launch::{BoxFuture, HerdrApi, LaunchFailure, PROMPT_BUDGET, START_BUDGET, launch_in};
 use super::model::{QueueFile, QueuedTask, TaskSpec, TaskState, validate_spec};
 use super::{QUEUE_FILE, add_task, cancel_task, io_err};
 use crate::app::{Emitter, Registry};
 use crate::control::ReplySink;
 use crate::datafile::{self, Stamp, read_json, update_json_with};
-use crate::gate::{GateService, Need, Outcome, gate_level, gb};
+use crate::gate::lease::{LeaseHolder, PENDING_PREFIX};
+use crate::gate::lease_ops::MAX_LEASE_WAIT_S;
+use crate::gate::{GateName, GateService, Need, Outcome, gate_level, gb};
 use crate::inbox::{EntryKind, InboxSink, NewEntry};
 use crate::memory::{Level, MemoryNotifier, Sample};
 use crate::model::{AgentStatus, SessionView};
+use crate::studio::layer::config_dir_for;
+use crate::studio::personas::{agent_name, persona};
+use crate::studio::settings::TOTAL_GATE;
+use crate::studio::state::StudioSettings;
+use crate::team::launch::ensure_installed;
 use chrono::Local;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -266,6 +273,40 @@ struct LoopState {
     quiet: HashMap<String, (u8, Instant)>,
 }
 
+/// Holds a persona task's assistant slots until its pane exists.
+fn pending_holder(session: &str, id: &str) -> LeaseHolder {
+    LeaseHolder { session: session.to_string(), pane: format!("{PENDING_PREFIX}queue-{id}") }
+}
+
+fn persona_field(spec: &TaskSpec) -> Option<&'static str> {
+    spec.persona.as_deref().and_then(persona).and_then(|d| d.field)
+}
+
+/// True when the waiter was cancelled (its sink closed).
+async fn cancelled(out: &ReplySink) -> bool {
+    tokio::time::timeout(Duration::ZERO, out.closed()).await.is_ok()
+}
+
+/// Takes `assistant:<field>`, then `assistant:total`, for `holder`. `lease_slot` waits at
+/// most `MAX_LEASE_WAIT_S`; a wait that ran out is asked again until it is granted or the
+/// task is cancelled. `Err(denied)` when it ended without both slots.
+async fn take_assistant_slots(gate: &Arc<GateService>, field: &str, holder: &LeaseHolder, out: &ReplySink) -> Result<(), bool> {
+    for name in [GateName::assistant(field), GateName::parse(TOTAL_GATE)] {
+        let name = name.map_err(|_| true)?;
+        loop {
+            let began = Instant::now();
+            match gate.lease_slot(name.clone(), None, holder.clone(), MAX_LEASE_WAIT_S, out).await {
+                Ok(_) => break,
+                Err(_) if cancelled(out).await => return Err(false),
+                // The wait timed out (the cap), so ask again; anything sooner is a refusal.
+                Err(_) if began.elapsed() + Duration::from_secs(1) >= Duration::from_secs(MAX_LEASE_WAIT_S) => {}
+                Err(_) => return Err(true),
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Counts a quiet reading (idle, done, or no agent) of an active task. A slot is freed only
 /// for an agent that was confirmed ready or seen working, and only after two consecutive
 /// readings taken at least 15 s after the task became active. Stale (cached) readings and
@@ -290,6 +331,8 @@ pub struct Scheduler {
     pub panes: Arc<dyn PaneSource>,
     pub notifier: Arc<dyn MemoryNotifier>,
     pub sample: watch::Receiver<Sample>,
+    /// Where a persona task's `CLAUDE_CONFIG_DIR` comes from (the project's config dir).
+    pub studio: Arc<StudioSettings>,
 }
 
 fn snapshot_panes(session: &str, v: &Value) -> Option<Vec<(String, AgentStatus)>> {
@@ -394,7 +437,46 @@ impl Scheduler {
             self.fail_queued(&head.id, format!("session {session} tidak jalan"));
             return;
         }
+        // Before any slot is taken: a field with no assistants allowed never waits.
+        if let Some(field) = persona_field(&head.spec)
+            && GateName::assistant(field).is_ok_and(|g| self.gate.limits().slots_for(&g) == 0)
+        {
+            self.fail_queued(&head.id, format!("Asisten bidang {field} dimatikan (batas 0)"));
+            return;
+        }
+        // Before any slot is taken: a persona that is not installed fails the task now.
+        if let Err(e) = self.persona_dir(&head.spec) {
+            self.fail_queued(&head.id, e);
+            return;
+        }
         st.waiting = Some(self.spawn_wait(&head, tx));
+    }
+
+    /// `CLAUDE_CONFIG_DIR` of a persona task: the project's config dir (`None`: the default
+    /// one, nothing to set). Fails when the persona is not installed there.
+    fn persona_dir(&self, spec: &TaskSpec) -> Result<Option<String>, String> {
+        let Some(p) = &spec.persona else { return Ok(None) };
+        let project = config_dir_for(Path::new(&spec.cwd), &self.studio.get());
+        if let Some(dir) = project.clone().or_else(|| dirs::home_dir().map(|h| h.join(".claude"))) {
+            ensure_installed(&dir, p)?;
+        }
+        Ok(project.map(|d| d.to_string_lossy().into_owned()))
+    }
+
+    /// Gives back the assistant slots of a persona task: those still on its pending holder
+    /// and those moved to its pane.
+    fn release_slots(&self, t: &QueuedTask) {
+        if t.spec.persona.is_none() {
+            return;
+        }
+        self.gate.release_holder(&pending_holder(&t.spec.session, &t.id), true);
+        if let Some(p) = &t.pane_id {
+            self.gate.release_holder(&LeaseHolder { session: t.spec.session.clone(), pane: p.clone() }, true);
+        }
+    }
+
+    fn task(&self, id: &str) -> Option<QueuedTask> {
+        self.svc.snapshot().tasks.into_iter().find(|t| t.id == id)
     }
 
     /// CRITICAL pauses the queue once per CRITICAL episode, with a notification. Resuming
@@ -508,6 +590,7 @@ impl Scheduler {
         }
         let r = self.svc.update(|f| {
             let mut done = Vec::new();
+            let mut ended = Vec::new();
             for c in changes {
                 if let Some(t) = f.get_mut(&c.id)
                     && t.state.is_running()
@@ -515,13 +598,19 @@ impl Scheduler {
                     if c.state == TaskState::Done {
                         done.push((c.spec.title.clone(), c.spec.session.clone()));
                     }
+                    if c.state.is_finished() {
+                        ended.push(c.clone());
+                    }
                     *t = c;
                 }
             }
-            done
+            (done, ended)
         });
         match r {
-            Ok(done) => {
+            Ok((done, ended)) => {
+                for t in &ended {
+                    self.release_slots(t);
+                }
                 for (title, session) in done {
                     self.svc.record_done(&title, &session);
                 }
@@ -551,16 +640,32 @@ impl Scheduler {
         let tx = tx.clone();
         let id = head.id.clone();
         let label = head.spec.title.clone();
+        // A persona task takes its assistant slots before it queues for the launch: a full
+        // field holds up everything behind it (head-of-line), plain tasks included.
+        let slots = persona_field(&head.spec).map(|f| (f, pending_holder(&head.spec.session, &head.id)));
         tokio::spawn(async move {
             // `Waiting` lines are for socket clients; the dialog speaks for this waiter.
             let drain = tokio::spawn(async move { while replies.recv().await.is_some() {} });
-            let outcome = gate.wait(Need::QueueTask, label, &out, None).await;
+            let held = match &slots {
+                Some((field, holder)) => take_assistant_slots(&gate, field, holder, &out).await,
+                None => Ok(()),
+            };
+            let outcome = match held {
+                Ok(()) => gate.wait(Need::QueueTask, label, &out, None).await,
+                Err(false) => Outcome::Closed,
+                Err(true) => Outcome::Denied("slot asisten tidak didapat".into()),
+            };
             drain.abort();
             let ev = match outcome {
                 // The queue's own counters hold the slot, not the guard.
                 Outcome::Granted(_) => Event::Granted(id),
-                Outcome::Closed => Event::WaitEnded { id, denied: false },
-                Outcome::Denied(_) | Outcome::TimedOut(_) => Event::WaitEnded { id, denied: true },
+                other => {
+                    // The task launches no more: its slots (if any) go back.
+                    if let Some((_, holder)) = &slots {
+                        gate.release_holder(holder, true);
+                    }
+                    Event::WaitEnded { id, denied: !matches!(other, Outcome::Closed) }
+                }
             };
             let _ = tx.send(ev);
         });
@@ -582,6 +687,17 @@ impl Scheduler {
                     st.waiting = None;
                 }
                 let launched_ms = self.gate.now_ms();
+                let queued = self.task(&id);
+                // A persona that went missing since the wait began: the task fails, slots go back.
+                let dir = match queued.as_ref().map(|t| self.persona_dir(&t.spec)) {
+                    Some(Err(e)) => {
+                        self.release_slots(queued.as_ref().expect("checked above"));
+                        self.fail_queued(&id, e);
+                        return;
+                    }
+                    Some(Ok(d)) => d,
+                    None => None,
+                };
                 let task = self.svc.update(|f| {
                     let t = f.get_mut(&id)?;
                     if t.state != TaskState::Queued {
@@ -593,10 +709,19 @@ impl Scheduler {
                 });
                 let task = match task {
                     Ok(Some(t)) => t,
-                    Ok(None) => return,
+                    Ok(None) => {
+                        // Cancelled between the grant and now.
+                        if let Some(t) = &queued {
+                            self.release_slots(t);
+                        }
+                        return;
+                    }
                     Err(e) => {
                         // Not recorded, so not launched; wait before the gate is asked again.
                         eprintln!("antrian: {e}");
+                        if let Some(t) = &queued {
+                            self.release_slots(t);
+                        }
                         st.retry_at = Some(Instant::now() + RETRY_AFTER);
                         return;
                     }
@@ -609,6 +734,10 @@ impl Scheduler {
                 st.launching.insert(id.clone());
                 let api = self.api.clone();
                 let tx = tx.clone();
+                let mut spec = task.spec.clone();
+                if let Some(p) = &spec.persona {
+                    spec.args = vec!["--agent".into(), agent_name(p)];
+                }
                 tokio::spawn(async move {
                     let created_tx = tx.clone();
                     let tid = id.clone();
@@ -618,7 +747,7 @@ impl Scheduler {
                     // `launch` bounds itself; this outer limit is only a backstop.
                     let r = tokio::time::timeout(
                         LAUNCH_TIMEOUT + Duration::from_secs(5),
-                        launch(&*api, &task.id, &task.spec, &on_created),
+                        launch_in(&*api, &task.id, &spec, dir.as_deref(), &on_created),
                     )
                     .await
                     .unwrap_or_else(|_| {
@@ -629,6 +758,16 @@ impl Scheduler {
                 });
             }
             Event::Created { id, ws, pane } => {
+                // The slots a persona task took move from the pending holder to its pane.
+                if let Some(t) = self.task(&id).filter(|t| t.spec.persona.is_some()) {
+                    let from = pending_holder(&t.spec.session, &id);
+                    let to = LeaseHolder { session: t.spec.session.clone(), pane: pane.clone() };
+                    for l in self.gate.holder_leases(&from) {
+                        if let Err(e) = self.gate.reassign_lease(&l.id, &from, to.clone()) {
+                            eprintln!("antrian: {e}");
+                        }
+                    }
+                }
                 let r = self.svc.update(|f| {
                     if let Some(t) = f.get_mut(&id)
                         && t.state == TaskState::Launching
@@ -651,6 +790,13 @@ impl Scheduler {
                     Ok(_) => true,
                     Err(e) => e.agent_started,
                 };
+                // No agent in the pane: a persona task's slots go back now.
+                if !runs && let Some(t) = self.task(&id) {
+                    self.release_slots(&t);
+                    if let Some((_, pane)) = r.as_ref().err().and_then(|e| e.ids.clone()) {
+                        self.gate.release_holder(&LeaseHolder { session: t.spec.session.clone(), pane }, true);
+                    }
+                }
                 let done = self.svc.update(|f| {
                     let t = f.get_mut(&id)?;
                     if t.state != TaskState::Launching {
@@ -769,6 +915,11 @@ mod tests {
     }
 
     struct Fx {
+        studio: Arc<StudioSettings>,
+        /// A git folder whose project config dir has the assistant personas installed.
+        repo: tempfile::TempDir,
+        _cfg: tempfile::TempDir,
+        _studio_dir: tempfile::TempDir,
         svc: Arc<QueueService>,
         gate: Arc<GateService>,
         api: Arc<FakeApi>,
@@ -780,11 +931,29 @@ mod tests {
     }
 
     fn fx(avail: u64) -> Fx {
+        fx_with(avail, Limits::default())
+    }
+
+    fn fx_with(avail: u64, limits: Limits) -> Fx {
         tokio_ms();
         let dir = tempfile::tempdir().unwrap();
+        let repo = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(repo.path().join(".git")).unwrap();
+        let cfg = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(cfg.path().join("agents")).unwrap();
+        let fe = crate::studio::personas::persona("fe-assistant").unwrap();
+        std::fs::write(cfg.path().join("agents/studio-fe-assistant.md"), crate::studio::personas::render_agent_file(fe, "inherit")).unwrap();
+        // Its own folder: saving mirrors assistant limits into `limits.json`, which the gate reads.
+        let studio_dir = tempfile::tempdir().unwrap();
+        let studio = StudioSettings::new(studio_dir.path().to_path_buf(), None);
+        let mut s = studio.get();
+        s.project_config_dirs.insert(
+            crate::studio::layer::repo_key(repo.path()).unwrap(),
+            cfg.path().to_string_lossy().into_owned(),
+        );
+        studio.save(s).unwrap();
         let (tx, rx) = watch::channel(sample(avail));
-        let gate =
-            GateService::with_clock(rx, Arc::new(NullEmitter), dir.path().to_path_buf(), Limits::default(), tokio_ms);
+        let gate = GateService::with_clock(rx, Arc::new(NullEmitter), dir.path().to_path_buf(), limits, tokio_ms);
         let watch = gate.spawn_watch();
         let api = Arc::new(FakeApi::default());
         // Every created space gets its own pane id.
@@ -796,6 +965,10 @@ mod tests {
         }
         api.reply("session.snapshot", Err("tidak terattach".into()));
         Fx {
+            studio,
+            repo,
+            _cfg: cfg,
+            _studio_dir: studio_dir,
             svc: QueueService::new(dir.path(), Arc::new(NullEmitter)),
             gate,
             api,
@@ -816,8 +989,26 @@ mod tests {
                 panes: self.panes.clone(),
                 notifier: self.alerts.clone(),
                 sample: self.tx.subscribe(),
+                studio: self.studio.clone(),
             }
             .spawn()
+        }
+
+        /// A persona task in the repo folder (its project config dir has the persona).
+        fn add_persona(&self, title: &str, persona: &str) -> String {
+            let spec = TaskSpec {
+                title: title.into(),
+                prompt: "kerjakan lalu berhenti".into(),
+                session: "hs-p2c".into(),
+                cwd: self.repo.path().to_string_lossy().into_owned(),
+                persona: Some(persona.into()),
+                ..Default::default()
+            };
+            self.svc.add(spec).unwrap().0.id
+        }
+
+        fn holder(pane: &str) -> crate::gate::lease::LeaseHolder {
+            crate::gate::lease::LeaseHolder { session: "hs-p2c".into(), pane: pane.into() }
         }
 
         fn add(&self, title: &str) -> String {
@@ -1245,5 +1436,133 @@ mod tests {
         let s = f.states();
         assert_eq!(s[0], TaskState::Cancelled);
         assert_eq!(s[1], TaskState::Active);
+    }
+
+    fn fe_limits(fe: u8, total: u8) -> Limits {
+        Limits {
+            gate_slots: [("assistant:fe".to_string(), fe), ("assistant:total".to_string(), total)].into(),
+            ..Limits::default()
+        }
+    }
+
+    fn starts(f: &Fx) -> Vec<Value> {
+        f.api.calls.lock().unwrap().iter().filter(|c| c.1 == "agent.start").map(|c| c.2.clone()).collect()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn persona_task_holds_assistant_slot() {
+        let f = fx_with(10_240, fe_limits(1, 2));
+        let a = f.add_persona("satu", "fe-assistant");
+        f.add_persona("dua", "fe-assistant");
+        let _s = f.start();
+        f.at(1, 10_240).await;
+        let s = starts(&f);
+        assert_eq!(s.len(), 1, "{s:?}");
+        assert_eq!(s[0]["args"], json!(["--agent", "studio-fe-assistant"]));
+        assert_eq!(s[0]["pane_id"], "w1:p1");
+        // The slots moved to the task's pane; nothing is left on the pending holder.
+        let pane = f.gate.holder_leases(&Fx::holder("w1:p1"));
+        assert_eq!(pane.len(), 2, "{pane:?}");
+        assert!(f.gate.holder_leases(&Fx::holder(&format!("pending:queue-{a}"))).is_empty());
+        // The pane's environment carries the project's config dir.
+        let create = f.api.calls.lock().unwrap().iter().find(|c| c.1 == "workspace.create").unwrap().2.clone();
+        assert!(create["env"]["CLAUDE_CONFIG_DIR"].as_str().is_some(), "{create}");
+        // The second one waits for the field's slot, however long the gap.
+        f.at(200, 10_240).await;
+        assert_eq!(starts(&f).len(), 1, "slot assistant:fe is full");
+        assert_eq!(f.states()[1], TaskState::Queued);
+        // First task works, then idles: its slots free and the second launches.
+        f.panes.set("hs-p2c", &[("w1:p1", AgentStatus::Working)]);
+        settle().await;
+        f.panes.set("hs-p2c", &[("w1:p1", AgentStatus::Idle)]);
+        f.at(6, 10_240).await;
+        f.at(6, 10_240).await;
+        f.at(6, 10_240).await;
+        assert_eq!(f.states()[0], TaskState::Done);
+        assert!(f.gate.holder_leases(&Fx::holder("w1:p1")).is_empty(), "slots freed with the task");
+        f.at(1, 10_240).await;
+        assert_eq!(starts(&f).len(), 2, "second task launched");
+        assert_eq!(f.gate.holder_leases(&Fx::holder("w2:p1")).len(), 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn plain_task_ignores_assistant_gates() {
+        let f = fx_with(10_240, fe_limits(1, 2));
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        let name = crate::gate::GateName::assistant("fe").unwrap();
+        f.gate.lease_slot(name, None, Fx::holder("other"), 5, &out).await.unwrap();
+        // The plain task is at the head.
+        f.add("biasa");
+        f.add_persona("asisten", "fe-assistant");
+        let _s = f.start();
+        f.at(1, 10_240).await;
+        assert_eq!(f.states()[0], TaskState::Active);
+        assert_eq!(starts(&f).len(), 1);
+        assert_eq!(starts(&f)[0].get("args"), None);
+        assert!(f.gate.holder_leases(&Fx::holder("w1:p1")).is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn persona_wait_retries_past_the_lease_cap_and_cancel_frees_slots() {
+        let f = fx_with(10_240, fe_limits(1, 1));
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        let fe = crate::gate::GateName::assistant("fe").unwrap();
+        f.gate.lease_slot(fe, None, Fx::holder("other"), 5, &out).await.unwrap();
+        let a = f.add_persona("satu", "fe-assistant");
+        let _s = f.start();
+        // Past one 600 s wait: the task keeps waiting, nothing launched, still queued.
+        f.at(700, 10_240).await;
+        assert_eq!(starts(&f).len(), 0);
+        assert_eq!(f.states()[0], TaskState::Queued);
+        // The field slot frees: the task takes it, then cancel returns what it holds.
+        f.gate.release_holder(&Fx::holder("other"), true);
+        f.svc.cancel(&a).unwrap();
+        f.at(1, 10_240).await;
+        assert_eq!(f.states()[0], TaskState::Cancelled);
+        assert!(f.gate.holder_leases(&Fx::holder(&format!("pending:queue-{a}"))).is_empty());
+        assert_eq!(starts(&f).len(), 0);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn persona_not_installed_fails_without_slots() {
+        let f = fx_with(10_240, fe_limits(1, 1));
+        std::fs::remove_file(f._cfg.path().join("agents/studio-fe-assistant.md")).unwrap();
+        let a = f.add_persona("satu", "fe-assistant");
+        let _s = f.start();
+        f.at(1, 10_240).await;
+        match &f.states()[0] {
+            TaskState::Failed { message } => assert!(message.contains("belum terpasang"), "{message}"),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(starts(&f).len(), 0);
+        assert!(f.gate.holder_leases(&Fx::holder(&format!("pending:queue-{a}"))).is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn failed_launch_before_space_frees_pending_slots() {
+        let f = fx_with(10_240, fe_limits(1, 1));
+        f.api.set("workspace.create", Err("herdr down".into()));
+        let a = f.add_persona("satu", "fe-assistant");
+        let _s = f.start();
+        f.at(1, 10_240).await;
+        assert!(matches!(f.states()[0], TaskState::Failed { .. }), "{:?}", f.states());
+        assert!(f.gate.holder_leases(&Fx::holder(&format!("pending:queue-{a}"))).is_empty());
+        let fe = crate::gate::GateName::assistant("fe").unwrap();
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        f.gate.lease_slot(fe, None, Fx::holder("again"), 5, &out).await.expect("slot is free again");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn persona_with_field_limit_zero_fails_at_once() {
+        let f = fx_with(10_240, fe_limits(0, 2));
+        f.add_persona("satu", "fe-assistant");
+        f.add("biasa");
+        let _s = f.start();
+        f.at(1, 10_240).await;
+        match &f.states()[0] {
+            TaskState::Failed { message } => assert_eq!(message, "Asisten bidang fe dimatikan (batas 0)"),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(f.states()[1], TaskState::Active, "the queue is not blocked");
     }
 }

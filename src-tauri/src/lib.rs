@@ -149,6 +149,9 @@ pub fn run() {
                 queue.set_alert(reminders.clone());
                 queue.set_inbox(inbox.clone());
                 app.manage(queue.clone());
+                let total_mb = memory::total_ram_mb();
+                let studio = studio::state::StudioSettings::new(data_dir.clone(), total_mb);
+                app.manage(studio.clone());
                 queue::scheduler::Scheduler {
                     svc: queue.clone(),
                     gate: gate.clone(),
@@ -156,11 +159,9 @@ pub fn run() {
                     panes: reg.clone(),
                     notifier: reminders.clone(),
                     sample: rx.clone(),
+                    studio: studio.clone(),
                 }
                 .spawn();
-                let total_mb = memory::total_ram_mb();
-                let studio = studio::state::StudioSettings::new(data_dir.clone(), total_mb);
-                app.manage(studio.clone());
                 let teams = team::service::TeamService::new(
                     &data_dir,
                     gate.clone(),

@@ -1,6 +1,7 @@
 //! Queue data: tasks as stored in `queue.json`, plus the pure rules on them.
 
 use crate::model::AgentStatus;
+use crate::studio::personas::{Role, persona};
 use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -31,6 +32,10 @@ pub struct TaskSpec {
     /// Extra arguments for the agent command (`agent.start` `args`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub args: Vec<String>,
+    /// Studio assistant persona (e.g. `fe-assistant`): the task takes that field's assistant
+    /// slot and runs as `claude --agent studio-<persona>`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub persona: Option<String>,
 }
 
 impl Default for TaskSpec {
@@ -43,6 +48,7 @@ impl Default for TaskSpec {
             branch: None,
             agent: default_agent(),
             args: Vec::new(),
+            persona: None,
         }
     }
 }
@@ -248,6 +254,15 @@ pub fn validate_spec(mut s: TaskSpec) -> Result<TaskSpec, String> {
     if s.agent.is_empty() {
         s.agent = default_agent();
     }
+    s.persona = s.persona.map(|p| p.trim().to_string()).filter(|p| !p.is_empty());
+    if let Some(p) = &s.persona {
+        if !persona(p).is_some_and(|d| d.role == Role::Assistant) {
+            return Err("Persona antrean harus asisten (mis. fe-assistant)".into());
+        }
+        if s.agent != DEFAULT_AGENT {
+            return Err("Persona hanya untuk agent claude".into());
+        }
+    }
     if s.title.is_empty() {
         return Err("judul tidak boleh kosong".into());
     }
@@ -432,6 +447,21 @@ pub(crate) mod tests {
         assert!(bad(|s| s.branch = Some("a..b".into())).starts_with("nama branch"));
         assert!(bad(|s| s.branch = Some("a b".into())).starts_with("nama branch"));
         assert!(bad(|s| s.agent = "claude --yolo".into()).starts_with("nama agent"));
+        assert_eq!(bad(|s| s.persona = Some("senior-fe".into())), "Persona antrean harus asisten (mis. fe-assistant)");
+        assert_eq!(bad(|s| s.persona = Some("tidak-ada".into())), "Persona antrean harus asisten (mis. fe-assistant)");
+        assert_eq!(
+            bad(|s| {
+                s.persona = Some("fe-assistant".into());
+                s.agent = "codex".into();
+            }),
+            "Persona hanya untuk agent claude"
+        );
+        let mut with_persona = ok.clone();
+        with_persona.persona = Some(" fe-assistant ".into());
+        assert_eq!(validate_spec(with_persona).unwrap().persona.as_deref(), Some("fe-assistant"));
+        let mut blank = ok.clone();
+        blank.persona = Some(" ".into());
+        assert_eq!(validate_spec(blank).unwrap().persona, None);
         assert!(valid_branch("fix/judul-tugas-42"));
         assert!(!valid_branch("fix/.hidden"));
         assert!(!valid_branch(".x"));

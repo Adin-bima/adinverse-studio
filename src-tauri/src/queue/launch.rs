@@ -3,6 +3,7 @@
 //! prompt is sent as text.
 
 use super::model::TaskSpec;
+use crate::team::launch::set_config_dir;
 use serde_json::{Value, json};
 use std::future::Future;
 use std::pin::Pin;
@@ -88,6 +89,19 @@ pub async fn launch(
     spec: &TaskSpec,
     on_created: &(dyn Fn(&str, &str) + Send + Sync),
 ) -> Result<(String, String), LaunchFailure> {
+    launch_in(api, name, spec, None, on_created).await
+}
+
+/// `launch` with the pane's `CLAUDE_CONFIG_DIR` set to `config_dir`: through the `env` of
+/// `workspace.create`, or typed into the shell of a worktree pane (`worktree.create` has no
+/// `env`). The agent starts only after that.
+pub async fn launch_in(
+    api: &dyn HerdrApi,
+    name: &str,
+    spec: &TaskSpec,
+    config_dir: Option<&str>,
+    on_created: &(dyn Fn(&str, &str) + Send + Sync),
+) -> Result<(String, String), LaunchFailure> {
     let s = spec.session.as_str();
     let start_deadline = Instant::now() + START_BUDGET;
     let (call, what) = match &spec.branch {
@@ -95,10 +109,13 @@ pub async fn launch(
             api.call(s, "worktree.create", json!({ "branch": branch, "cwd": spec.cwd, "focus": false })),
             "gagal membuat worktree",
         ),
-        None => (
-            api.call(s, "workspace.create", json!({ "cwd": spec.cwd, "label": spec.title, "focus": false })),
-            "gagal membuat space",
-        ),
+        None => {
+            let mut params = json!({ "cwd": spec.cwd, "label": spec.title, "focus": false });
+            if let Some(d) = config_dir {
+                params["env"] = json!({ "CLAUDE_CONFIG_DIR": d });
+            }
+            (api.call(s, "workspace.create", params), "gagal membuat space")
+        }
     };
     let created = timeout_at(start_deadline, call)
         .await
@@ -109,6 +126,11 @@ pub async fn launch(
     on_created(&ws, &pane);
     let ids = Some((ws.clone(), pane.clone()));
     let fail = |(message, agent_started): (String, bool)| LaunchFailure { message, ids: ids.clone(), agent_started };
+    if spec.branch.is_some()
+        && let Err(e) = set_config_dir(api, s, &pane, config_dir).await
+    {
+        return Err(fail((format!("gagal mengatur CLAUDE_CONFIG_DIR: {e}"), false)));
+    }
     let args = (!spec.args.is_empty()).then_some(spec.args.as_slice());
     start_inner(api, s, &pane, name, &spec.agent, args, &spec.prompt, start_deadline).await.map_err(fail)?;
     Ok((ws, pane))

@@ -464,6 +464,7 @@ pub struct QueueInput {
     pub cwd: Option<String>,
     pub branch: Option<String>,
     pub agent: Option<String>,
+    pub persona: Option<String>,
 }
 
 fn task_json(t: &QueuedTask) -> Value {
@@ -488,6 +489,7 @@ pub async fn queue_task(input: QueueInput, ctx: &McpCtx) -> Result<Value, String
         cwd,
         branch: input.branch,
         agent: input.agent.unwrap_or_else(|| queue::model::DEFAULT_AGENT.into()),
+        persona: input.persona,
         ..Default::default()
     };
     let (task, position) = match ask_queue(ctx, Request::QueueAdd(spec.clone())).await {
@@ -611,7 +613,8 @@ pub fn tool_list() -> Value {
                     "session": { "type": "string", "description": "Session herdr (bawaan: session pemanggil)" },
                     "cwd": { "type": "string", "description": "Folder kerja absolut (bawaan: folder pemanggil)" },
                     "branch": { "type": "string", "description": "Branch worktree baru (opsional)" },
-                    "agent": { "type": "string", "description": "Jenis agent (bawaan: claude)" }
+                    "agent": { "type": "string", "description": "Jenis agent (bawaan: claude)" },
+                    "persona": { "type": "string", "description": "Persona asisten Studio (mis. fe-assistant); menghitung ke batas asisten bidangnya." }
                 },
                 "required": ["title", "prompt"]
             }

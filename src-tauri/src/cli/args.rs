@@ -84,6 +84,9 @@ pub enum QueueCmd {
         branch: Option<String>,
         #[arg(long, default_value = "claude")]
         agent: String,
+        /// Persona asisten Studio (mis. fe-assistant); menghitung ke batas asistennya
+        #[arg(long)]
+        persona: Option<String>,
     },
     List,
     Cancel {
@@ -326,6 +329,20 @@ mod tests {
             Some(Cmd::TableConvert(t)) => {
                 assert_eq!(t.sheet, crate::fs::table::convert::SheetSel::Index(2));
                 assert_eq!(t.max_mem, None);
+            }
+            _ => panic!(),
+        }
+    }
+
+    #[test]
+    fn queue_add_persona() {
+        let cmd = parse_cli(&argv(&[
+            "adinverse-studio", "queue", "add", "--title", "a", "--prompt", "b", "--session", "s", "--cwd", "/x", "--persona", "fe-assistant",
+        ]));
+        match cmd {
+            Some(Cmd::Queue(QueueCmd::Add { persona, agent, .. })) => {
+                assert_eq!(persona.as_deref(), Some("fe-assistant"));
+                assert_eq!(agent, "claude");
             }
             _ => panic!(),
         }
