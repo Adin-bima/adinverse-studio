@@ -3,6 +3,7 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
@@ -12,6 +13,8 @@ const LEGACY_IDENTIFIER: &str = "dev.adin.herdr-shell";
 const TEMP_INFIX: &str = ".migrating-";
 // A peer process still copying keeps its temp dir fresh; only older ones are stale.
 const STALE_AFTER: Duration = Duration::from_secs(10 * 60);
+
+static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 // Serializes in-process callers; they share one temp dir name (same pid).
 static LOCK: Mutex<()> = Mutex::new(());
@@ -44,9 +47,23 @@ fn write_marker(dir: &Path, mcp: bool) -> io::Result<()> {
         "mcp": mcp,
         "at": chrono::Local::now().to_rfc3339(),
     });
-    let tmp = dir.join(format!("{MARKER}.tmp"));
+    // Unique per process and per call so concurrent writers never share a tmp file.
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = dir.join(format!("{MARKER}.tmp-{}-{seq}", std::process::id()));
     fs::write(&tmp, serde_json::to_vec_pretty(&body).map_err(io::Error::other)?)?;
-    fs::rename(&tmp, dir.join(MARKER))
+    let target = dir.join(MARKER);
+    match fs::rename(&tmp, &target) {
+        Ok(()) => Ok(()),
+        // A peer won the race and already published a marker.
+        Err(_) if target.exists() => {
+            let _ = fs::remove_file(&tmp);
+            Ok(())
+        }
+        Err(e) => {
+            let _ = fs::remove_file(&tmp);
+            Err(e)
+        }
+    }
 }
 
 pub fn mark_mcp_done(new: &Path) -> io::Result<()> {
@@ -65,7 +82,8 @@ fn copy_tree(src: &Path, dst: &Path) -> io::Result<usize> {
     for entry in fs::read_dir(src)? {
         let entry = entry?;
         let name = entry.file_name();
-        if skipped(&name.to_string_lossy()) {
+        // The marker is never copied: it is written last, once the data is complete.
+        if skipped(&name.to_string_lossy()) || name == MARKER {
             continue;
         }
         let ft = entry.file_type()?;
@@ -135,13 +153,25 @@ pub fn migrate_dir(old: &Path, new: &Path) -> io::Result<Outcome> {
         }
     };
 
-    if fs::rename(&tmp, new).is_err() {
-        // `new` already exists: merge without overwriting.
-        let merged = copy_tree(&tmp, new);
+    if let Err(e) = fs::rename(&tmp, new) {
+        if !new.exists() {
+            let _ = fs::remove_dir_all(&tmp);
+            return Err(e);
+        }
+        let merged = merge_into(&tmp, new);
         let _ = fs::remove_dir_all(&tmp);
         merged?;
     }
     Ok(Outcome::Copied { files })
+}
+
+/// `new` already exists: copy without overwriting, then write the marker last.
+fn merge_into(tmp: &Path, new: &Path) -> io::Result<()> {
+    copy_tree(tmp, new)?;
+    if !new.join(MARKER).exists() {
+        write_marker(new, false)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -266,5 +296,68 @@ mod tests {
             .filter(|e| e.file_name().to_string_lossy().contains(".migrating-"))
             .count();
         assert_eq!(leftovers, 0);
+    }
+
+    #[test]
+    fn marker_write_tolerates_peer() {
+        let tmp = tempfile::tempdir().unwrap();
+        let new = tmp.path().join("new");
+        let hs: Vec<_> = (0..8)
+            .map(|_| {
+                let (o, n) = (tmp.path().join("old"), new.clone());
+                std::thread::spawn(move || {
+                    crate::control::ensure_private_dir(&n)?;
+                    write_marker(&n, true)?;
+                    migrate_dir(&o, &n)
+                })
+            })
+            .collect();
+        for h in hs {
+            h.join().unwrap().unwrap();
+        }
+        let v: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(new.join(MARKER)).unwrap()).unwrap();
+        assert_eq!(v["data"], true);
+        assert!(mcp_done(&new));
+        let tmps = fs::read_dir(&new).unwrap().flatten().count();
+        assert_eq!(tmps, 1, "no stray tmp files");
+    }
+
+    #[test]
+    fn merge_writes_marker_last() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (src, new) = (tmp.path().join("src"), tmp.path().join("new"));
+        write(&src.join("state.json"), "s");
+        write(&src.join(MARKER), "{}");
+        write(&new.join("keep"), "k");
+        merge_into(&src, &new).unwrap();
+        assert!(new.join("state.json").exists());
+        assert!(mcp_done(&new) == false && new.join(MARKER).exists());
+        // The marker came from write_marker, not from the copied "{}".
+        assert!(read_marker(&new).is_some());
+    }
+
+    // Failure injection: an unreadable source file (unix, non-root) makes the merge copy fail.
+    #[cfg(unix)]
+    #[test]
+    fn merge_failure_leaves_no_marker() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let (src, new) = (tmp.path().join("src"), tmp.path().join("new"));
+        write(&src.join("a.json"), "a");
+        write(&src.join("b.json"), "b");
+        write(&new.join("keep"), "k");
+        for f in ["a.json", "b.json"] {
+            fs::set_permissions(src.join(f), fs::Permissions::from_mode(0o000)).unwrap();
+        }
+        let res = merge_into(&src, &new);
+        for f in ["a.json", "b.json"] {
+            fs::set_permissions(src.join(f), fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        if fs::File::open(src.join("a.json")).is_ok() && res.is_ok() {
+            return; // running as root: permissions not enforced
+        }
+        assert!(res.is_err());
+        assert!(!new.join(MARKER).exists());
     }
 }
