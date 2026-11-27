@@ -105,9 +105,20 @@ Status bar dan panel antrean yang ada ditambah: pemakaian per gate (`heavy 1/2`,
 2. **Bertingkat dalam satu session** (senior dan asisten sebagai subagent). Lebih ringan, tapi anggota tim tidak terlihat, tidak bisa diajak bicara langsung, dan bergantung pada subagent bertingkat. Ditolak.
 3. **Datar: orchestrator memanggil semua asisten sebagai subagent.** Konteks orchestrator kebanjiran. Ditolak karena melawan tujuan utama.
 
+### Tim per lingkup kerja
+
+- **Tim** = satu orchestrator + senior miliknya sendiri. Senior tidak dipakai bersama antar tim, supaya konteks tidak tercampur (keputusan pemilik).
+- Jenis tim:
+  - **Epic**: satu tim untuk satu epic fitur baru. Lingkupnya kunci epic. Komposisi default: semua senior yang aktif.
+  - **Bugfix**: satu tim untuk antrean bug di fitur yang sudah ada, tidak terikat epic. Komposisi default ramping: senior FE + QA + BE, tanpa product dan designer.
+- Biasanya berjalan 2 tim (1 epic + 1 bugfix). Epic tambahan = tim tambahan, sejauh preset mengizinkan.
+- Komposisi bisa diubah saat membuat tim. Senior yang belum dibuat bisa ditambahkan belakangan oleh orchestrator lewat `spawn_senior(persona)` (orchestrator tidak membuat senior di tim lain).
+- Batas asisten, gate, dan pool akun **global lintas tim**: semua tim berbagi kuota yang sama.
+- Setiap tim punya nama (`epic-<kunci>` atau `bugfix`), folder hasil sendiri, dan pesan hanya boleh dikirim ke pane dalam tim yang sama. Tim yang selesai ditutup dari panel: semua pane-nya ditutup, folder hasil tetap.
+
 ### Siklus hidup
 
-- **Orchestrator dan senior: pane yang selalu menyala** selama hari kerja, supaya punya ingatan. Senior yang dimatikan di Pengaturan tidak dibuat.
+- **Orchestrator dan senior: pane yang selalu menyala** selama tim hidup, supaya punya ingatan. Senior yang dimatikan di Pengaturan tidak dibuat.
 - **Asisten: pane per tugas.** Senior meminta Studio membuat asisten (`spawn_assistant(bidang, tugas, cwd?, branch?)`). Studio menunggu slot `assistant:<bidang>`, membuat pane (di worktree bila `branch` diisi), lalu menjalankan agent dengan persona asisten dan amplop tugas.
 - **Lapor:** asisten menulis laporan dan artefak (screenshot, evidence, log) ke folder hasil tugas, lalu mengirim pesan ringkas ke pane senior. Saat lapor, asisten **melepas slot `heavy`, slot `browser`, dan akun pinjaman**. Yang tetap dipegang hanya slot `assistant:<bidang>`.
 - **Review:** senior menolak dengan mengirim catatan ke pane yang sama (asisten mengambil lagi slot atau akun yang dibutuhkan), atau menerima dengan `retire_assistant(pane)`.
@@ -159,13 +170,13 @@ Bagian baru "Tim" di dialog Pengaturan:
 - Angka batas asisten per bidang, dan slot per gate.
 - Tombol preset: aplikasi membaca total RAM dan menawarkan preset.
 
-Biaya dasar: setiap session Claude ±500 MB walau idle. Orchestrator + 5 senior yang selalu menyala ≈ 3 GB. Karena itu preset juga punya **batas total asisten bersamaan** di semua bidang.
+Biaya dasar: setiap session Claude ±500 MB walau idle. Tim epic penuh (orchestrator + 5 senior) ≈ 3 GB, tim bugfix ramping (orchestrator + 3 senior) ≈ 2 GB. Karena itu preset punya **batas tim** dan **batas total asisten bersamaan** di semua bidang.
 
-| Preset | RAM | Senior aktif | Batas asisten FE / QA / BE / Product | Total asisten bersamaan | Slot heavy / browser |
+| Preset | RAM | Batas tim | Batas asisten FE / QA / BE / Product | Total asisten bersamaan | Slot heavy / browser |
 |---|---|---|---|---|---|
-| Ringan | ≤ 16 GB | orchestrator + 2 senior pilihan | 2 / 2 / 1 / 1 | 2 | 1 / 1 |
-| Sedang | 17–31 GB | semua | 5 / 5 / 3 / 2 | 6 | 2 / 2 |
-| Kuat | ≥ 32 GB | semua | 10 / 10 / 5 / 2 | 12 | 2 / 4 |
+| Ringan | ≤ 16 GB | 1 (senior dipilih manual) | 2 / 2 / 1 / 1 | 2 | 1 / 1 |
+| Sedang | 17–31 GB | 2 | 5 / 5 / 3 / 2 | 6 | 2 / 2 |
+| Kuat | ≥ 32 GB | 3 | 10 / 10 / 5 / 2 | 12 | 2 / 4 |
 
 Angka preset adalah titik awal yang bisa diubah manual. Batas atas input mengikuti batas yang ada (slot 1–8), dan asisten 0–10.
 
@@ -176,7 +187,9 @@ Angka preset adalah titik awal yang bisa diubah manual. Batas atas input mengiku
 Tujuannya pemantauan, bukan hiasan: dalam sekali lirik terlihat siapa kerja, siapa macet, dan siapa butuh user. App tetap ringan.
 
 ```
-Tim — repo-a                     heavy 1/2 · browser 3/4 · asisten 7/12
+Global: heavy 1/2 · browser 3/4 · asisten 7/12
+
+Tim epic-PROJ-100 (repo-a)
 Orchestrator      ● kerja        bagi tugas TICKET-12
 Senior FE         ◐ nunggu kamu  approval merge
   fe-1            ● kerja        TICKET-12 form validasi      4m
@@ -185,10 +198,12 @@ Senior FE         ◐ nunggu kamu  approval merge
 Senior QA         ● kerja        test plan TICKET-9
   qa-1            ● kerja        TC-4 · browser · ADMIN3      6m
 Senior BE         – idle
+
+Tim bugfix (repo-a)                                   ▸ tertutup
 ```
 
 - Status per baris: kerja, nunggu kamu, nunggu slot, nunggu review, revisi, gagal, idle. Asisten yang dipensiunkan hilang dari daftar (riwayat cukup di folder hasil).
-- Klik baris → fokus ke pane itu.
+- Satu grup per tim, bisa ditutup seperti grup worktree di sidebar. Klik baris → fokus ke pane itu.
 - Data dari state agent herdr (`working`/`waiting`/`idle`), event lease Studio, dan label tugas dari amplop pesan. Berbasis event, tanpa polling tambahan.
 - Tampilan teks + titik status mengikuti gaya sidebar yang ada. Tanpa ilustrasi, avatar, atau animasi selain titik status. Panel di-lazy-load dan tidak menghitung apa pun saat tertutup.
 - Baris "nunggu kamu" juga masuk bagian "Agent butuh kamu" di sidebar dan notifikasi desktop yang sudah ada.
@@ -219,7 +234,7 @@ Keputusan penulis spec, bisa dibatalkan pemilik.
 2. **Pemegang lease = pane id.** Setiap pane hanya satu agent, jadi tidak perlu nama holder buatan. Lease lepas saat agent melepasnya, saat pane ditutup (Studio memantau pane), atau saat batas umur 15 menit habis tanpa `renew_lease` (diperpanjang otomatis oleh setiap pemakaian gate).
 3. **Config dir.** Persona dan hook dipasang ke setiap config dir Claude Code yang terdeteksi (`~/.claude` dan dir dari `CLAUDE_CONFIG_DIR` yang pernah dipakai session herdr), dengan kotak centang per dir di dialog. Pane persona dijalankan dengan `CLAUDE_CONFIG_DIR` yang dipilih untuk project itu. Pemasang MCP diperluas dengan cara yang sama.
 4. **Batas asisten global per bidang.** Gate `assistant:<bidang>` (misalnya `assistant:fe` 10 slot) plus batas total asisten bersamaan, berlaku lintas semua session. Slot dipegang pane asisten dari dibuat sampai dipensiunkan.
-5. **Orchestrator.** Dibuat dari menu "+ Space" ("Tim baru") yang membuka pane orchestrator dan pane senior yang aktif, atau lewat argumen `persona` di `queue_task`. `CLAUDE.md` milik user tidak pernah diubah.
+5. **Orchestrator.** Dibuat dari menu "+ Space" ("Tim baru": pilih jenis epic/bugfix, kunci epic, dan komposisi senior), yang membuka satu space berisi pane orchestrator dan pane senior tim itu, atau lewat argumen `persona` di `queue_task`. `CLAUDE.md` milik user tidak pernah diubah.
 6. **Masa transisi rename.** Satu rilis setelah rename, `herdr-shell-cli` tetap ada sebagai shim yang meneruskan ke `adinverse-studio-cli` dan memakai folder data baru, jadi gate tidak terbelah. Kalau app lama terdeteksi masih berjalan, app baru meminta app lama ditutup sebelum migrasi. Shim dihapus di rilis berikutnya.
 7. **`queue_task` kenal persona.** Argumen opsional `persona`. Task berpersona menghitung ke batas bidang yang sama.
 8. **Akun tidak berpasangan** antar pool (jawaban pemilik).
