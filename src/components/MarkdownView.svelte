@@ -10,7 +10,7 @@
 	import { diagrams, runDiagrams } from '../lib/diagrams';
 	import { docImages } from '../lib/image-cache';
 	import { blockLines, headingId, imageBatches, pendingAnchors, registerView, resolveLink, scrollMounted, slug } from '../lib/links';
-	import { blockAt, firstEndingBelow, firstLineOffset, lastAtMost, MENTION_SIZE } from '../lib/block-search';
+	import { blockAt, contentHeight, firstEndingBelow, firstLineOffset, lastAtMost, MENTION_SIZE } from '../lib/block-search';
 	import { coalesced, fileChangeHandler } from '../lib/coalesce';
 	import type { FileContent } from '../lib/types';
 	import CodeView from './CodeView.svelte';
@@ -118,8 +118,8 @@
 			lastText = c.text;
 			if (doc === shown) return;
 			// Everything is laid out for the measuring below, so restore and anchors see real heights.
-			article.classList.remove('cv');
 			const anchor = loadedOnceRendered ? topAnchor() : null;
+			article.classList.remove('cv');
 			// Unchanged blocks keep their elements; only changed ones are created. Changed link
 			// references can change any block, so they replace the whole page.
 			placed = placed && shown && shown.refs === doc.refs ? dom.patchBlocks(article, placed, doc.blocks) : dom.mountBlocks(article, doc.blocks);
@@ -168,11 +168,18 @@
 	 */
 	function settle(el: HTMLElement) {
 		const kids = [...el.children] as HTMLElement[];
-		const fresh = kids.filter((k) => !k.style.containIntrinsicSize);
-		const heights = fresh.map((k) => k.getBoundingClientRect().height);
-		fresh.forEach((k, i) => {
+		// Everything laid out (no skipped blocks) and contained like the final state, so the
+		// measured heights match; every block is measured again (zoom or width may have changed).
+		el.classList.remove('cv');
+		el.classList.add('cv-measure');
+		const heights = kids.map((k) => {
+			const h = k.getBoundingClientRect().height;
+			return h > 0 ? contentHeight(h, getComputedStyle(k)) : 0;
+		});
+		kids.forEach((k, i) => {
 			if (heights[i] > 0) k.style.containIntrinsicSize = `auto ${Math.round(heights[i])}px`;
 		});
+		el.classList.remove('cv-measure');
 		el.classList.add('cv');
 	}
 
@@ -472,8 +479,12 @@
 		overflow-wrap: anywhere;
 		font-size: calc(13px * var(--viewer-zoom, 1));
 	}
-	/* Blocks off screen skip layout and paint; diagrams and images keep their size-dependent layout. */
-	.doc.cv > :global(:not(.mermaid, :has(img, .mermaid))) {
+	/* Same containment as `cv` without skipping, for measuring the placeholder sizes. */
+	.doc.cv-measure > :global(:not(.mermaid, :has(img, .mermaid, table))) {
+		contain: layout style;
+	}
+	/* Blocks off screen skip layout and paint; diagrams, images and tables (which may be wider than the block) keep their layout. */
+	.doc.cv > :global(:not(.mermaid, :has(img, .mermaid, table))) {
 		content-visibility: auto;
 		contain-intrinsic-size: auto 300px;
 	}

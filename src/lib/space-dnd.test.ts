@@ -181,6 +181,15 @@ describe('dropWhere with filtered lists', () => {
 	});
 });
 
+describe('planDrop no-op with hidden members', () => {
+	test('dropping in place among the shown items = null', () => {
+		// b hidden: a dropped right where it is (slot 0 or 1 of [a, c]) changes nothing visible.
+		expect(planDrop(global, members, ['a', 'c'], ['a'], 0)).toBeNull();
+		expect(planDrop(global, members, ['a', 'c'], ['a'], 1)).toBeNull();
+		expect(planDrop(global, members, ['a', 'c'], ['a'], 2)).not.toBeNull();
+	});
+});
+
 describe('labels and helpers', () => {
 	test('ghost and announcement', () => {
 		expect(ghostLabel(['api'])).toBe('api');

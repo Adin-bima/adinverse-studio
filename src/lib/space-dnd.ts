@@ -99,6 +99,11 @@ export function planDrop(
 	if (moving.size === 0) return null;
 	const shown = visible.filter((id) => memberSet.has(id));
 	if (slot < 0 || slot > shown.length) return null;
+	// Hidden members can make a drop a no-op that planMove cannot see: compare what is shown.
+	const rest = shown.filter((id) => !moving.has(id));
+	const at = shown.slice(0, slot).filter((id) => !moving.has(id)).length;
+	const after = [...rest.slice(0, at), ...shown.filter((id) => moving.has(id)), ...rest.slice(at)];
+	if (after.every((id, i) => id === shown[i])) return null;
 	const where = dropWhere(shown, members, moving, slot);
 	return where ? planMove(global, members, [...moving], where) : null;
 }

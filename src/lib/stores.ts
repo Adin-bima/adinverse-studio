@@ -156,12 +156,12 @@ function saveNow(): Promise<void> {
 	);
 }
 
-/** Merges `patch` into `prefs` and saves (debounced); nothing is saved before `restore`. */
 /** Tells the backend (Linux only) about the smooth scroll pref; failures are not worth surfacing. */
 function pushSmoothScroll(v: unknown): void {
 	if (isLinux()) void api.setSmoothScroll(normalizeSmoothScroll(v)).catch(() => {});
 }
 
+/** Merges `patch` into `prefs` and saves (debounced); nothing is saved before `restore`. */
 export function updatePrefs(patch: Partial<Persisted>): void {
 	prefs.update((p) => ({ ...p, ...patch }));
 	if (patch.smoothScroll !== undefined) pushSmoothScroll(patch.smoothScroll);

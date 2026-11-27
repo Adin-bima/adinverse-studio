@@ -45,3 +45,15 @@ export function firstLineOffset(
 	const lh = s.lineHeight === 'normal' ? px(s.fontSize) * 1.2 : px(s.lineHeight);
 	return px(s.paddingTop) + px(s.borderTopWidth) + (lh - size) / 2;
 }
+
+/**
+ * Height for `contain-intrinsic-size` from a block's border-box `rectHeight`: the size applies
+ * to the content box, so vertical padding and border come off. Never negative.
+ */
+export function contentHeight(
+	rectHeight: number,
+	s: { paddingTop: string; paddingBottom: string; borderTopWidth: string; borderBottomWidth: string }
+): number {
+	const px = (v: string) => Number.parseFloat(v) || 0;
+	return Math.max(0, rectHeight - px(s.paddingTop) - px(s.paddingBottom) - px(s.borderTopWidth) - px(s.borderBottomWidth));
+}

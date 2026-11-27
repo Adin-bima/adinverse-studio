@@ -413,6 +413,8 @@
 		window.addEventListener('pointermove', onDragMove);
 		window.addEventListener('pointerup', onDragUp);
 		window.addEventListener('pointercancel', onDragCancel);
+		window.addEventListener('lostpointercapture', onDragLost);
+		window.addEventListener('blur', onDragBlur);
 		window.addEventListener('keydown', onDragKey, true);
 	}
 
@@ -438,6 +440,7 @@
 		p.ids = ids.filter((id) => members.has(id));
 		if (p.ids.length === 0) return false;
 		p.started = true;
+		getSelection()?.removeAllRanges();
 		p.groupEl = p.el.closest('ul');
 		try {
 			p.el.setPointerCapture(p.pointerId);
@@ -508,6 +511,12 @@
 	function onDragMove(e: PointerEvent) {
 		const p = press;
 		if (!p || e.pointerId !== p.pointerId || p.cancelled) return;
+		// The release happened elsewhere (outside the window, over a native menu): no pointerup came.
+		if (e.buttons === 0) {
+			p.cancelled = true;
+			endPress();
+			return;
+		}
 		if (!p.started) {
 			if (!pastThreshold(e.clientX - p.x, e.clientY - p.y)) return;
 			if (!startDrag(p)) {
@@ -540,6 +549,8 @@
 		window.removeEventListener('pointermove', onDragMove);
 		window.removeEventListener('pointerup', onDragUp);
 		window.removeEventListener('pointercancel', onDragCancel);
+		window.removeEventListener('lostpointercapture', onDragLost);
+		window.removeEventListener('blur', onDragBlur);
 		window.removeEventListener('keydown', onDragKey, true);
 		if (!p) return;
 		clearDrag(p);
@@ -563,6 +574,8 @@
 		const p = press;
 		if (!p || e.pointerId !== p.pointerId) return;
 		const s = session;
+		// The list may have moved under a still pointer: aim again before reading the plan.
+		if (p.started && !p.cancelled) updateTarget(p, p.lastX, p.lastY);
 		const plan = p.started && !p.cancelled ? p.plan : null;
 		const position = p.position;
 		endPress();
@@ -581,6 +594,21 @@
 
 	function onDragCancel(e: PointerEvent) {
 		if (press && e.pointerId === press.pointerId) {
+			press.cancelled = true;
+			endPress();
+		}
+	}
+
+	/** Capture lost without a pointerup (onDragUp ends the press first when there was one). */
+	function onDragLost(e: PointerEvent) {
+		if (press && e.pointerId === press.pointerId) {
+			press.cancelled = true;
+			endPress();
+		}
+	}
+
+	function onDragBlur() {
+		if (press) {
 			press.cancelled = true;
 			endPress();
 		}
