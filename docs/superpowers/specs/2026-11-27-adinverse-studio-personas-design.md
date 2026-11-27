@@ -145,6 +145,22 @@ Status bar dan panel antrean yang ada ditambah: pemakaian per gate (`heavy 1/2`,
 
 Angka asisten adalah **batas paralel**, bukan jumlah file. Setiap bidang punya satu definisi asisten.
 
+### Mode otomatis
+
+Setiap tim punya mode, dipilih saat membuat tim dan bisa diganti kapan saja dari sidebar (menu tim):
+
+| Mode | Keputusan internal tim | Tindakan keluar |
+|---|---|---|
+| **Manual** (default) | Senior dan orchestrator bertanya ke user untuk acc hasil, revisi, dan merge ke branch kerja | Selalu menunggu user |
+| **Full auto** | Jalan tanpa user: acc hasil asisten, revisi, merge ke branch kerja tim, test, triage | Hanya tindakan yang dicentang di daftar izin project yang jalan sendiri. Sisanya dikumpulkan di satu daftar approval |
+
+- **Katalog tindakan keluar:** `push` (push branch ke remote), `open_pr`, `merge_shared` (merge ke branch bersama seperti develop), `merge_release` (merge ke branch rilis/main), `tracker_comment`, `tracker_transition`, `tracker_create`, `upload_evidence`.
+- **Daftar izin** ada di lapisan project (`team.toml`, `[auto] external = [...]`), default kosong. Pengaturan Studio menampilkannya sebagai kotak centang per project. `merge_release` diberi peringatan saat dicentang.
+- **Penegakan:** setiap tindakan keluar lewat tool `request_approval(action, ringkasan)`. Studio menjawab `approved` bila tim dalam mode full auto dan tindakan itu ada di daftar izin, selain itu memasukkannya ke daftar approval dan menunggu user. Hook `PreToolUse` menolak perintah yang cocok dengan pola tindakan keluar (dari `team.toml`) tanpa approval aktif untuk pane itu. Aturan "approval hanya sah dari user" tetap berlaku untuk semua tindakan di luar daftar izin.
+- **Daftar approval:** bagian "Agent butuh kamu" di sidebar mengelompokkan permintaan per tim; satu klik untuk setujui, tolak, atau setujui semua untuk satu tim.
+- **Jejak:** setiap tindakan yang dijalankan otomatis dicatat di folder hasil tim (waktu, pane, tindakan, ringkasan, hasil). Ringkasan harian dikirim sebagai satu notifikasi.
+- **Rem darurat:** menu tim "Jeda" menghentikan pengiriman tugas baru dan menolak semua `request_approval` sampai dilanjutkan. Tim dalam mode full auto ditandai badge `AUTO` di sidebar.
+
 ### Kelas kerja yang wajib diikuti setiap persona
 
 - **Ringan, bebas paralel** sampai batas asisten: baca kode, edit file, tracker, HTTP probe, menulis dokumen.
