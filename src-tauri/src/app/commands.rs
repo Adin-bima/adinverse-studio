@@ -547,12 +547,6 @@ pub async fn limit_answer(gate: Gate<'_>, waiter_id: String, answer: LimitAnswer
     gate_blocking(&gate, move |g| g.answer(&waiter_id, answer.into())).await
 }
 
-/// Heavy slots in use and who holds them (reads small holder files: off the main thread).
-#[tauri::command]
-pub async fn heavy_slots(gate: Gate<'_>) -> Result<Vec<crate::gate::SlotHolder>, String> {
-    gate_blocking(&gate, |g| Ok(g.slot_holders())).await
-}
-
 /// Gate usage, holders and leases for the status bar (reads holder files: off the main thread).
 #[tauri::command]
 pub async fn gate_usage(gate: Gate<'_>) -> Result<crate::gate::GateUsageView, String> {

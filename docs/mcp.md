@@ -80,6 +80,21 @@ Any other client:
 | `queue_task` | `title`, `prompt`, `session?`, `cwd?`, `branch?`, `agent?` | the queued task. Launched as a coding agent in a new space (or worktree when `branch` is set) once memory allows. Session and folder default to the calling pane. |
 | `list_queue` | none | `{"tasks":[...]}` with status queued, launching, running, done, failed, cancelled |
 | `cancel_task` | `id` | `{"id","cancelled":true}`. A running task is stopped in its pane. |
+| `acquire_slot` | `gate`, `expect_mb?`, `timeout_s?` | `{"granted":true,"lease_id","gate","slot","expires_in_s"}` or `{"granted":false,"reason"}` |
+| `release_slot` | `lease_id` (starts with `s`) | `{"released":true}` |
+| `lease_account` | `pool?`, `pools?`, `timeout_s?` | `{"granted":true,"lease_id","accounts":{"pool":"account"}}` or `{"granted":false,"reason"}`. One account per pool, all or nothing. |
+| `release_account` | `lease_id` (starts with `a`) | `{"released":true}` |
+| `renew_lease` | `lease_id` | `{"lease_id","expires_in_s"}`. After an app restart the answer is an unknown lease: acquire again. |
+| `list_leases` | none | `{"leases":[...],"usage":[{"gate","in_use","slots"}]}` |
+| `release_by_holder` | none | `{"released":<count>}`. Frees every lease of the calling pane. |
+
+Leases are held by the calling pane. They are released on request, when the pane closes,
+or after 15 minutes without use. Account names come from `pools.json` in the app data
+folder; the app only reads names, never credentials:
+
+```json
+{"version":1,"pools":{"admin":["ADMIN1","ADMIN2"],"bo":["BO1","BO2"]}}
+```
 
 Memory, heavy and queue tools talk to the running app and fall back to the data files
 (`memory_status` reads live from the system, the queue file is read and edited directly)

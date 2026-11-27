@@ -6,6 +6,7 @@ import {
 	scopeQueue,
 	slotLines,
 	slotRows,
+	leaseRows,
 	type QueuedTask,
 	type TaskState
 } from './queue';
@@ -153,25 +154,69 @@ describe('loadLines', () => {
 
 describe('slotLines scoped', () => {
 	const held = [
-		{ slot: 1, holder: 'dipegang: cargo build (pid 4)', session: 's2' },
-		{ slot: 2, holder: 'dipegang: cargo test (pid 5)', session: 's1' },
-		{ slot: 3, holder: 'dipegang: sccache (pid 6)', session: null }
+		{ gate: 'heavy', slot: 1, holder: 'dipegang: cargo build (pid 4)', session: 's2' },
+		{ gate: 'heavy', slot: 2, holder: 'dipegang: cargo test (pid 5)', session: 's1' },
+		{ gate: 'heavy', slot: 3, holder: 'dipegang: sccache (pid 6)', session: null }
 	];
 	test('command shown only for the active session; other and unknown are censored', () => {
 		expect(slotLines(held, 's1')).toEqual([
-			'Slot 1 · dipakai sesi lain',
-			'Slot 2 · dipegang: cargo test (pid 5)',
-			'Slot 3 · dipakai sesi lain'
+			'heavy · slot 1 · dipakai sesi lain',
+			'heavy · slot 2 · dipegang: cargo test (pid 5)',
+			'heavy · slot 3 · dipakai sesi lain'
 		]);
 	});
 	test('no active session censors everything held; free-form unknown holder stays unknown', () => {
 		expect(slotLines(held, null).every((l) => l.endsWith('dipakai sesi lain'))).toBe(true);
-		expect(slotLines([{ slot: 1, holder: null, session: null }], 's1')).toEqual([
-			'Slot 1 · pemegang tidak diketahui'
+		expect(slotLines([{ gate: 'heavy', slot: 1, holder: null, session: null }], 's1')).toEqual([
+			'heavy · slot 1 · pemegang tidak diketahui'
 		]);
 	});
 	test('slotRows: only a known other session is a jump target', () => {
 		expect(slotRows(held, 's1').map((r) => r.other)).toEqual(['s2', null, null]);
 		expect(slotRows(held, null).map((r) => r.other)).toEqual(['s2', 's1', null]);
+	});
+});
+
+describe('gate rows and lease rows', () => {
+	test('slotRows labels the gate and sorts by gate then slot', () => {
+		const rows = slotRows(
+			[
+				{ gate: 'heavy', slot: 1, holder: 'dipegang: cargo build (pid 4)', session: 's1' },
+				{ gate: 'browser', slot: 2, holder: null, session: null }
+			],
+			's1'
+		);
+		expect(rows.map((r) => r.text)).toEqual([
+			'browser · slot 2 · pemegang tidak diketahui',
+			'heavy · slot 1 · dipegang: cargo build (pid 4)'
+		]);
+	});
+	const NOW = 1_000_000;
+	const slot = (id: string, session: string, expiresMs: number) => ({
+		id,
+		holder: { session, pane: 'w1:p2' },
+		acquiredMs: 0,
+		expiresMs,
+		kind: 'slot' as const,
+		gate: 'browser',
+		slot: 2
+	});
+	test('leaseRows: own session shows pane, other session is censored and jumpable', () => {
+		const l = [slot('s3', 's1', NOW + 12 * 60_000), slot('s4', 's2', NOW + 60_000)];
+		expect(leaseRows(l, 's1', NOW)).toEqual([
+			{ text: 's3 · browser slot 2 · w1:p2 · sisa 12 mnt', other: null },
+			{ text: 's4 · browser slot 2 · dipakai sesi lain · sisa 1 mnt', other: 's2' }
+		]);
+	});
+	test('leaseRows: account lease lists pool=account', () => {
+		const a = {
+			id: 'a4',
+			holder: { session: 's1', pane: 'w1:p2' },
+			acquiredMs: 0,
+			expiresMs: NOW + 5 * 60_000,
+			kind: 'accounts' as const,
+			accounts: { admin: 'ADMIN3' }
+		};
+		expect(leaseRows([a], 's1', NOW)).toEqual([{ text: 'a4 · admin=ADMIN3 · w1:p2 · sisa 5 mnt', other: null }]);
 	});
 });

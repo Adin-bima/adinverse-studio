@@ -1,5 +1,5 @@
 import { writable } from 'svelte/store';
-import type { SlotHolder } from './api';
+import type { LeaseInfo, SlotHolder } from './api';
 import type { Limits } from './limits';
 import { actionItem, type PaletteItem } from './palette';
 import type { SessionLoad } from './memory';
@@ -224,7 +224,7 @@ export function chartGeometry(
 
 const OTHER_HOLDER = 'dipakai sesi lain';
 
-/** One line per heavy slot in use for the queue panel, lowest slot first. The command is
+/** One line per gate slot in use for the queue panel, lowest slot first. The command is
  * shown only when its caller ran in the active session; another or unknown session reads
  * `dipakai sesi lain`. */
 export function slotLines(list: SlotHolder[], activeSession: string | null): string[] {
@@ -235,15 +235,31 @@ export type SlotRow = { text: string; /** Another session that is known, to jump
 
 export function slotRows(list: SlotHolder[], activeSession: string | null): SlotRow[] {
 	return [...list]
-		.sort((a, b) => a.slot - b.slot)
+		.sort((a, b) => a.gate.localeCompare(b.gate) || a.slot - b.slot)
 		.map((s) => {
-			if (s.holder === null) return { text: `Slot ${s.slot} · pemegang tidak diketahui`, other: null };
+			const head = `${s.gate} · slot ${s.slot}`;
+			if (s.holder === null) return { text: `${head} · pemegang tidak diketahui`, other: null };
 			const mine = activeSession !== null && s.session === activeSession;
-			return {
-				text: `Slot ${s.slot} · ${mine ? s.holder : OTHER_HOLDER}`,
-				other: mine ? null : s.session
-			};
+			return { text: `${head} · ${mine ? s.holder : OTHER_HOLDER}`, other: mine ? null : s.session };
 		});
+}
+
+/** One line per lease for the queue panel. The pane shows only for the active session's leases. */
+export function leaseRows(leases: LeaseInfo[], activeSession: string | null, nowMs: number): SlotRow[] {
+	return leases.map((l) => {
+		const what =
+			l.kind === 'slot'
+				? `${l.gate} slot ${l.slot}`
+				: Object.entries(l.accounts)
+						.map(([pool, account]) => `${pool}=${account}`)
+						.join(', ');
+		const mine = activeSession !== null && l.holder.session === activeSession;
+		const left = `sisa ${Math.max(0, Math.ceil((l.expiresMs - nowMs) / 60_000))} mnt`;
+		return {
+			text: `${l.id} · ${what} · ${mine ? l.holder.pane : OTHER_HOLDER} · ${left}`,
+			other: mine ? null : l.holder.session
+		};
+	});
 }
 
 export type ScopedRow = QueueRow & {

@@ -2,6 +2,14 @@
 
 Semua perubahan penting pada Adinverse Studio dicatat di sini. Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 
+## [Unreleased]
+
+### Ditambahkan
+- Gate bernama: `heavy` (bawaan 2 slot) dan `browser` (bawaan 4 slot), plus gate lain per kebutuhan. `adinverse-studio-cli heavy --gate <nama> -- <perintah>` memakai gate pilihan; tanpa `--gate` tetap gate `heavy`.
+- Lease slot lintas perintah lewat MCP (`acquire_slot`, `release_slot`, `renew_lease`, `release_by_holder`, `list_leases`): lepas saat pane ditutup atau 15 menit tanpa pemakaian.
+- Pool akun dari `pools.json` (`lease_account`, `release_account`): satu akun hanya dipegang satu pane.
+- Kuota gate di status bar (mis. `browser 1/4`) dan panel antrean menampilkan slot semua gate serta lease.
+
 ## [0.4.0-alpha.1] - 2026-11-27
 
 ### Diubah

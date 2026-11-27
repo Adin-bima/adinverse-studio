@@ -165,7 +165,6 @@ export const limitsGet = () => invoke<Limits>('limits_get');
 /** A heavy slot in use; `holder` is "dipegang: <cmd> (pid N)" when known and `session` the
  * herdr session of the caller (null when unknown). */
 export type SlotHolder = { gate: string; slot: number; holder: string | null; session: string | null };
-export const heavySlots = () => invoke<SlotHolder[]>('heavy_slots');
 export type GateUsage = { gate: string; inUse: number; slots: number };
 export type LeaseInfo = {
 	id: string;

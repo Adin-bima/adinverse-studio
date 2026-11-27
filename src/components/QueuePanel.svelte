@@ -3,6 +3,7 @@
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { Cancel01Icon, PauseIcon, PlayIcon, PlusSignIcon } from '@hugeicons/core-free-icons';
 	import * as api from '../lib/api';
+	import { gateUsage } from '../lib/gates';
 	import { gb, memory } from '../lib/memory';
 	import type { Limits } from '../lib/limits';
 	import {
@@ -14,6 +15,7 @@
 		queueForm,
 		queuePanelOpen,
 		runningCount,
+		leaseRows,
 		scopeQueue,
 		slotRows,
 		specFromForm,
@@ -45,15 +47,9 @@
 		return () => clearInterval(t);
 	});
 
-	/** Heavy slots in use and their holders, refreshed while the panel is open. */
-	let slotRaw = $state<api.SlotHolder[]>([]);
-	const slotList = $derived(slotRows(slotRaw, $active));
-	$effect(() => {
-		const load = () => api.heavySlots().then((l) => (slotRaw = l)).catch(() => {});
-		load();
-		const t = setInterval(load, 5_000);
-		return () => clearInterval(t);
-	});
+	/** Slots of every gate and leases, pushed by the gate on change. */
+	const slotList = $derived($gateUsage ? slotRows($gateUsage.holders, $active) : []);
+	const leaseList = $derived($gateUsage ? leaseRows($gateUsage.leases, $active, now.getTime()) : []);
 
 	onMount(() => {
 		api.limitsGet().then((l) => (limits = l)).catch((e) => (error = api.errorText(e)));
@@ -266,9 +262,22 @@
 
 			{#if slotList.length > 0}
 				<div class="card">
-					<span class="card-title">Slot heavy</span>
+					<span class="card-title">Slot</span>
 					<ul class="slots">
 						{#each slotList as r (r.text)}
+							<li class="mono">
+								{#if r.other}<OtherSessions text={r.text} sessions={[{ session: r.other }]} onJump={close} />{:else}{r.text}{/if}
+							</li>
+						{/each}
+					</ul>
+				</div>
+			{/if}
+
+			{#if leaseList.length > 0}
+				<div class="card">
+					<span class="card-title">Lease</span>
+					<ul class="slots">
+						{#each leaseList as r (r.text)}
 							<li class="mono">
 								{#if r.other}<OtherSessions text={r.text} sessions={[{ session: r.other }]} onJump={close} />{:else}{r.text}{/if}
 							</li>
