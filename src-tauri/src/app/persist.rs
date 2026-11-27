@@ -199,6 +199,9 @@ pub struct Persisted {
     /// Linux WebKitGTK compatibility: "default", "no-dmabuf", "cpu" or "no-compositing".
     #[serde(deserialize_with = "render_mode_de")]
     pub render_mode: String,
+    /// Terminal renderer: "auto", "webgl" or "dom".
+    #[serde(deserialize_with = "terminal_renderer_de")]
+    pub terminal_renderer: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -259,6 +262,7 @@ impl Default for Persisted {
             ui_zoom: 1.0,
             viewer_zoom: 1.0,
             render_mode: "default".into(),
+            terminal_renderer: "auto".into(),
         }
     }
 }
@@ -340,6 +344,10 @@ fn mention_format_de<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D
 
 fn render_mode_de<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     one_of(d, &["default", "no-dmabuf", "cpu", "no-compositing"])
+}
+
+fn terminal_renderer_de<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    one_of(d, &["auto", "webgl", "dom"])
 }
 
 impl Persisted {
@@ -486,6 +494,7 @@ mod tests {
             ui_zoom: 1.25,
             viewer_zoom: 0.75,
             render_mode: "cpu".into(),
+            terminal_renderer: "dom".into(),
         };
         save(&path, &p).unwrap();
         assert_eq!(load(&path), p);
@@ -593,6 +602,19 @@ mod tests {
         assert_eq!(v["favoriteSpaces"][0]["path"], "/k");
         assert!(v["favoriteSpaces"][1].get("path").is_none(), "no null for old entries");
         assert!(v["colorPaths"].is_object());
+    }
+
+    #[test]
+    fn terminal_renderer_is_lenient() {
+        assert_eq!(load_str("{}").terminal_renderer, "auto");
+        assert_eq!(load_str(r#"{"terminalRenderer":"dom"}"#).terminal_renderer, "dom");
+        assert_eq!(load_str(r#"{"terminalRenderer":"webgl"}"#).terminal_renderer, "webgl");
+        assert_eq!(load_str(r#"{"terminalRenderer":"canvas"}"#).terminal_renderer, "auto");
+        assert_eq!(load_str(r#"{"terminalRenderer":7}"#).terminal_renderer, "auto");
+    }
+
+    fn load_str(s: &str) -> Persisted {
+        serde_json::from_str(s).unwrap()
     }
 
     #[test]

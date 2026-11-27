@@ -99,7 +99,8 @@ export const defaultPrefs = (): Persisted => ({
 	terminalMinimized: false,
 	uiZoom: 1,
 	viewerZoom: 1,
-	renderMode: 'default'
+	renderMode: 'default',
+	terminalRenderer: 'auto'
 });
 
 /** Everything saved in `state.json`, as last restored or updated. */

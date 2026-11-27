@@ -25,6 +25,8 @@ Layar kosong, berkedip, atau jendela tidak menggambar di beberapa GPU/driver ada
 
 Pilihan disimpan di `state.json` (`renderMode`) dan dipasang saat start. Variabel yang sudah kamu set sendiri di lingkungan tidak pernah ditimpa, jadi bisa juga dijalankan manual: `WEBKIT_DISABLE_DMABUF_RENDERER=1 herdr-shell`. Mode ini diabaikan di macOS dan Windows.
 
+Mengetik terasa tertunda? Di Linux terminal memakai renderer DOM secara default karena WebGL di WebKitGTK menunda frame. Ubah lewat **Renderer terminal** di Pengaturan (Otomatis, WebGL, atau DOM); berlaku langsung tanpa mulai ulang. Pilihan disimpan di `state.json` (`terminalRenderer`).
+
 ## CLI dan MCP
 
 Satu binary konsol, `herdr-shell-cli`, ikut terpasang di samping aplikasi GUI (di Linux `/usr/bin/herdr-shell-cli`, di Windows `herdr-shell-cli.exe` di folder instalasi, di macOS di `Herdr Shell.app/Contents/MacOS/`). Di Windows binary konsol dipakai karena `herdr-shell.exe` tidak punya konsol untuk stdio.

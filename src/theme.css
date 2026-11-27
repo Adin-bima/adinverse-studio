@@ -155,6 +155,11 @@ button.primary:disabled {
 }
 .marker.working {
 	background: var(--working);
+	/* The markers sit inside `.ui-zoom` (CSS zoom), where WebKit keeps them in the page layer, so an
+	   opacity animation repainted the whole window ~65x/s even when idle. A compositor layer of its
+	   own animates opacity on the GPU without invalidating ancestors. */
+	will-change: opacity;
+	transform: translateZ(0);
 	animation: marker-pulse 2s ease-in-out infinite;
 }
 .marker.blocked {

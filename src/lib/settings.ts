@@ -18,6 +18,25 @@ export function normalizeRenderMode(v: unknown): RenderMode {
 	return RENDER_MODES.find((m) => m.id === v)?.id ?? 'default';
 }
 
+export type TerminalRenderer = 'auto' | 'webgl' | 'dom';
+
+export const TERMINAL_RENDERERS: { id: TerminalRenderer; label: string; hint: string }[] = [
+	{ id: 'auto', label: 'Otomatis', hint: 'DOM di Linux, WebGL di macOS/Windows' },
+	{ id: 'webgl', label: 'WebGL (GPU)', hint: '' },
+	{ id: 'dom', label: 'DOM (paling responsif di Linux)', hint: '' }
+];
+
+/** Unknown or missing values become `auto`, like the backend. */
+export function normalizeTerminalRenderer(v: unknown): TerminalRenderer {
+	return TERMINAL_RENDERERS.find((r) => r.id === v)?.id ?? 'auto';
+}
+
+/** Whether the terminal uses the WebGL renderer; `auto` skips it on Linux (WebKitGTK delays frames). */
+export function useWebgl(pref: unknown, linux: boolean): boolean {
+	const p = normalizeTerminalRenderer(pref);
+	return p === 'auto' ? !linux : p === 'webgl';
+}
+
 export const isLinux = (): boolean => navigator.platform.startsWith('Linux');
 
 /** The restart banner shows when the saved mode is not the one the app started with. */
@@ -30,7 +49,7 @@ export type SettingsSection = { id: 'tampilan' | 'umum' | 'agent' | 'memori'; ti
 /** Sections and their rows; the render row exists on Linux only. */
 export function settingsModel(linux: boolean): SettingsSection[] {
 	return [
-		{ id: 'tampilan', title: 'Tampilan', rows: ['ui-zoom', 'viewer-zoom', ...(linux ? ['render-mode'] : [])] },
+		{ id: 'tampilan', title: 'Tampilan', rows: ['ui-zoom', 'viewer-zoom', 'terminal-renderer', ...(linux ? ['render-mode'] : [])] },
 		{ id: 'umum', title: 'Umum', rows: ['autostart'] },
 		{ id: 'agent', title: 'Agent & MCP', rows: ['mcp-install'] },
 		{ id: 'memori', title: 'Batas memori', rows: ['limits'] }

@@ -3,7 +3,7 @@
 	import * as api from '../lib/api';
 	import type { Limits } from '../lib/limits';
 	import { mcpInstallOpen } from '../lib/mcp-install';
-	import { isLinux, needsRestart, normalizeRenderMode, RENDER_MODES, settingsModel } from '../lib/settings';
+	import { isLinux, needsRestart, normalizeRenderMode, normalizeTerminalRenderer, RENDER_MODES, settingsModel, TERMINAL_RENDERERS } from '../lib/settings';
 	import { prefs, renderModeAtLaunch, restartApp, updatePrefs } from '../lib/stores';
 	import { uiZoom, viewerZoom, zoomBy, zoomPercent, ZOOM_MAX, ZOOM_MIN, type ZoomScope } from '../lib/zoom';
 	import LimitsForm from './LimitsForm.svelte';
@@ -18,6 +18,7 @@
 
 	const mode = $derived(normalizeRenderMode($prefs.renderMode));
 	const restart = $derived(needsRestart($prefs.renderMode, $renderModeAtLaunch));
+	const termRenderer = $derived(normalizeTerminalRenderer($prefs.terminalRenderer));
 	let autostart = $state<boolean | null>(null);
 	let autostartError = $state('');
 	let editLimits = $state(false);
@@ -116,6 +117,16 @@
 				<button class="ghost" disabled={zoomPercent(f) === 100} onclick={() => zoomBy(z.scope, 'reset')}>Reset</button>
 			</div>
 		{/each}
+		{#if has('terminal-renderer')}
+			<div role="radiogroup" aria-label="Renderer terminal" class="radios">
+				{#each TERMINAL_RENDERERS as r (r.id)}
+					<label class="radio">
+						<input type="radio" name="{uid}-term-renderer" value={r.id} checked={termRenderer === r.id} onchange={() => updatePrefs({ terminalRenderer: r.id })} />
+						<span>{r.label}{#if r.hint}<small>{r.hint}</small>{/if}</span>
+					</label>
+				{/each}
+			</div>
+		{/if}
 		{#if has('render-mode')}
 			<div role="radiogroup" aria-label="Mode render" class="radios">
 				{#each RENDER_MODES as m (m.id)}

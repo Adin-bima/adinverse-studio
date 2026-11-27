@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { needsRestart, normalizeRenderMode, RENDER_MODES, settingsCommands, settingsModel } from './settings';
+import { needsRestart, normalizeRenderMode, normalizeTerminalRenderer, useWebgl, RENDER_MODES, settingsCommands, settingsModel } from './settings';
 
 describe('settings model', () => {
 	it('normalizes render modes leniently', () => {
@@ -19,10 +19,21 @@ describe('settings model', () => {
 	it('lists the zoom rows everywhere and the render row on Linux only', () => {
 		const linux = settingsModel(true);
 		expect(linux.map((s) => s.id)).toEqual(['tampilan', 'umum', 'agent', 'memori']);
-		expect(linux[0].rows).toEqual(['ui-zoom', 'viewer-zoom', 'render-mode']);
+		expect(linux[0].rows).toEqual(['ui-zoom', 'viewer-zoom', 'terminal-renderer', 'render-mode']);
 		const other = settingsModel(false);
 		expect(other.map((s) => s.id)).toEqual(['tampilan', 'umum', 'agent', 'memori']);
-		expect(other[0].rows).toEqual(['ui-zoom', 'viewer-zoom']);
+		expect(other[0].rows).toEqual(['ui-zoom', 'viewer-zoom', 'terminal-renderer']);
+	});
+
+	it('picks the terminal renderer', () => {
+		expect(useWebgl('auto', true)).toBe(false);
+		expect(useWebgl('auto', false)).toBe(true);
+		expect(useWebgl('webgl', true)).toBe(true);
+		expect(useWebgl('dom', false)).toBe(false);
+		expect(useWebgl('junk', true)).toBe(false);
+		expect(useWebgl(undefined, false)).toBe(true);
+		expect(normalizeTerminalRenderer('junk')).toBe('auto');
+		expect(normalizeTerminalRenderer('dom')).toBe('dom');
 	});
 
 	it('adds the palette command', () => {

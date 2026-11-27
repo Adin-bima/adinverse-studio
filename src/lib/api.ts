@@ -68,6 +68,8 @@ export type Persisted = {
 	/** Viewer-area zoom factor, 0.5-2. */
 	viewerZoom: number;
 	renderMode: string;
+	/** Terminal renderer: auto (DOM on Linux, WebGL elsewhere), webgl or dom. */
+	terminalRenderer: string;
 };
 
 export type LiveStatus = 'connecting' | 'running' | 'stopped' | 'error';

@@ -15,8 +15,9 @@
 	import { linkHint, openTerminalLink, openTerminalPath, oscHint, type CellRef } from '../lib/term-open';
 	import { findPaths, hitAtCell, rowText, type PathHit } from '../lib/term-links';
 	import { ModClicks, paneRow } from '../lib/mod-click';
-	import { panelOpen, ptySizes, setStatus, statuses, views } from '../lib/stores';
+	import { panelOpen, prefs, ptySizes, setStatus, statuses, views } from '../lib/stores';
 	import { toast } from '../lib/toast';
+	import { isLinux, useWebgl } from '../lib/settings';
 	import { termFontSize, uiZoom, ZOOM_REFIT_MS } from '../lib/zoom';
 	import { get } from 'svelte/store';
 	import PaneMenuLayer from './PaneMenuLayer.svelte';
@@ -25,8 +26,6 @@
 	let { name, visible, minimized = false }: { name: string; visible: boolean; minimized?: boolean } = $props();
 
 	const platform = navigator.platform.startsWith('Mac') ? 'mac' : 'other';
-	// Renderer switch: false falls back to xterm's DOM renderer.
-	const USE_WEBGL = true;
 	// Key-to-echo timing in the console: set localStorage.debugLatency = '1'.
 	const DEBUG_LATENCY = (() => {
 		try {
@@ -50,6 +49,39 @@
 	let fit: FitAddon | null = null;
 	let observer: ResizeObserver | null = null;
 	let resizeTimer: ReturnType<typeof setTimeout> | undefined;
+
+	let gl: WebglAddon | null = null;
+
+	/** Loads or disposes the WebGL addon; without it xterm uses its DOM renderer. */
+	function setWebgl(t: Terminal, on: boolean) {
+		if (!on) {
+			gl?.dispose();
+			gl = null;
+			return;
+		}
+		if (gl) return;
+		try {
+			const addon = new WebglAddon();
+			addon.onContextLoss(() => {
+				addon.dispose();
+				if (gl === addon) gl = null;
+			});
+			t.loadAddon(addon);
+			gl = addon;
+		} catch (e) {
+			console.warn('WebGL renderer unavailable', e);
+		}
+	}
+
+	// A changed pref switches live terminals too; the cell size is re-read after the next frame.
+	$effect(() => {
+		const want = useWebgl($prefs.terminalRenderer, isLinux());
+		untrack(() => {
+			if (!term) return;
+			setWebgl(term, want);
+			requestAnimationFrame(() => apply());
+		});
+	});
 
 	let initStarted = false;
 	let destroyed = false;
@@ -125,16 +157,7 @@
 		fit = new FitAddon();
 		t.loadAddon(fit);
 		t.open(inner);
-		if (USE_WEBGL) {
-			try {
-				const gl = new WebglAddon();
-				gl.onContextLoss(() => gl.dispose());
-				t.loadAddon(gl);
-			} catch (e) {
-				// xterm keeps its built-in DOM renderer.
-				console.warn('WebGL renderer unavailable', e);
-			}
-		}
+		setWebgl(t, useWebgl(get(prefs).terminalRenderer, isLinux()));
 		registerPathLinks(t);
 		t.attachCustomKeyEventHandler((e) => {
 			if (isMenuKey(e)) {
@@ -677,6 +700,7 @@
 		clearTimeout(settleTimer);
 		clearTimeout(swallowTimer);
 		observer?.disconnect();
+		gl = null;
 		term?.dispose();
 		term = null;
 	});
