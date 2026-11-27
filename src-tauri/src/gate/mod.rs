@@ -1,9 +1,11 @@
 //! Capacity gate for heavy commands and the agent task queue.
 
+pub mod names;
 pub mod rules;
 pub mod service;
 pub mod slots;
 
+pub use names::GateName;
 pub use rules::{
     Decision, GateState, HoldReason, Need, SwapInfo, decide, gate_level, gb, override_confirms, reason_text, swap_info,
 };
