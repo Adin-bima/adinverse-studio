@@ -182,31 +182,21 @@ Angka preset adalah titik awal yang bisa diubah manual. Batas atas input mengiku
 
 - Tool `team_config()` di MCP mengembalikan persona aktif, batas asisten, slot gate, dan lapisan project yang berlaku untuk folder pemanggil.
 
-### Panel Tim (pemantauan)
+### Sidebar mode Studio (pemantauan)
 
-Tujuannya pemantauan, bukan hiasan: dalam sekali lirik terlihat siapa kerja, siapa macet, dan siapa butuh user. App tetap ringan.
+Tidak ada panel baru. Sidebar yang ada (daftar space) mendapat toggle mode di paling atas: **Default** | **Studio**. Mockup: https://claude.ai/artifact/3NfncgZGnjyw31cqtCUCVe
 
-```
-Global: heavy 1/2 · browser 3/4 · asisten 7/12
-
-Tim epic-PROJ-100 (repo-a)
-Orchestrator      ● kerja        bagi tugas TICKET-12
-Senior FE         ◐ nunggu kamu  approval merge
-  fe-1            ● kerja        TICKET-12 form validasi      4m
-  fe-2            ○ nunggu slot  heavy (antre 1)              1m
-  fe-3            ◇ nunggu review laporan siap                12m
-Senior QA         ● kerja        test plan TICKET-9
-  qa-1            ● kerja        TC-4 · browser · ADMIN3      6m
-Senior BE         – idle
-
-Tim bugfix (repo-a)                                   ▸ tertutup
-```
-
-- Status per baris: kerja, nunggu kamu, nunggu slot, nunggu review, revisi, gagal, idle. Asisten yang dipensiunkan hilang dari daftar (riwayat cukup di folder hasil).
-- Satu grup per tim, bisa ditutup seperti grup worktree di sidebar. Klik baris → fokus ke pane itu.
-- Data dari state agent herdr (`working`/`waiting`/`idle`), event lease Studio, dan label tugas dari amplop pesan. Berbasis event, tanpa polling tambahan.
-- Tampilan teks + titik status mengikuti gaya sidebar yang ada. Tanpa ilustrasi, avatar, atau animasi selain titik status. Panel di-lazy-load dan tidak menghitung apa pun saat tertutup.
-- Baris "nunggu kamu" juga masuk bagian "Agent butuh kamu" di sidebar dan notifikasi desktop yang sudah ada.
+- **Default**: sidebar seperti sekarang (space dikelompokkan per repo, worktree menjorok).
+- **Studio**: struktur dan gaya sama persis, isinya diganti:
+  - judul `Tim · <session>`, kotak cari "Cari tim, persona, tugas", chip filter Semua / Butuh kamu / Jalan / Antre;
+  - grup = tim (`epic-<kunci>`, `bugfix`), bisa ditutup seperti grup repo;
+  - item = orchestrator dan senior; asisten menjorok di bawah seniornya dengan garis kiri, seperti worktree di bawah checkout utama;
+  - setiap item: titik status, nama, badge status bila bukan "kerja" (butuh kamu, antre, review, revisi, gagal), deskripsi tugas, dan baris mono kecil (slot, akun, umur);
+  - tombol "+ Tim" menggantikan "+ Space" / "+ Worktree";
+  - bagian "Agent butuh kamu" tetap; di bawahnya bagian kecil **Kuota** (heavy, browser, asisten, pool akun), baris yang penuh diberi warna peringatan.
+- Klik item → fokus ke pane itu. Asisten yang dipensiunkan hilang dari daftar.
+- Mode tersimpan per session. Mode Studio hanya muncul kalau fitur tim aktif di Pengaturan.
+- Data dari state agent herdr, event lease Studio, dan label tugas dari amplop pesan. Berbasis event, tanpa polling tambahan, tanpa ilustrasi atau animasi.
 
 ## Bagian 4 — Lapisan project
 
