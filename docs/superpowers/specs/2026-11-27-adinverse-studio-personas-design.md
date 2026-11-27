@@ -154,17 +154,17 @@ Setiap tim punya mode, dipilih saat membuat tim dan bisa diganti kapan saja dari
 | **Manual** (default) | Senior dan orchestrator bertanya ke user untuk acc hasil, revisi, dan merge ke branch kerja | Selalu menunggu user |
 | **Full auto** | Jalan tanpa user: acc hasil asisten, revisi, merge ke branch kerja tim, test, triage | Hanya tindakan yang dicentang di daftar izin project yang jalan sendiri. Sisanya dikumpulkan di satu daftar approval |
 
-- **Tindakan keluar hanya lewat Makefile project.** Agent tidak pernah menjalankan perintah sistem untuk tindakan keluar secara langsung (`git push`, `gh`, skrip PR/merge, skrip tracker). Setiap project menyediakan satu Makefile tim (`team.toml`: `[auto] makefile = "<path>"`) yang target-targetnya membungkus perintah sistem itu. Agent memanggil `make -f <makefile> <target> ARGS...`.
-- **Katalog target:** `push`, `open-pr`, `merge-shared` (merge ke branch bersama seperti develop), `merge-release` (merge ke branch rilis/main), `tracker-comment`, `tracker-transition`, `tracker-create`, `upload-evidence`. Project boleh menambah target sendiri dan menandainya sebagai tindakan keluar di `team.toml`.
-- **Daftar izin** = nama target (`[auto] external = ["push", "open-pr"]`), default kosong. Pengaturan Studio menampilkannya sebagai kotak centang per project. `merge-release` diberi peringatan saat dicentang.
+- **Tindakan keluar hanya lewat Makefile project.** Agent tidak pernah menjalankan perintah sistem untuk tindakan keluar secara langsung (`git push`, `gh`, skrip PR/merge, skrip tracker). Setiap project menyediakan satu Makefile tim (`STUDIO.md` frontmatter `auto.makefile`) yang target-targetnya membungkus perintah sistem itu. Agent memanggil `make -f <makefile> <target> ARGS...`.
+- **Katalog target:** `push`, `open-pr`, `merge-shared` (merge ke branch bersama seperti develop), `merge-release` (merge ke branch rilis/main), `tracker-comment`, `tracker-transition`, `tracker-create`, `upload-evidence`. Project boleh menambah target sendiri dan menandainya sebagai tindakan keluar di `STUDIO.md`.
+- **Daftar izin** = nama target (`auto.external: [push, open-pr]`), default kosong. Pengaturan Studio menampilkannya sebagai kotak centang per project. `merge-release` diberi peringatan saat dicentang.
 - **Penegakan:**
-  - Hook `PreToolUse` selalu menolak perintah sistem tindakan keluar (pola dari `team.toml`, misalnya `git push`, `gh pr`, skrip merge/tracker), di mode apa pun, dengan pesan berisi target make yang benar.
+  - Hook `PreToolUse` selalu menolak perintah sistem tindakan keluar (pola dari `auto.external_patterns` di `STUDIO.md`, misalnya `git push`, `gh pr`, skrip merge/tracker), di mode apa pun, dengan pesan berisi target make yang benar.
   - Pemanggilan `make -f <makefile tim> <target>` hanya diloloskan setelah `request_approval(target, ringkasan)` menjawab `approved` untuk pane itu: otomatis bila tim full auto dan target ada di daftar izin, selain itu setelah user menyetujui di daftar approval.
   - Aturan "approval hanya sah dari user" tetap berlaku untuk semua target di luar daftar izin.
 - **Daftar approval:** bagian "Agent butuh kamu" di sidebar mengelompokkan permintaan per tim; satu klik untuk setujui, tolak, atau setujui semua untuk satu tim.
 - **Jejak:** setiap tindakan yang dijalankan otomatis dicatat di folder hasil tim (waktu, pane, tindakan, ringkasan, hasil). Ringkasan harian dikirim sebagai satu notifikasi.
 - **Tanda agent auto:** setiap pane di tim full auto ditandai, supaya beda dari agent biasa: tag `AUTO` kecil di setiap item sidebar (bukan hanya di judul tim), prefiks `[auto]` di label pane herdr (`herdr pane report-metadata`), dan titik status dengan cincin putus-putus. Agent biasa tidak punya tanda apa pun.
-- **Berjalan sampai selesai:** tim full auto bekerja sendiri sampai lingkup tugasnya habis, tanpa menunggu user di antara langkah. Lingkup dan definisi selesai dipilih saat tim dibuat:
+- **Berjalan sampai selesai:** tim full auto bekerja sendiri sampai lingkup tugasnya habis, tanpa menunggu user di antara langkah. Lingkup dipilih saat tim dibuat; definisi selesai per lingkup **diambil dari `## Definisi selesai` di `STUDIO.md` project** (contoh di bawah untuk project perusahaan):
 
   | Lingkup | Contoh perintah | Selesai bila |
   |---|---|---|
@@ -235,17 +235,27 @@ Tidak ada panel baru. Sidebar yang ada (daftar space) mendapat toggle mode di pa
 
 ## Bagian 4 — Lapisan project
 
-Setiap project menyediakan satu file konfigurasi tim. Aplikasi mencarinya dengan urutan:
+Setiap project menyediakan satu file **Markdown** konfigurasi tim, `STUDIO.md`. Aplikasi mencarinya dengan urutan:
 1. Path yang didaftarkan untuk repo itu di Pengaturan (untuk project yang tidak boleh menyimpan file tooling di repo-nya sendiri, file ini bisa ada di repo dokumentasi terpisah).
-2. `.adinverse-studio/team.toml` di root repo.
+2. `STUDIO.md` di root repo.
 
-Isi file:
-- `rules`: daftar path dokumen aturan yang dibaca persona saat mulai, per persona.
-- `skills`: skill yang dipakai per persona.
+Bentuk file: frontmatter YAML untuk nilai yang dibaca aplikasi, lalu bagian-bagian Markdown yang dibaca persona.
+
+Frontmatter (dibaca Studio, divalidasi saat file berubah; error tampil di Pengaturan):
+- `rules`: daftar path dokumen aturan per persona.
+- `skills`: skill per persona.
 - `heavy_commands`: pola perintah yang wajib lewat gate `heavy`.
 - `gates`: gate tambahan dan slot default-nya.
-- `account_pools`: nama pool dan daftar nama akun, plus nama file env tempat kredensialnya.
-- `limits`: batas asisten maksimum untuk project ini (tidak boleh melebihi pengaturan laptop).
+- `account_pools`: nama pool, daftar nama akun, file env tempat kredensialnya.
+- `limits`: batas asisten maksimum project ini (tidak melebihi pengaturan laptop).
+- `auto`: `makefile` (path Makefile tim), `external` (daftar izin target), `external_patterns` (pola perintah sistem yang selalu ditolak hook).
+
+Bagian Markdown (dibaca persona, ditulis bebas oleh pemilik project):
+- `## Definisi selesai` — **wajib**. Per lingkup (plan, epic, query tracker): kapan satu butir dianggap selesai. Project pribadi bisa berhenti di "lolos QA internal + review"; project perusahaan bisa mewajibkan "lolos QA perusahaan" dengan status tracker yang menandainya (misalnya status tiket `QA Approved`) dan siapa tester-nya.
+- `## Alur QA` — cara QA internal (env, akun, perintah) dan cara serah terima ke QA perusahaan bila ada (status tujuan, siapa di-mention, format komentar).
+- `## Aturan project` — hal lain yang tidak masuk dokumen `rules`.
+
+Orchestrator tim full auto membaca `## Definisi selesai` saat tim dibuat dan menulis ulang ringkasannya di laporan awal tim, supaya user bisa mengecek tafsirannya. Tanpa bagian itu, mode full auto tidak bisa dipilih untuk project tersebut (Studio menampilkan alasannya).
 
 Persona bawaan bersifat generik. Saat mulai, persona memanggil `team_config()` dan membaca dokumen `rules` miliknya. Semua pengetahuan spesifik project datang dari situ.
 
@@ -276,7 +286,7 @@ Setiap langkah dirilis sendiri (alpha), dengan build dan rilis lokal seperti bia
 ## Diserahkan ke builder
 
 - Mekanisme lock untuk lease yang dipegang proses MCP (lanjutan dari lock file `heavy.slot<n>.lock`).
-- Format persis `team.toml` dan validasinya.
+- Skema frontmatter `STUDIO.md` dan validasinya.
 - Teks prompt setiap persona, mengikuti tugas dan kontrak laporan di atas.
 - Letak dan tampilan bagian "Tim" di Pengaturan, mengikuti gaya dialog Pengaturan yang ada.
 - Detail migrasi Windows (app lama dan baru terpasang berdampingan).
