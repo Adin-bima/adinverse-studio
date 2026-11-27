@@ -204,6 +204,22 @@ pub struct ChangeResult {
     pub id: String,
     pub ok: bool,
     pub message: String,
+    /// The failure may pass on a retry (timeout, spawn error); set by [`migrate_legacy`] only.
+    #[serde(skip)]
+    pub transient: bool,
+}
+
+/// Whether an error message comes from a command that timed out or did not start, as
+/// [`SystemRunner`] words them, rather than from the agent rejecting the change.
+pub fn is_transient_error(message: &str) -> bool {
+    message.contains(" tidak menjawab dalam ") || message.contains("Gagal menjalankan ")
+}
+
+/// One writer at a time: the install dialog and the background migration edit the same files.
+static APPLY_LOCK: Mutex<()> = Mutex::new(());
+
+fn apply_guard() -> std::sync::MutexGuard<'static, ()> {
+    APPLY_LOCK.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Shared by every agent in one detection or apply run.
@@ -220,6 +236,11 @@ pub struct Ctx<'a> {
 impl<'a> Ctx<'a> {
     pub fn new(home: PathBuf, runner: &'a dyn Runner, cmd: PathBuf, deadline: Instant) -> Self {
         Self { home, runner, cmd, deadline, server: SERVER }
+    }
+
+    /// The same context with another deadline.
+    pub fn with_deadline(&self, deadline: Instant) -> Ctx<'a> {
+        Ctx { home: self.home.clone(), runner: self.runner, cmd: self.cmd.clone(), deadline, server: self.server }
     }
 
     /// The same context for another server name.
@@ -489,14 +510,15 @@ pub fn apply_one(a: &Agent, ctx: &Ctx, install: bool) -> Result<(), String> {
 /// Like [`apply_all`], but with `blocked` (no usable command) installs fail with that reason
 /// while removals still run: they do not need the command path.
 pub fn apply_all_or_block(ctx: &Ctx, changes: &[Change], blocked: Option<String>) -> Vec<ChangeResult> {
-    let Some(reason) = blocked else { return apply_all(ctx, changes) };
+    let _guard = apply_guard();
+    let Some(reason) = blocked else { return apply_changes(ctx, changes) };
     changes
         .iter()
         .map(|c| {
             if c.install {
-                ChangeResult { id: c.id.clone(), ok: false, message: reason.clone() }
+                ChangeResult { id: c.id.clone(), ok: false, message: reason.clone(), transient: false }
             } else {
-                apply_all(ctx, std::slice::from_ref(c)).remove(0)
+                apply_changes(ctx, std::slice::from_ref(c)).remove(0)
             }
         })
         .collect()
@@ -504,6 +526,11 @@ pub fn apply_all_or_block(ctx: &Ctx, changes: &[Change], blocked: Option<String>
 
 /// Applies changes one by one; every change gets a result.
 pub fn apply_all(ctx: &Ctx, changes: &[Change]) -> Vec<ChangeResult> {
+    let _guard = apply_guard();
+    apply_changes(ctx, changes)
+}
+
+fn apply_changes(ctx: &Ctx, changes: &[Change]) -> Vec<ChangeResult> {
     changes
         .iter()
         .map(|c| {
@@ -512,8 +539,8 @@ pub fn apply_all(ctx: &Ctx, changes: &[Change]) -> Vec<ChangeResult> {
                 None => Err("agent tidak dikenal".into()),
             };
             match r {
-                Ok(()) => ChangeResult { id: c.id.clone(), ok: true, message: "Berhasil".into() },
-                Err(e) => ChangeResult { id: c.id.clone(), ok: false, message: e },
+                Ok(()) => ChangeResult { id: c.id.clone(), ok: true, message: "Berhasil".into(), transient: false },
+                Err(e) => ChangeResult { id: c.id.clone(), ok: false, message: e, transient: false },
             }
         })
         .collect()
@@ -523,22 +550,31 @@ pub fn apply_all(ctx: &Ctx, changes: &[Change]) -> Vec<ChangeResult> {
 /// whose legacy entry is installed take part; the legacy entry goes only after the new one
 /// was written. `ctx_legacy` is the same context with `server` set to [`LEGACY_SERVER`].
 pub fn migrate_legacy(ctx_new: &Ctx, ctx_legacy: &Ctx) -> Vec<ChangeResult> {
+    let _guard = apply_guard();
     let mut out = Vec::new();
     for a in AGENTS {
-        let st = detect_one(a, ctx_legacy);
-        let fail = |message: String| ChangeResult { id: a.id.into(), ok: false, message };
+        // Each agent gets its own time budget: a slow one must not starve the next.
+        let deadline = Instant::now() + APPLY_TIMEOUT;
+        let (new, legacy) = (ctx_new.with_deadline(deadline), ctx_legacy.with_deadline(deadline));
+        let st = detect_one(a, &legacy);
+        let fail = |message: String| ChangeResult {
+            id: a.id.into(),
+            ok: false,
+            transient: is_transient_error(&message),
+            message,
+        };
         if st.status != Status::Installed {
             if let Some(e) = st.error {
                 out.push(fail(e));
             }
             continue;
         }
-        if let Err(e) = apply_one(a, ctx_new, true) {
+        if let Err(e) = apply_one(a, &new, true) {
             out.push(fail(e));
             continue;
         }
-        out.push(match apply_one(a, ctx_legacy, false) {
-            Ok(()) => ChangeResult { id: a.id.into(), ok: true, message: "Berhasil".into() },
+        out.push(match apply_one(a, &legacy, false) {
+            Ok(()) => ChangeResult { id: a.id.into(), ok: true, message: "Berhasil".into(), transient: false },
             Err(e) => fail(format!("Entri lama tidak terhapus: {e}")),
         });
     }

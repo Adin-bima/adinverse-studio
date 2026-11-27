@@ -290,6 +290,12 @@ pub fn migrate_legacy_entries() -> Result<Vec<agents::ChangeResult>, String> {
     Ok(agents::migrate_legacy(&ctx, &legacy))
 }
 
+/// Whether the MCP migration is final: a failure that may pass on a retry (timeout, spawn
+/// error) leaves it open for the next start; definite failures are reported once and closed.
+pub fn migration_final(results: &[agents::ChangeResult]) -> bool {
+    !results.iter().any(|r| !r.ok && r.transient)
+}
+
 /// The notification after the MCP migration: `(title, body)`, or `None` when nothing happened.
 pub fn migration_notice(results: &[agents::ChangeResult]) -> Option<(String, String)> {
     let label = |id: &str| agents::agent(id).map_or(id.to_string(), |a| a.label.to_string());
@@ -507,7 +513,7 @@ mod tests {
     #[test]
     fn migration_notice_lists_moved_and_failed() {
         use agents::ChangeResult as R;
-        let r = |id: &str, ok, m: &str| R { id: id.into(), ok, message: m.into() };
+        let r = |id: &str, ok, m: &str| R { id: id.into(), ok, message: m.into(), transient: false };
         assert_eq!(migration_notice(&[]), None);
         let (t, b) = migration_notice(&[r("claude", true, "Berhasil"), r("cursor", true, "Berhasil"), r("gemini", false, "boom")]).unwrap();
         assert_eq!(t, "Pindah dari Herdr Shell");
@@ -517,5 +523,21 @@ mod tests {
         );
         let (_, b) = migration_notice(&[r("codex", false, "x")]).unwrap();
         assert_eq!(b, "Gagal: Codex CLI \u{2014} x");
+    }
+
+    #[test]
+    fn transient_failure_not_marked_done() {
+        use agents::ChangeResult as R;
+        let t = R { id: "claude".into(), ok: false, message: "claude tidak menjawab dalam 4 detik".into(), transient: true };
+        let ok = R { id: "cursor".into(), ok: true, message: "Berhasil".into(), transient: false };
+        assert!(!migration_final(&[ok, t]));
+    }
+
+    #[test]
+    fn definite_failure_marked_done() {
+        use agents::ChangeResult as R;
+        let d = R { id: "gemini".into(), ok: false, message: agents::UNREADABLE.into(), transient: false };
+        assert!(migration_final(&[d]));
+        assert!(migration_final(&[]));
     }
 }

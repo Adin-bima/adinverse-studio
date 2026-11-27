@@ -51,7 +51,10 @@ fn spawn_mcp_migration(data_dir: std::path::PathBuf) {
         if let Some((title, body)) = mcp::migration_notice(&results) {
             notify_desktop_titled(&title, &body);
         }
-        if let Err(e) = migrate::mark_mcp_done(&data_dir) {
+        // A transient failure (timeout, spawn error) keeps the marker unset: next start retries.
+        if mcp::migration_final(&results)
+            && let Err(e) = migrate::mark_mcp_done(&data_dir)
+        {
             eprintln!("penanda migrasi MCP gagal ditulis: {e}");
         }
     });

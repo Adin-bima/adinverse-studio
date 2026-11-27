@@ -7,6 +7,7 @@ struct Fake {
     bins: Vec<&'static str>,
     replies: Vec<(String, Result<Output, String>)>,
     calls: Mutex<Vec<String>>,
+    timeouts: Mutex<Vec<Duration>>,
 }
 
 impl Fake {
@@ -26,13 +27,14 @@ impl Runner for Fake {
     fn which(&self, name: &str) -> Option<PathBuf> {
         self.bins.contains(&name).then(|| PathBuf::from(format!("/bin/{name}")))
     }
-    fn run(&self, program: &Path, args: &[OsString], _t: Duration) -> Result<Output, String> {
+    fn run(&self, program: &Path, args: &[OsString], t: Duration) -> Result<Output, String> {
         let mut call = program.file_name().unwrap().to_string_lossy().into_owned();
         for a in args {
             call.push(' ');
             call.push_str(&a.to_string_lossy());
         }
         self.calls.lock().unwrap().push(call.clone());
+        self.timeouts.lock().unwrap().push(t);
         self.replies
             .iter()
             .find(|(c, _)| *c == call)
@@ -372,7 +374,7 @@ fn apply_all_reports_every_change() {
         &ctx(home.path(), &r),
         &[Change { id: "gemini".into(), install: true }, Change { id: "nope".into(), install: true }],
     );
-    assert_eq!(res[0], ChangeResult { id: "gemini".into(), ok: true, message: "Berhasil".into() });
+    assert_eq!(res[0], ChangeResult { id: "gemini".into(), ok: true, message: "Berhasil".into(), transient: false });
     assert!(!res[1].ok);
 }
 
@@ -570,7 +572,7 @@ fn migrates_claude_entry() {
     let home = tempfile::tempdir().unwrap();
     let r = claude_legacy_replies();
     let res = migrate(home.path(), &r);
-    assert_eq!(res, vec![ChangeResult { id: "claude".into(), ok: true, message: "Berhasil".into() }]);
+    assert_eq!(res, vec![ChangeResult { id: "claude".into(), ok: true, message: "Berhasil".into(), transient: false }]);
     let calls = mutating(&r);
     let add = calls.iter().position(|c| c == &format!("claude mcp add --scope user adinverse-studio -- {CMD} mcp")).unwrap();
     let rm = calls.iter().position(|c| c == "claude mcp remove --scope user herdr-shell").unwrap();
@@ -603,7 +605,7 @@ fn keeps_old_when_new_fails() {
         .reply("claude mcp get herdr-shell", 0, CLAUDE_LEGACY, "")
         .reply("claude mcp add --scope user adinverse-studio -- /opt/herdr/adinverse-studio-cli mcp", 1, "", "add boom");
     let res = migrate(home.path(), &r);
-    assert_eq!(res, vec![ChangeResult { id: "claude".into(), ok: false, message: "add boom".into() }]);
+    assert_eq!(res, vec![ChangeResult { id: "claude".into(), ok: false, message: "add boom".into(), transient: false }]);
     assert!(!r.calls().iter().any(|c| c.contains("remove --scope user herdr-shell")), "{:?}", r.calls());
 }
 
@@ -625,4 +627,41 @@ fn unreadable_config_reported() {
     let gemini = res.iter().find(|c| c.id == "gemini").unwrap();
     assert_eq!((gemini.ok, gemini.message.as_str()), (false, UNREADABLE));
     assert!(res.iter().any(|c| c.id == "claude" && c.ok));
+}
+
+#[test]
+fn skips_agent_with_missing_cli() {
+    let home = tempfile::tempdir().unwrap();
+    // No `claude` or `codex` on PATH and no config folders: nothing to move, nothing failed.
+    let r = Fake::default();
+    assert!(migrate(home.path(), &r).is_empty());
+    assert!(r.calls().is_empty());
+}
+
+#[test]
+fn transient_probe_error_is_flagged() {
+    let home = tempfile::tempdir().unwrap();
+    let mut r = Fake::with_bins(&["claude"]);
+    r.replies.push(("claude mcp get herdr-shell".into(), Err("claude tidak menjawab dalam 4 detik".into())));
+    let res = migrate(home.path(), &r);
+    assert_eq!(res.len(), 1);
+    assert!(!res[0].ok && res[0].transient, "{res:?}");
+    // A CLI that answers with an error is a definite failure.
+    let r = Fake::with_bins(&["claude"]).reply("claude mcp get herdr-shell", 2, "", "boom");
+    let res = migrate(home.path(), &r);
+    assert!(!res[0].ok && !res[0].transient, "{res:?}");
+}
+
+#[test]
+fn each_agent_gets_a_fresh_deadline() {
+    let home = tempfile::tempdir().unwrap();
+    let r = claude_legacy_replies();
+    // Contexts whose shared deadline has already passed.
+    let past = Instant::now();
+    let new = ctx(home.path(), &r).with_deadline(past);
+    let legacy = new.for_server(LEGACY_SERVER);
+    let res = migrate_legacy(&new, &legacy);
+    assert!(res.iter().all(|c| c.ok), "{res:?}");
+    let probe_timeout = r.timeouts.lock().unwrap()[0];
+    assert!(probe_timeout > Duration::from_secs(1), "{probe_timeout:?}");
 }
