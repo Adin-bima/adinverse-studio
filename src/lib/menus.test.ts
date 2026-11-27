@@ -240,9 +240,16 @@ test('agent reference item warns about local paths', () => {
 
 test('mention item is offered by viewer content and tree entry menus', () => {
 	expect(MENTION_LABEL).toBe('Mention ke agent (Alt+K)');
-	const v = viewerContentMenu('docs/readme.md');
+	const v = viewerContentMenu('docs/readme.md', { canCopy: false });
 	expect(v.header).toEqual({ title: 'readme.md' });
-	expect(v.items).toEqual([{ id: 'mention', label: 'Mention ke agent (Alt+K)' }]);
+	expect(v.items).toEqual([
+		{ id: 'copy', label: 'Salin', disabled: true },
+		{ id: 'sep' },
+		{ id: 'mention', label: 'Mention ke agent (Alt+K)' }
+	]);
+	const w = viewerContentMenu('a.ts', { canCopy: true, canSelectAll: true });
+	expect(ids(w)).toEqual(['copy', 'selectAll', 'sep', 'mention']);
+	expect(w.items[0]).toMatchObject({ disabled: false });
 	const t = treeEntryMenu('src/lib/');
 	expect(t.header).toEqual({ title: 'lib' });
 	expect(ids(t)).toEqual(['mention']);

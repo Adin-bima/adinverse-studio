@@ -264,6 +264,18 @@
 		return codeView?.pointAtLine(line) ?? null;
 	}
 
+	export function selectAll(): void {
+		codeView?.selectAll();
+	}
+
+	/** Selected text: rendered selection, or the source editor's. */
+	export function selectedText(): string {
+		const code = codeView?.selectedText() ?? '';
+		if (code) return code;
+		const sel = window.getSelection();
+		return box && sel && !sel.isCollapsed && sel.anchorNode && box.contains(sel.anchorNode) ? sel.toString() : '';
+	}
+
 	/** Lines covered by the text selection inside the rendered document, or null. */
 	export function selectionLines(): [number, number] | null {
 		const sel = window.getSelection();

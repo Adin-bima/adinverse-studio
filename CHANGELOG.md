@@ -6,6 +6,7 @@ Semua perubahan penting pada Herdr Shell dicatat di sini. Format mengikuti [Keep
 
 ### Ditambahkan
 - Aksi mention ke agent (`Alt+K`) kini juga ada di klik kanan: di dalam viewer (seleksi kode, blok markdown, seleksi tabel), pada file atau folder di penjelajah, dan pada tab file di viewer.
+- Menu klik kanan di viewer juga punya "Salin" (seleksi teks atau sel tabel) dan "Pilih semua" (kode dan sumber markdown).
 - Tombol "Sembunyikan viewer" di tab bar viewer. Viewer tersembunyi memberi terminal lebar penuh, tab file tetap tersimpan, dan viewer tampil lagi saat file dibuka. Tombol "Tampilkan viewer (N file)" muncul di tab bar herdr selama viewer tersembunyi; ada juga perintah palet "Sembunyikan viewer" dan "Tampilkan viewer".
 
 ### Diperbaiki

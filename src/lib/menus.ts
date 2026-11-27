@@ -201,8 +201,16 @@ export const MENTION_LABEL = 'Mention ke agent (Alt+K)';
 const MENTION: MenuItem = { id: 'mention', label: MENTION_LABEL };
 
 /** Right-click inside a viewer (code, rendered markdown or table): the selection or block under the pointer. */
-export function viewerContentMenu(rel: string): MenuModel {
-	return { header: { title: basename(rel) }, items: [MENTION] };
+export function viewerContentMenu(rel: string, ctx: { canCopy: boolean; canSelectAll?: boolean }): MenuModel {
+	return {
+		header: { title: basename(rel) },
+		items: [
+			{ id: 'copy', label: 'Salin', disabled: !ctx.canCopy },
+			...(ctx.canSelectAll ? [{ id: 'selectAll', label: 'Pilih semua' }] : []),
+			SEP,
+			MENTION
+		]
+	};
 }
 
 /** Right-click on a file or folder row of the explorer tree. */

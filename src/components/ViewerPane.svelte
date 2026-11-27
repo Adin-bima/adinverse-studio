@@ -8,6 +8,7 @@ import { viewerContentMenu } from '../lib/menus';
 import { menuPoint, openMenu as openContextMenu } from '../lib/menu-store';
 	import { mentionRange } from '../lib/selection';
 	import { mentionDraft, sendPathToFocusedPane, type MentionDraft } from '../lib/send';
+	import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 	import { copyPath, copyText, joinPath } from '../lib/explorer';
 	import { loadTableView } from '../lib/lazy';
 	import { toast } from '../lib/toast';
@@ -44,6 +45,8 @@ import { menuPoint, openMenu as openContextMenu } from '../lib/menu-store';
 	let mdView = $state<ReturnType<typeof MarkdownView> | null>(null);
 	let codeView = $state<ReturnType<typeof CodeView> | null>(null);
 	let tableView = $state<{
+		hasSelection: () => boolean;
+		copySelection: () => Promise<void>;
 		mentionInfo: () => NonNullable<MentionDraft['table']> | null;
 		pointAtSelection: () => { x: number; y: number } | null;
 	} | null>(null);
@@ -183,8 +186,18 @@ import { menuPoint, openMenu as openContextMenu } from '../lib/menu-store';
 		if (e.defaultPrevented || !tab || t.closest('.vtabs, input, textarea')) return;
 		e.preventDefault();
 		const at = menuPoint(e);
-		openContextMenu(viewerContentMenu(tab.rel), at, (id) => {
-			if (id === 'mention') mentionSelection(at, t);
+		const isTable = tab.mode === 'table';
+		const text = isTable ? '' : (mdView && isMd ? mdView.selectedText() : (codeView?.selectedText() ?? ''));
+		const canCopy = isTable ? !!tableView?.hasSelection() : text !== '';
+		const canSelectAll = !isTable && tab.mode !== 'render' && !!(isMd ? mdView : codeView) && tab.mode !== 'image' && tab.mode !== 'binary';
+		openContextMenu(viewerContentMenu(tab.rel, { canCopy, canSelectAll }), at, (id) => {
+			if (id === 'copy') {
+				if (isTable) void tableView?.copySelection();
+				else void writeText(text).then(() => toast('Disalin'), () => toast('Gagal menyalin'));
+			} else if (id === 'selectAll') {
+				if (isMd) mdView?.selectAll();
+				else codeView?.selectAll();
+			} else if (id === 'mention') mentionSelection(at, t);
 		});
 	}
 

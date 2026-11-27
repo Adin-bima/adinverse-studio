@@ -161,6 +161,19 @@
 		await reload();
 	});
 
+	/** Text of the editor selection, '' when none. */
+	export function selectedText(): string {
+		if (!view) return '';
+		const { from, to } = view.state.selection.main;
+		return from === to ? '' : view.state.sliceDoc(from, to);
+	}
+
+	export function selectAll(): void {
+		if (!view) return;
+		view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } });
+		view.focus();
+	}
+
 	/** Viewport point under the first line of `line`, or null while it is not laid out. */
 	export function pointAtLine(line: number): { x: number; y: number } | null {
 		if (!view) return null;
