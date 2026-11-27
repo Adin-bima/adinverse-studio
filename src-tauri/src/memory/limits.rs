@@ -70,8 +70,9 @@ impl Limits {
             if k == "heavy" || k == "browser" || GateName::parse(k).is_err() {
                 return Err(format!("Gate {k} tidak valid di gateSlots"));
             }
-            if *v > 10 {
-                return Err(format!("Slot gate {k} harus 0 sampai 10"));
+            let max = if k == crate::studio::settings::TOTAL_GATE { 40 } else { 10 };
+            if *v > max {
+                return Err(format!("Slot gate {k} harus 0 sampai {max}"));
             }
         }
         if !(1..=16).contains(&self.queue_max_active) {
@@ -293,5 +294,18 @@ mod tests {
         assert!(with("browser", 1).validate(None).is_err());
         assert!(with("Bad", 1).validate(None).is_err());
         assert!(with("docker", 0).validate(None).is_ok());
+        assert!(with("assistant:total", 40).validate(None).is_ok());
+        assert!(with("assistant:total", 41).validate(None).is_err());
+    }
+
+    #[test]
+    fn load_accepts_assistant_total_12() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join(LIMITS_FILE),
+            br#"{"gateSlots":{"assistant:total":12}}"#,
+        )
+        .unwrap();
+        assert_eq!(Limits::load(dir.path()).gate_slots["assistant:total"], 12);
     }
 }
