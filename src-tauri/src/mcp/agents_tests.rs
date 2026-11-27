@@ -680,6 +680,19 @@ fn claude_env_per_dir() {
 }
 
 #[test]
+fn layered_env_inherits_process_env_and_login_wins() {
+    let get = |e: &[(OsString, OsString)], k: &str| e.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
+    let empty = layered_env(Vec::new());
+    assert_eq!(get(&empty, "PATH"), std::env::var_os("PATH"));
+    #[cfg(unix)]
+    assert_eq!(get(&empty, "HOME"), std::env::var_os("HOME"));
+    let over = layered_env(vec![("PATH".into(), "/login/bin".into()), ("ONLY_LOGIN".into(), "1".into())]);
+    assert_eq!(get(&over, "PATH"), Some(OsString::from("/login/bin")));
+    assert_eq!(over.iter().filter(|(k, _)| k == "PATH").count(), 1);
+    assert_eq!(get(&over, "ONLY_LOGIN"), Some(OsString::from("1")));
+}
+
+#[test]
 fn apply_claude_in_dir_runs_cli_with_env() {
     let d = tempfile::tempdir().unwrap();
     let r = Fake::with_bins(&["claude"])

@@ -531,9 +531,17 @@ pub fn claude_env_for(dir: &Path, home: &Path, base: &[(OsString, OsString)]) ->
     env
 }
 
+/// Process environment with `login` laid over it: a login value wins, process-only vars survive,
+/// so an empty or failed login read still leaves PATH/HOME for the child.
+pub(crate) fn layered_env(login: Vec<(OsString, OsString)>) -> Vec<(OsString, OsString)> {
+    let mut env: Vec<_> = std::env::vars_os().filter(|(k, _)| !login.iter().any(|(l, _)| l == k)).collect();
+    env.extend(login);
+    env
+}
+
 /// Detects and then installs (`install`) or removes our MCP entry in Claude Code's config dir `dir`.
 pub fn apply_claude_in_dir(dir: &Path, ctx: &Ctx, install: bool) -> Result<(), String> {
-    let base = ctx.env.clone().unwrap_or_else(login_env);
+    let base = ctx.env.clone().unwrap_or_else(|| layered_env(login_env()));
     let ctx = ctx.with_env(claude_env_for(dir, &ctx.home, &base));
     let a = agent("claude").ok_or("agent claude tidak ada")?;
     let st = detect_one(a, &ctx);
