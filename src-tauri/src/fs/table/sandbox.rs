@@ -45,7 +45,7 @@ impl Default for Limits {
 }
 
 pub struct Converter {
-    /// Binary that understands `table-convert` (the app itself or `herdr-shell-cli`).
+    /// Binary that understands `table-convert` (the app itself or `adinverse-studio-cli`).
     pub exe: PathBuf,
     /// `<cache>/tables`; one sub-directory per file version.
     pub cache_root: PathBuf,

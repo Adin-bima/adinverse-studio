@@ -148,7 +148,7 @@
 			</fieldset>
 			{#if restart}
 				<div class="banner" role="status">
-					<span>Mulai ulang Herdr Shell untuk menerapkan. Session dan agent tetap berjalan.</span>
+					<span>Mulai ulang Adinverse Studio untuk menerapkan. Session dan agent tetap berjalan.</span>
 					<button class="primary" onclick={onRestart}>Mulai ulang</button>
 				</div>
 				{#if restartError}<p class="error" role="alert">{restartError}</p>{/if}

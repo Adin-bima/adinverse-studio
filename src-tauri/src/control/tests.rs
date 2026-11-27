@@ -155,7 +155,7 @@ fn control_name_per_os() {
     #[cfg(unix)]
     assert!(n.ends_with("control.sock"));
     #[cfg(windows)]
-    assert_eq!(n, "herdr-shell-u");
+    assert_eq!(n, "adinverse-studio-u");
 }
 
 #[test]
@@ -314,4 +314,11 @@ async fn heavy_lease_released_on_client_disconnect() {
         assert!(t.elapsed() < Duration::from_secs(5), "lease not released");
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
+}
+
+#[test]
+#[cfg(not(windows))]
+fn legacy_name_unix() {
+    let n = legacy_control_name("u").unwrap();
+    assert!(n.ends_with("dev.adin.herdr-shell/control.sock"), "{n}");
 }

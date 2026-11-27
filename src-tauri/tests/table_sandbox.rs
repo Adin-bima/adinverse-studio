@@ -1,21 +1,21 @@
-//! Runs the real `table-convert` child (herdr-shell-cli) with a low memory limit. Hostile
+//! Runs the real `table-convert` child (adinverse-studio-cli) with a low memory limit. Hostile
 //! files are only ever parsed by that child, never by this test process.
 
 use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use herdr_shell_lib::fs::table::cache::{SortReq, TableCache, ViewReq};
-use herdr_shell_lib::fs::table::sandbox::{Converter, Limits};
-use herdr_shell_lib::fs::table::source::Source;
-use herdr_shell_lib::fs::table::{SHEET_FAILED, TRUNCATED_NOTE};
+use adinverse_studio_lib::fs::table::cache::{SortReq, TableCache, ViewReq};
+use adinverse_studio_lib::fs::table::sandbox::{Converter, Limits};
+use adinverse_studio_lib::fs::table::source::Source;
+use adinverse_studio_lib::fs::table::{SHEET_FAILED, TRUNCATED_NOTE};
 
 /// Enough for small honest files (the child starts under 32 MiB), far below any bomb.
 const TEST_MEM: u64 = 64 * 1024 * 1024;
 
 fn converter(cache: &Path) -> Converter {
     Converter {
-        exe: PathBuf::from(env!("CARGO_BIN_EXE_herdr-shell-cli")),
+        exe: PathBuf::from(env!("CARGO_BIN_EXE_adinverse-studio-cli")),
         cache_root: cache.to_path_buf(),
         limits: Limits { mem_bytes: TEST_MEM, cpu_secs: 10, wall: Duration::from_secs(20) },
         cache_cap: 500 * 1024 * 1024,

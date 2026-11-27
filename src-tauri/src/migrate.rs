@@ -9,7 +9,6 @@ use std::time::{Duration, SystemTime};
 
 pub const MARKER: &str = "migrated-from-herdr-shell.json";
 
-const LEGACY_IDENTIFIER: &str = "dev.adin.herdr-shell";
 const TEMP_INFIX: &str = ".migrating-";
 // A peer process still copying keeps its temp dir fresh; only older ones are stale.
 const STALE_AFTER: Duration = Duration::from_secs(10 * 60);
@@ -27,7 +26,7 @@ pub enum Outcome {
 }
 
 pub fn legacy_data_dir() -> Option<PathBuf> {
-    dirs::data_dir().map(|d| d.join(LEGACY_IDENTIFIER))
+    dirs::data_dir().map(|d| d.join(crate::control::LEGACY_IDENTIFIER))
 }
 
 fn read_marker(new: &Path) -> Option<serde_json::Value> {

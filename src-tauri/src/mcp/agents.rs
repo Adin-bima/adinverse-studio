@@ -1,4 +1,4 @@
-//! Registers the `herdr-shell` MCP server in coding-agent CLIs. One table entry per agent;
+//! Registers the `adinverse-studio` MCP server in coding-agent CLIs. One table entry per agent;
 //! detection and changes go through the agent's own CLI when it has one, else through its
 //! config file (only our entry is touched), else the user copies a snippet.
 
@@ -9,7 +9,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-pub const SERVER: &str = "herdr-shell";
+pub const SERVER: &str = "adinverse-studio";
 /// Whole detection, login shell included.
 pub const DETECT_BUDGET: Duration = Duration::from_secs(8);
 /// One detection probe.
@@ -38,11 +38,11 @@ pub trait Runner: Sync {
 
 #[derive(Debug, Clone, Copy)]
 pub enum Format {
-    /// `{"mcpServers": {"herdr-shell": {"command", "args"}}}` (Cursor, Gemini, most others).
+    /// `{"mcpServers": {"adinverse-studio": {"command", "args"}}}` (Cursor, Gemini, most others).
     McpServers,
-    /// opencode: `{"mcp": {"herdr-shell": {"type": "local", "command": [..], "enabled": true}}}`.
+    /// opencode: `{"mcp": {"adinverse-studio": {"type": "local", "command": [..], "enabled": true}}}`.
     Opencode,
-    /// Codex `config.toml`: `[mcp_servers.herdr-shell]`.
+    /// Codex `config.toml`: `[mcp_servers.adinverse-studio]`.
     CodexToml,
 }
 
@@ -293,7 +293,7 @@ fn opencode_entry(cmd: &str) -> Value {
     json!({ "type": "local", "command": [cmd, "mcp"], "enabled": true })
 }
 
-/// `claude mcp get herdr-shell`: exit 0 lists the server, else "No MCP server named …".
+/// `claude mcp get adinverse-studio`: exit 0 lists the server, else "No MCP server named …".
 pub fn parse_claude_get(o: &Output) -> Probe {
     if o.code == Some(0) {
         let field = |k: &str| {
@@ -314,7 +314,7 @@ pub fn claude_scope(o: &Output) -> Option<&'static str> {
     ["local", "project", "user"].into_iter().find(|s| line.starts_with(s))
 }
 
-/// `codex mcp get herdr-shell --json`: exit 0 prints the server as JSON.
+/// `codex mcp get adinverse-studio --json`: exit 0 prints the server as JSON.
 pub fn parse_codex_get(o: &Output) -> Probe {
     if o.code == Some(0) {
         let v: Option<Value> = o.stdout.find('{').and_then(|i| serde_json::from_str(&o.stdout[i..]).ok());
@@ -665,7 +665,7 @@ fn backup_once(real: &Path) -> Result<(), String> {
 
 pub fn backup_path(p: &Path) -> PathBuf {
     let mut s = p.as_os_str().to_os_string();
-    s.push(".herdr-shell.bak");
+    s.push(".adinverse-studio.bak");
     PathBuf::from(s)
 }
 
@@ -706,7 +706,7 @@ fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
 
 pub fn tmp_path(p: &Path) -> PathBuf {
     let mut s = p.as_os_str().to_os_string();
-    s.push(".herdr-shell.tmp");
+    s.push(".adinverse-studio.tmp");
     PathBuf::from(s)
 }
 

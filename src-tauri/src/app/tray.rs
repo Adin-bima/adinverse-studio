@@ -99,7 +99,7 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
 
     let autostart_handle = autostart.clone();
     let mut builder = TrayIconBuilder::with_id("main")
-        .tooltip("Herdr Shell")
+        .tooltip("Adinverse Studio")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| match event.id.as_ref() {

@@ -192,7 +192,7 @@ pub async fn notify(title: String, body: Option<String>, ctx: &McpCtx) -> Result
 async fn notify_direct(title: String, body: String) -> Result<(), String> {
     tokio::task::spawn_blocking(move || {
         notify_rust::Notification::new()
-            .appname("herdr-shell")
+            .appname("adinverse-studio")
             .summary(&title)
             .body(&body)
             .show()
@@ -205,7 +205,7 @@ async fn notify_direct(title: String, body: String) -> Result<(), String> {
 
 #[cfg(not(target_os = "linux"))]
 async fn notify_direct(_title: String, _body: String) -> Result<(), String> {
-    Err("GUI tidak jalan; notifikasi butuh Herdr Shell terbuka".into())
+    Err("GUI tidak jalan; notifikasi butuh Adinverse Studio terbuka".into())
 }
 
 /// GB with one decimal as a JSON number.
@@ -267,7 +267,7 @@ pub async fn wait_for_capacity(expect_mb: u64, timeout_s: u64, ctx: &McpCtx) -> 
     if let Some(mut conn) = control::connect(&ctx.control).await {
         match gui_capacity(&mut conn, expect_mb, timeout_s).await {
             Ok(v) => return Ok(v),
-            Err(e) => eprintln!("herdr-shell mcp: {e}; memakai gerbang lokal"),
+            Err(e) => eprintln!("adinverse-studio mcp: {e}; memakai gerbang lokal"),
         }
     }
     let mut sampler = LocalSampler::new(ctx.fake_avail_mb);

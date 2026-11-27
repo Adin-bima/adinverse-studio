@@ -731,7 +731,7 @@ mod tests {
     }
 
     /// Release-mode timings: `cargo test --release --lib fs::table::cache::tests::perf_million_rows -- --ignored --nocapture`.
-    /// The xlsx part needs the app binary (`table-convert` child): `HERDR_PERF_EXE`, default `target/debug/herdr-shell`.
+    /// The xlsx part needs the app binary (`table-convert` child): `HERDR_PERF_EXE`, default `target/debug/adinverse-studio`.
     #[test]
     #[ignore]
     fn perf_million_rows() {
@@ -788,7 +788,7 @@ mod tests {
 
         let exe = std::env::var_os("HERDR_PERF_EXE")
             .map(PathBuf::from)
-            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("target/debug/herdr-shell"));
+            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("target/debug/adinverse-studio"));
         let (mut open_x, mut page_x) = (None, None);
         if exe.exists() {
             let xl = d.path().join("wide.xlsx");

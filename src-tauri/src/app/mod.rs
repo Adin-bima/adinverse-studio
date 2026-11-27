@@ -83,7 +83,7 @@ mod actionable {
         on_action: impl FnOnce(&str) + Send + 'static,
     ) -> bool {
         let mut n = notify_rust::Notification::new();
-        n.appname("herdr-shell").summary(&title).body(&body);
+        n.appname("adinverse-studio").summary(&title).body(&body);
         if !take_slot() {
             // D-Bus is synchronous: keep the caller (often an async worker) free.
             tauri::async_runtime::spawn_blocking(move || {
@@ -287,7 +287,7 @@ impl ReminderDesktopNotifier {
         #[cfg(target_os = "linux")]
         {
             let _ = notify_rust::Notification::new()
-                .appname("herdr-shell")
+                .appname("adinverse-studio")
                 .summary(title)
                 .body(body)
                 .show();

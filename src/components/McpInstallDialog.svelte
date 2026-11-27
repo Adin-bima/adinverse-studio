@@ -79,7 +79,7 @@
 			results = resultsById(res);
 			busy = false;
 			if (res.every((r) => r.ok)) {
-				toast('MCP Herdr Shell diperbarui');
+				toast('MCP Adinverse Studio diperbarui');
 				close();
 				return;
 			}
@@ -107,7 +107,7 @@
 </script>
 
 <dialog bind:this={dialog} class="dialog ui-zoom" aria-labelledby="{uid}-title" aria-busy={busy || detecting} oncancel={onDialogCancel}>
-	<h2 id="{uid}-title" class="title">Pasang MCP Herdr Shell</h2>
+	<h2 id="{uid}-title" class="title">Pasang MCP Adinverse Studio</h2>
 	<p class="live" role="status">{live}</p>
 	{#if data}
 		<p class="cmd">Perintah: <code>{data.command} mcp</code></p>

@@ -77,7 +77,7 @@ pub enum QueueCmd {
 }
 
 #[derive(Debug, Parser)]
-#[command(name = "herdr-shell", version)]
+#[command(name = "adinverse-studio", version)]
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
@@ -113,8 +113,8 @@ mod tests {
 
     #[test]
     fn gui_when_no_subcommand() {
-        assert!(parse_cli(&argv(&["herdr-shell"])).is_none());
-        assert!(parse_cli(&argv(&["herdr-shell", "--minimized"])).is_none());
+        assert!(parse_cli(&argv(&["adinverse-studio"])).is_none());
+        assert!(parse_cli(&argv(&["adinverse-studio", "--minimized"])).is_none());
     }
 
     #[test]
@@ -136,7 +136,7 @@ mod tests {
     fn non_utf8_paths_survive_parsing() {
         use std::os::unix::ffi::OsStringExt;
         let bad = OsString::from_vec(b"/tmp/\xff\xfe.xlsx".to_vec());
-        let mut a = argv(&["herdr-shell", "table-convert", "--in"]);
+        let mut a = argv(&["adinverse-studio", "table-convert", "--in"]);
         a.push(bad.clone());
         a.extend(argv(&["--sheet", "names", "--out", "/tmp/o"]));
         match parse_cli(&a) {
@@ -144,19 +144,19 @@ mod tests {
             _ => panic!(),
         }
         // a non-UTF-8 first argument is not a subcommand: the GUI starts instead of a panic
-        assert!(parse_cli(&[OsString::from("herdr-shell"), bad]).is_none());
+        assert!(parse_cli(&[OsString::from("adinverse-studio"), bad]).is_none());
     }
 
     #[test]
     fn remind_and_heavy_parse() {
-        match parse_cli(&argv(&["herdr-shell", "remind", "--at", "+30m", "cek build"])) {
+        match parse_cli(&argv(&["adinverse-studio", "remind", "--at", "+30m", "cek build"])) {
             Some(Cmd::Remind(a)) => {
                 assert_eq!(a.at.as_deref(), Some("+30m"));
                 assert_eq!(a.message.as_deref(), Some("cek build"));
             }
             _ => panic!(),
         }
-        match parse_cli(&argv(&["herdr-shell", "heavy", "--expect", "3000", "--", "pnpm", "test", "--run"])) {
+        match parse_cli(&argv(&["adinverse-studio", "heavy", "--expect", "3000", "--", "pnpm", "test", "--run"])) {
             Some(Cmd::Heavy(h)) => {
                 assert_eq!(h.expect, Some(3000));
                 assert_eq!(h.cmd, ["pnpm", "test", "--run"]);
@@ -164,10 +164,10 @@ mod tests {
             _ => panic!(),
         }
         assert!(matches!(
-            parse_cli(&argv(&["herdr-shell", "queue", "cancel", "t1"])),
+            parse_cli(&argv(&["adinverse-studio", "queue", "cancel", "t1"])),
             Some(Cmd::Queue(QueueCmd::Cancel { .. }))
         ));
-        match parse_cli(&argv(&["herdr-shell", "table-convert", "--in", "a.xlsx", "--sheet", "2", "--out", "/tmp/o"])) {
+        match parse_cli(&argv(&["adinverse-studio", "table-convert", "--in", "a.xlsx", "--sheet", "2", "--out", "/tmp/o"])) {
             Some(Cmd::TableConvert(t)) => {
                 assert_eq!(t.sheet, crate::fs::table::convert::SheetSel::Index(2));
                 assert_eq!(t.max_mem, None);

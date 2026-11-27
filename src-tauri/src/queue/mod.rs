@@ -22,7 +22,7 @@ pub const NOT_RUNNING_MESSAGE: &str = "antrian belum berjalan";
 
 /// A corrupt `queue.json` is never read as empty: agents of tasks it listed may still run.
 pub const CORRUPT_MESSAGE: &str =
-    "File antrian rusak (queue.json): buka Herdr Shell lalu lanjutkan antrian untuk memulihkannya";
+    "File antrian rusak (queue.json): buka Adinverse Studio lalu lanjutkan antrian untuk memulihkannya";
 
 pub fn not_found_message(id: &str) -> String {
     format!("Task {id} tidak ditemukan")

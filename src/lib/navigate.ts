@@ -36,7 +36,7 @@ export async function jumpToAgent(row: Pick<AgentRow, 'session' | 'workspaceId' 
 }
 
 /** Asks the terminal of `session` to take keyboard focus (it may already be the visible one). */
-export const FOCUS_TERMINAL = 'herdr-shell:focus-terminal';
+export const FOCUS_TERMINAL = 'studio:focus-terminal';
 
 /** Session tab, space and pane of `ref`, then keyboard focus in its terminal. */
 export async function openPane(ref: PaneRef): Promise<void> {

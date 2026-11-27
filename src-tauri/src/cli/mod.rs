@@ -152,7 +152,7 @@ pub async fn run_remind(args: &RemindArgs, ctx: &CliCtx) -> Result<String, Strin
         };
     }
     let (Some(at), Some(message)) = (&args.at, &args.message) else {
-        return Err("Pakai: herdr-shell remind --at <waktu> <pesan>  atau  remind --cancel <id>".into());
+        return Err("Pakai: adinverse-studio remind --at <waktu> <pesan>  atau  remind --cancel <id>".into());
     };
     let at = when::parse_when(at, ctx.now)?;
     let origin = store::origin_from_env(&ctx.env);
