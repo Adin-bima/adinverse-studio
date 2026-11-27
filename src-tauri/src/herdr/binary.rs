@@ -71,6 +71,42 @@ pub fn resolve_bin() -> Result<HerdrBin, HerdrError> {
     Err(HerdrError::NotFound("herdr tidak ditemukan di PATH login shell".into()))
 }
 
+/// Versi dari keluaran `herdr --version` (`herdr 0.8.0`).
+pub fn parse_herdr_version(out: &str) -> Option<&str> {
+    let mut it = out.split_whitespace();
+    (it.next()? == "herdr").then(|| it.next()).flatten()
+}
+
+/// Menjalankan `herdr --version` (batas 2 detik); `None` bila binary hilang atau gagal.
+pub fn herdr_version() -> Option<String> {
+    use std::io::Read;
+    use std::time::{Duration, Instant};
+    let bin = resolve_bin().ok()?;
+    let mut child = std::process::Command::new(&bin.path)
+        .arg("--version")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        match child.try_wait().ok()? {
+            Some(st) if st.success() => break,
+            Some(_) => return None,
+            None if Instant::now() >= deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+            None => std::thread::sleep(Duration::from_millis(20)),
+        }
+    }
+    let mut text = String::new();
+    child.stdout.take()?.read_to_string(&mut text).ok()?;
+    parse_herdr_version(&text).map(str::to_owned)
+}
+
 impl HerdrBin {
     pub fn login_command(&self, args: &[&str], cwd: &Path) -> CommandBuilder {
         #[cfg(windows)]
@@ -104,6 +140,18 @@ impl HerdrBin {
             }
         }
         cmd
+    }
+}
+
+#[cfg(test)]
+mod version_tests {
+    use super::*;
+
+    #[test]
+    fn parses_version_line() {
+        assert_eq!(parse_herdr_version("herdr 0.8.0\n"), Some("0.8.0"));
+        assert_eq!(parse_herdr_version("other 1.0"), None);
+        assert_eq!(parse_herdr_version(""), None);
     }
 }
 

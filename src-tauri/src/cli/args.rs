@@ -89,17 +89,54 @@ fn is_cli_word(word: &str) -> bool {
     META.contains(&word) || Cli::command().get_subcommands().any(|c| c.get_name() == word)
 }
 
+const DEFAULT_BIN: &str = "adinverse-studio-cli";
+
+fn is_version_flag(word: &str) -> bool {
+    word == "--version" || word == "-V"
+}
+
+/// `{bin} {app}` lalu baris engine; `herdr` None bila binary tidak ditemukan.
+pub fn version_text(bin: &str, app: &str, herdr: Option<&str>) -> String {
+    match herdr {
+        Some(v) => format!("{bin} {app}\nengine: herdr {v}"),
+        None => format!("{bin} {app}\nengine: herdr tidak ditemukan"),
+    }
+}
+
+fn bin_name(argv: &[OsString]) -> String {
+    argv.first()
+        .map(std::path::Path::new)
+        .and_then(|p| p.file_stem())
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(DEFAULT_BIN)
+        .to_string()
+}
+
+fn print_version(argv: &[OsString]) -> ! {
+    let herdr = crate::herdr::herdr_version();
+    println!("{}", version_text(&bin_name(argv), env!("CARGO_PKG_VERSION"), herdr.as_deref()));
+    std::process::exit(0)
+}
+
 /// `None` bila argv[1] bukan subperintah atau help/version (GUI). Help dan version dicetak
 /// clap lalu proses keluar dengan 0; salah parse keluar dengan 2.
 pub fn parse_cli(argv: &[OsString]) -> Option<Cmd> {
-    if !is_cli_word(argv.get(1)?.to_str()?) {
+    let first = argv.get(1)?.to_str()?;
+    if !is_cli_word(first) {
         return None;
+    }
+    if is_version_flag(first) {
+        print_version(argv);
     }
     Some(Cli::parse_from(argv).cmd)
 }
 
 /// Untuk binary konsol: selalu CLI, tanpa argumen clap menampilkan error/usage dan keluar.
 pub fn parse_cli_or_exit(argv: &[OsString]) -> Cmd {
+    if argv.get(1).and_then(|a| a.to_str()).is_some_and(is_version_flag) {
+        print_version(argv);
+    }
     Cli::parse_from(argv).cmd
 }
 
@@ -109,6 +146,27 @@ mod tests {
 
     fn argv(a: &[&str]) -> Vec<OsString> {
         a.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn version_text_with_herdr() {
+        assert_eq!(
+            version_text("adinverse-studio-cli", "0.4.0-alpha.1", Some("0.8.0")),
+            "adinverse-studio-cli 0.4.0-alpha.1\nengine: herdr 0.8.0"
+        );
+    }
+
+    #[test]
+    fn version_text_without_herdr() {
+        let t = version_text("adinverse-studio-cli", "0.4.0-alpha.1", None);
+        assert_eq!(t.lines().nth(1), Some("engine: herdr tidak ditemukan"));
+    }
+
+    #[test]
+    fn bin_name_uses_file_stem_with_fallback() {
+        assert_eq!(bin_name(&argv(&["/usr/bin/adinverse-studio-cli"])), "adinverse-studio-cli");
+        assert_eq!(bin_name(&argv(&["C:/x/adinverse-studio.exe"])), "adinverse-studio");
+        assert_eq!(bin_name(&[]), "adinverse-studio-cli");
     }
 
     #[test]
