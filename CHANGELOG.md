@@ -2,6 +2,11 @@
 
 Semua perubahan penting pada Herdr Shell dicatat di sini. Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 
+## [0.3.0-alpha.3] - 2026-11-27
+
+### Ditambahkan
+- Seret file atau folder dari file manager ke terminal, atau tempel file yang disalin dan screenshot dari clipboard (`Ctrl+Shift+V`): yang diketik adalah path-nya (terkutip untuk shell), bukan isinya. Screenshot disimpan sebagai PNG di folder cache aplikasi dan dibersihkan otomatis.
+
 ## [0.3.0-alpha.2] - 2026-11-27
 
 ### Diperbaiki

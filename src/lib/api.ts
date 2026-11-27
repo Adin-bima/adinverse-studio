@@ -283,3 +283,7 @@ export async function openExternal(url: string) {
 		toast('Gagal membuka link');
 	}
 }
+
+/** Clipboard as the terminal paste sees it; a screenshot is saved as a PNG and given by path. */
+export const clipboardPasteSnapshot = () =>
+	invoke<{ files: string[]; text: string | null; image: string | null }>('clipboard_paste_snapshot');

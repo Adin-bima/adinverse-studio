@@ -329,3 +329,14 @@ Pengukuran otomatis (Linux, release; xlsx lewat child `table-convert` dari build
 | Task antrian di kedua session: panel hanya merinci task tab aktif; sesi lain hanya `N jalan dari sesi lain` / `N dari sesi lain menunggu`, tanpa judul, tempat, atau nama session | belum | belum | belum |
 | Cek sebaliknya: pindah ke tab lain, task yang tadi disensor kini terinci dan yang tadi terinci tersensor | belum | belum | belum |
 | Posisi antre task sendiri global dengan `(N dari sesi lain di depan)`; badge "Antrian" menampilkan `N sesi lain` bila hanya sesi lain yang sibuk; baris beban memori dan slot heavy tidak menyebut nama session lain | belum | belum | belum |
+
+## Seret dan tempel file ke terminal
+
+| Skenario | Linux | macOS | Windows |
+| --- | --- | --- | --- |
+| Seret satu file dari Nautilus ke terminal: path absolut diketik di pane aktif (tanpa Enter, spasi di akhir), terminal tersorot saat diseret | belum | belum | belum |
+| Seret beberapa file/folder, salah satunya bernama dengan spasi dan tanda kutip: semua path terkutip benar dan dipisah spasi | belum | belum | belum |
+| Seret file ke area di luar terminal (sidebar, viewer): tidak ada yang diketik; tab viewer dan urutan sidebar tetap bisa diseret/diubah | belum | belum | belum |
+| Salin file di Nautilus lalu `Ctrl+Shift+V` di terminal: path file terketik, bukan URI | belum | belum | belum |
+| Salin screenshot ke clipboard lalu `Ctrl+Shift+V`: path `paste-YYYYMMDD-HHMMSS.png` di folder cache terketik dan file berisi gambarnya | belum | belum | belum |
+| Tempel teks biasa (`Ctrl+Shift+V` dan menu klik kanan "Tempel"): perilaku sama seperti sebelumnya, termasuk bracketed paste | belum | belum | belum |
