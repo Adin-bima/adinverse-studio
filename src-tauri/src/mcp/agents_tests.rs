@@ -8,6 +8,7 @@ struct Fake {
     replies: Vec<(String, Result<Output, String>)>,
     calls: Mutex<Vec<String>>,
     timeouts: Mutex<Vec<Duration>>,
+    envs: Mutex<Vec<Option<Vec<(OsString, OsString)>>>>,
 }
 
 impl Fake {
@@ -27,7 +28,8 @@ impl Runner for Fake {
     fn which(&self, name: &str) -> Option<PathBuf> {
         self.bins.contains(&name).then(|| PathBuf::from(format!("/bin/{name}")))
     }
-    fn run(&self, program: &Path, args: &[OsString], t: Duration) -> Result<Output, String> {
+    fn run_env(&self, program: &Path, args: &[OsString], t: Duration, env: Option<&[(OsString, OsString)]>) -> Result<Output, String> {
+        self.envs.lock().unwrap().push(env.map(|e| e.to_vec()));
         let mut call = program.file_name().unwrap().to_string_lossy().into_owned();
         for a in args {
             call.push(' ');
@@ -664,4 +666,32 @@ fn each_agent_gets_a_fresh_deadline() {
     assert!(res.iter().all(|c| c.ok), "{res:?}");
     let probe_timeout = r.timeouts.lock().unwrap()[0];
     assert!(probe_timeout > Duration::from_secs(1), "{probe_timeout:?}");
+}
+
+#[test]
+fn claude_env_per_dir() {
+    let home = Path::new("/h");
+    let base = vec![(OsString::from("A"), OsString::from("1")), (OsString::from("CLAUDE_CONFIG_DIR"), OsString::from("/old"))];
+    let def = claude_env_for(&home.join(".claude"), home, &base);
+    assert_eq!(def, vec![(OsString::from("A"), OsString::from("1"))]);
+    let other = claude_env_for(Path::new("/x/cfg"), home, &base);
+    assert!(other.contains(&(OsString::from("CLAUDE_CONFIG_DIR"), OsString::from("/x/cfg"))));
+    assert_eq!(other.iter().filter(|(k, _)| k == "CLAUDE_CONFIG_DIR").count(), 1);
+}
+
+#[test]
+fn apply_claude_in_dir_runs_cli_with_env() {
+    let d = tempfile::tempdir().unwrap();
+    let r = Fake::with_bins(&["claude"])
+        .reply("claude mcp remove --scope user adinverse-studio", 0, "", "")
+        .reply(&format!("claude mcp add --scope user adinverse-studio -- {CMD} mcp"), 0, "", "")
+        .reply("claude mcp get adinverse-studio", 1, "", CLAUDE_NONE);
+    let c = ctx(d.path(), &r).with_env(Vec::new());
+    apply_claude_in_dir(Path::new("/x/cfg"), &c, true).unwrap();
+    assert!(r.calls().contains(&format!("claude mcp add --scope user adinverse-studio -- {CMD} mcp")));
+    let envs = r.envs.lock().unwrap();
+    assert!(!envs.is_empty());
+    for e in envs.iter() {
+        assert_eq!(e.as_deref(), Some(&[(OsString::from("CLAUDE_CONFIG_DIR"), OsString::from("/x/cfg"))][..]));
+    }
 }

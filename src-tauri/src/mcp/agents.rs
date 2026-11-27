@@ -37,7 +37,12 @@ pub struct Output {
 /// Finds and runs agent CLIs. Tests use a fake.
 pub trait Runner: Sync {
     fn which(&self, name: &str) -> Option<PathBuf>;
-    fn run(&self, program: &Path, args: &[OsString], timeout: Duration) -> Result<Output, String>;
+    /// Runs `program`. `env`, when given, is the whole environment of the child; otherwise the
+    /// runner's own.
+    fn run_env(&self, program: &Path, args: &[OsString], timeout: Duration, env: Option<&[(OsString, OsString)]>) -> Result<Output, String>;
+    fn run(&self, program: &Path, args: &[OsString], timeout: Duration) -> Result<Output, String> {
+        self.run_env(program, args, timeout, None)
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -231,21 +236,28 @@ pub struct Ctx<'a> {
     pub deadline: Instant,
     /// The server name this run detects, installs or removes.
     pub server: &'a str,
+    /// Whole environment for agent CLI runs; `None` keeps the runner's own.
+    pub env: Option<Vec<(OsString, OsString)>>,
 }
 
 impl<'a> Ctx<'a> {
     pub fn new(home: PathBuf, runner: &'a dyn Runner, cmd: PathBuf, deadline: Instant) -> Self {
-        Self { home, runner, cmd, deadline, server: SERVER }
+        Self { home, runner, cmd, deadline, server: SERVER, env: None }
+    }
+
+    /// The same context running agent CLIs with `env`.
+    pub fn with_env(&self, env: Vec<(OsString, OsString)>) -> Ctx<'a> {
+        Ctx { env: Some(env), ..self.with_deadline(self.deadline) }
     }
 
     /// The same context with another deadline.
     pub fn with_deadline(&self, deadline: Instant) -> Ctx<'a> {
-        Ctx { home: self.home.clone(), runner: self.runner, cmd: self.cmd.clone(), deadline, server: self.server }
+        Ctx { home: self.home.clone(), runner: self.runner, cmd: self.cmd.clone(), deadline, server: self.server, env: self.env.clone() }
     }
 
     /// The same context for another server name.
     pub fn for_server(&self, server: &'a str) -> Ctx<'a> {
-        Ctx { home: self.home.clone(), runner: self.runner, cmd: self.cmd.clone(), deadline: self.deadline, server }
+        Ctx { home: self.home.clone(), runner: self.runner, cmd: self.cmd.clone(), deadline: self.deadline, server, env: self.env.clone() }
     }
 
     fn probe_timeout(&self) -> Duration {
@@ -412,7 +424,7 @@ pub fn detect_one(a: &Agent, ctx: &Ctx) -> AgentState {
             st.via = Via::Cli;
             let cli = a.cli.as_ref().expect("cli method");
             st.detail = format!("{} {}", bin.display(), args(cli.get, ctx.server).iter().map(|w| w.to_string_lossy()).collect::<Vec<_>>().join(" "));
-            let probe = match ctx.runner.run(&bin, &args(cli.get, ctx.server), ctx.probe_timeout()) {
+            let probe = match ctx.runner.run_env(&bin, &args(cli.get, ctx.server), ctx.probe_timeout(), ctx.env.as_deref()) {
                 Ok(o) => (cli.parse_get)(&o),
                 Err(e) => Probe::Failed(e),
             };
@@ -473,13 +485,13 @@ pub fn apply_one(a: &Agent, ctx: &Ctx, install: bool) -> Result<(), String> {
         Method::Cli(bin) => {
             let cli = a.cli.as_ref().expect("cli method");
             // Reinstall replaces a stale registration; the removal result does not matter.
-            let removed = ctx.runner.run(&bin, &args(cli.remove, ctx.server), APPLY_TIMEOUT);
+            let removed = ctx.runner.run_env(&bin, &args(cli.remove, ctx.server), APPLY_TIMEOUT, ctx.env.as_deref());
             if !install {
                 let o = removed?;
                 if o.code == Some(0) {
                     return Ok(());
                 }
-                let Ok(g) = ctx.runner.run(&bin, &args(cli.get, ctx.server), PROBE_TIMEOUT) else { return Err(command_error(&o)) };
+                let Ok(g) = ctx.runner.run_env(&bin, &args(cli.get, ctx.server), PROBE_TIMEOUT, ctx.env.as_deref()) else { return Err(command_error(&o)) };
                 // Already gone counts as removed.
                 if (cli.parse_get)(&g) == Probe::Absent {
                     return Ok(());
@@ -491,13 +503,13 @@ pub fn apply_one(a: &Agent, ctx: &Ctx, install: bool) -> Result<(), String> {
                 if argv.is_empty() {
                     return Err(command_error(&o));
                 }
-                let o2 = ctx.runner.run(&bin, &argv, APPLY_TIMEOUT)?;
+                let o2 = ctx.runner.run_env(&bin, &argv, APPLY_TIMEOUT, ctx.env.as_deref())?;
                 return if o2.code == Some(0) { Ok(()) } else { Err(command_error(&o2)) };
             }
             let mut argv = args(cli.add, ctx.server);
             argv.push(ctx.cmd.clone().into_os_string());
             argv.push("mcp".into());
-            let o = ctx.runner.run(&bin, &argv, APPLY_TIMEOUT)?;
+            let o = ctx.runner.run_env(&bin, &argv, APPLY_TIMEOUT, ctx.env.as_deref())?;
             if o.code == Some(0) { Ok(()) } else { Err(command_error(&o)) }
         }
         Method::File(path) => {
@@ -505,6 +517,30 @@ pub fn apply_one(a: &Agent, ctx: &Ctx, install: bool) -> Result<(), String> {
             edit_config(ctx, &path, format, install)
         }
     }
+}
+
+const CLAUDE_DIR_VAR: &str = "CLAUDE_CONFIG_DIR";
+
+/// Environment for running `claude` against config dir `dir`: the default `~/.claude` needs no
+/// `CLAUDE_CONFIG_DIR` (and drops an inherited one); another dir sets it.
+pub fn claude_env_for(dir: &Path, home: &Path, base: &[(OsString, OsString)]) -> Vec<(OsString, OsString)> {
+    let mut env: Vec<_> = base.iter().filter(|(k, _)| k != CLAUDE_DIR_VAR).cloned().collect();
+    if !crate::studio::config_dirs::is_default_dir(home, dir) {
+        env.push((CLAUDE_DIR_VAR.into(), dir.as_os_str().to_os_string()));
+    }
+    env
+}
+
+/// Detects and then installs (`install`) or removes our MCP entry in Claude Code's config dir `dir`.
+pub fn apply_claude_in_dir(dir: &Path, ctx: &Ctx, install: bool) -> Result<(), String> {
+    let base = ctx.env.clone().unwrap_or_else(login_env);
+    let ctx = ctx.with_env(claude_env_for(dir, &ctx.home, &base));
+    let a = agent("claude").ok_or("agent claude tidak ada")?;
+    let st = detect_one(a, &ctx);
+    if st.status == Status::NotFound {
+        return Err(format!("{} tidak ditemukan", a.label));
+    }
+    apply_one(a, &ctx, install)
 }
 
 /// Like [`apply_all`], but with `blocked` (no usable command) installs fail with that reason
@@ -825,9 +861,13 @@ impl Runner for SystemRunner {
         which_in(name, &self.path_var()?)
     }
 
-    fn run(&self, program: &Path, args: &[OsString], timeout: Duration) -> Result<Output, String> {
+    fn run_env(&self, program: &Path, args: &[OsString], timeout: Duration, env: Option<&[(OsString, OsString)]>) -> Result<Output, String> {
         let mut c = std::process::Command::new(program);
-        c.args(args).envs(self.env.iter().map(|(k, v)| (k, v))).current_dir(&self.cwd);
+        c.args(args).current_dir(&self.cwd);
+        match env {
+            Some(e) => c.env_clear().envs(e.iter().map(|(k, v)| (k, v))),
+            None => c.envs(self.env.iter().map(|(k, v)| (k, v))),
+        };
         let name = program.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         match run_bounded(c, timeout) {
             Ok(r) => Ok(Output {
