@@ -88,6 +88,7 @@
 	import StatusBar from './components/StatusBar.svelte';
 	import QueuePanel from './components/QueuePanel.svelte';
 	import ErrorScreen from './components/ErrorScreen.svelte';
+	import MigrationScreen from './components/MigrationScreen.svelte';
 	import ContextMenu from './components/ContextMenu.svelte';
 	import ConfirmDialog from './components/ConfirmDialog.svelte';
 	import type SettingsDialogT from './components/SettingsDialog.svelte';
@@ -116,7 +117,7 @@
 
 	const platform = navigator.platform.startsWith('Mac') ? 'mac' : 'other';
 
-	let phase = $state<'loading' | 'ready' | 'error'>('loading');
+	let phase = $state<'loading' | 'ready' | 'error' | 'migration'>('loading');
 	let loadError = $state('');
 	// Tabs that were visible at least once. Their terminal stays mounted.
 	let shown = $state<string[]>([]);
@@ -364,6 +365,10 @@
 	async function load() {
 		phase = 'loading';
 		try {
+			if ((await api.migrationStatus()) === 'legacyRunning') {
+				phase = 'migration';
+				return;
+			}
 			const [p, list] = await Promise.all([api.loadPersisted(), api.listSessions()]);
 			restore(p, list);
 			// Zoom first, so terminals take their first fit at the restored zoom.
@@ -633,7 +638,9 @@
 />
 <svelte:document onvisibilitychange={onHide} />
 
-{#if phase === 'error'}
+{#if phase === 'migration'}
+	<MigrationScreen onRetry={load} />
+{:else if phase === 'error'}
 	<ErrorScreen message={loadError} onRetry={load} />
 {:else}
 	<!-- Terminal must never sit inside a `.ui-zoom` ancestor (xterm scales by font size, not CSS zoom);

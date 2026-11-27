@@ -129,6 +129,54 @@ fn temp_path(new: &Path) -> PathBuf {
     new.with_file_name(name)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Startup {
+    Ready(Outcome),
+    LegacyRunning,
+}
+
+/// Migrates unless the legacy app is still running (its files may be mid-write).
+/// Once the marker exists the legacy app is irrelevant.
+pub fn prepare(old: &Path, new: &Path, legacy_alive: impl Fn() -> bool) -> io::Result<Startup> {
+    if !new.join(MARKER).exists() && legacy_alive() {
+        return Ok(Startup::LegacyRunning);
+    }
+    migrate_dir(old, new).map(Startup::Ready)
+}
+
+/// True when a legacy "Herdr Shell" GUI answers a ping on its control socket.
+pub fn legacy_alive() -> bool {
+    use crate::control::{client, proto::Request};
+    use std::time::Duration;
+    let Some(name) = crate::control::legacy_control_name(&crate::control::current_user()) else {
+        return false;
+    };
+    let ping = async move {
+        let Some(mut conn) = client::connect(&name).await else {
+            return false;
+        };
+        client::request_timeout(&mut conn, &Request::Ping, Duration::from_millis(500)).await.is_ok()
+    };
+    // Own thread: callers may already sit inside a tokio runtime, where block_on panics.
+    std::thread::spawn(move || {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map(|rt| rt.block_on(ping))
+            .unwrap_or(false)
+    })
+    .join()
+    .unwrap_or(false)
+}
+
+/// `prepare` with the real data dirs. `None` when the data dir cannot be resolved.
+pub fn prepare_default() -> Option<io::Result<Startup>> {
+    let new = crate::control::cli_data_dir()?;
+    // No legacy dir resolvable: point at a sibling that never exists, which yields Fresh.
+    let old = legacy_data_dir().unwrap_or_else(|| new.with_extension("legacy-none"));
+    Some(prepare(&old, &new, legacy_alive))
+}
+
 pub fn migrate_dir(old: &Path, new: &Path) -> io::Result<Outcome> {
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     if new.join(MARKER).exists() {
@@ -180,6 +228,24 @@ mod tests {
     fn write(p: &Path, body: &str) {
         fs::create_dir_all(p.parent().unwrap()).unwrap();
         fs::write(p, body).unwrap();
+    }
+
+    #[test]
+    fn prepare_waits_for_legacy() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (old, new) = (tmp.path().join("old"), tmp.path().join("new"));
+        write(&old.join("state.json"), "s");
+        assert_eq!(prepare(&old, &new, || true).unwrap(), Startup::LegacyRunning);
+        assert!(!new.exists());
+    }
+
+    #[test]
+    fn prepare_ignores_legacy_after_done() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (old, new) = (tmp.path().join("old"), tmp.path().join("new"));
+        write(&old.join("state.json"), "s");
+        migrate_dir(&old, &new).unwrap();
+        assert_eq!(prepare(&old, &new, || true).unwrap(), Startup::Ready(Outcome::AlreadyDone));
     }
 
     #[test]

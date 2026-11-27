@@ -24,7 +24,17 @@ use tauri::{Manager, WindowEvent};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Before anything touches the data dir: copy the legacy "Herdr Shell" data once.
+    let startup = match migrate::prepare_default() {
+        Some(Ok(s)) => s,
+        Some(Err(e)) => {
+            eprintln!("migrasi data gagal: {e}");
+            migrate::Startup::Ready(migrate::Outcome::AlreadyDone)
+        }
+        None => migrate::Startup::Ready(migrate::Outcome::AlreadyDone),
+    };
     tauri::Builder::default()
+        .manage(commands::MigrationState::new(startup))
         // Must be the first plugin: a second GUI launch focuses the running window and exits.
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             app::show_main_window(app);
@@ -130,6 +140,8 @@ pub fn run() {
             commands::load_persisted,
             commands::save_persisted,
             commands::app_restart,
+            commands::migration_status,
+            commands::migration_retry,
             commands::set_smooth_scroll,
             commands::autostart_get,
             commands::autostart_set,

@@ -16,6 +16,17 @@ pub fn run(cmd: Cmd) -> i32 {
     if let Cmd::TableConvert(args) = cmd {
         return run_table_convert(&args);
     }
+    match crate::migrate::prepare_default() {
+        Some(Ok(crate::migrate::Startup::LegacyRunning)) => {
+            eprintln!("Herdr Shell lama masih berjalan. Tutup dulu, lalu ulangi perintah ini.");
+            return 1;
+        }
+        Some(Err(e)) => {
+            eprintln!("migrasi data gagal: {e}");
+            return 1;
+        }
+        _ => {}
+    }
     let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
         Ok(rt) => rt,
         Err(e) => {

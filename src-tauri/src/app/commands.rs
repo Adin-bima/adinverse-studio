@@ -9,6 +9,38 @@ use std::sync::Arc;
 use tauri::State;
 use tauri::ipc::{Channel, InvokeResponseBody};
 
+/// Result of the startup data migration; `migration_retry` refreshes it.
+pub struct MigrationState(std::sync::Mutex<crate::migrate::Startup>);
+
+impl MigrationState {
+    pub fn new(s: crate::migrate::Startup) -> Self {
+        Self(std::sync::Mutex::new(s))
+    }
+}
+
+fn startup_label(s: crate::migrate::Startup) -> &'static str {
+    match s {
+        crate::migrate::Startup::Ready(_) => "ready",
+        crate::migrate::Startup::LegacyRunning => "legacyRunning",
+    }
+}
+
+#[tauri::command]
+pub fn migration_status(state: State<'_, MigrationState>) -> &'static str {
+    startup_label(*state.0.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+#[tauri::command]
+pub async fn migration_retry(state: State<'_, MigrationState>) -> Result<&'static str, String> {
+    let next = tauri::async_runtime::spawn_blocking(crate::migrate::prepare_default)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or("folder data aplikasi tidak ditemukan")?
+        .map_err(|e| format!("migrasi data gagal: {e}"))?;
+    *state.0.lock().unwrap_or_else(|e| e.into_inner()) = next;
+    Ok(startup_label(next))
+}
+
 type Reg<'a> = State<'a, Arc<Registry>>;
 
 #[tauri::command]
