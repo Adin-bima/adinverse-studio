@@ -156,6 +156,20 @@ fn req_str(v: &Value, key: &str, what: &str) -> Result<String, HerdrError> {
     str_of(v, key).ok_or_else(|| bad(format!("{what}: missing {key}")))
 }
 
+/// Agent title without the leading status glyphs agents animate in their terminal
+/// title (Claude's `◐◑◒◓`/`✳`, braille spinners of other CLIs). A spinner frame is
+/// not a change: without this every frame (about 10 a second per working agent)
+/// would rebuild and re-send the whole session view.
+fn agent_title(raw: Option<String>) -> Option<String> {
+    let t = raw?;
+    let spinner = |c: char| {
+        c.is_whitespace()
+            || matches!(c, '\u{2800}'..='\u{28ff}' | '\u{25cb}'..='\u{25d3}' | '\u{2722}'..='\u{273d}' | '\u{00b7}' | '\u{2219}' | '*')
+    };
+    let t = t.trim_start_matches(spinner).trim_end();
+    (!t.is_empty()).then(|| t.to_string())
+}
+
 fn str_of(v: &Value, key: &str) -> Option<String> {
     v.get(key).and_then(Value::as_str).map(String::from)
 }
@@ -279,9 +293,7 @@ impl SessionView {
                 let id = req_str(p, "pane_id", "pane")?;
                 let agent_row = agents.get(id.as_str()).copied();
                 let agent = agent_row.and_then(|a| str_of(a, "agent")).or_else(|| str_of(p, "agent"));
-                let title = agent_row
-                    .and_then(|a| str_of(a, "terminal_title_stripped"))
-                    .filter(|t| !t.is_empty());
+                let title = agent_title(agent_row.and_then(|a| str_of(a, "terminal_title_stripped")));
                 Ok(Pane {
                     tab_id: req_str(p, "tab_id", "pane")?,
                     workspace_id: req_str(p, "workspace_id", "pane")?,
@@ -339,7 +351,7 @@ impl SessionView {
                 }
                 if pane.agent.is_some() {
                     if let Some(t) = str_of(pv, "terminal_title_stripped") {
-                        pane.title = Some(t).filter(|t| !t.is_empty());
+                        pane.title = agent_title(Some(t));
                     }
                 }
                 // Present (string or null) only when herdr sends the whole pane.
@@ -477,6 +489,26 @@ mod tests {
         assert!(matches!(v.apply(&ev), Applied::Updated));
         assert_eq!(v.panes[0].title.as_deref(), Some("Work"));
         assert_eq!(v.panes[0].agent.as_deref(), Some("claude"));
+    }
+
+    #[test]
+    fn spinner_frames_in_agent_title_are_not_a_change() {
+        let mut v = small();
+        let title = |t: &str| {
+            env(
+                "pane_updated",
+                json!({"pane": {"pane_id": PANE, "agent": "claude", "terminal_title_stripped": t, "agent_status": "working"}}),
+            )
+        };
+        v.apply(&title("\u{25d0} Fix tests"));
+        let before = v.clone();
+        for t in ["\u{25d1} Fix tests", "\u{25d3}  Fix tests", "\u{280b} Fix tests", "\u{2733} Fix tests", "Fix tests"] {
+            v.apply(&title(t));
+            assert_eq!(v, before, "title frame {t:?} changed the view");
+        }
+        assert_eq!(v.panes[0].title.as_deref(), Some("Fix tests"));
+        v.apply(&title("\u{25d0} \u{2733}"));
+        assert_eq!(v.panes[0].title, None, "a title of only glyphs is no title");
     }
 
     #[test]

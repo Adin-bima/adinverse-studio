@@ -2,6 +2,11 @@
 
 Semua perubahan penting pada Herdr Shell dicatat di sini. Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 
+## [0.3.0-alpha.2] - 2026-11-27
+
+### Diperbaiki
+- Mengetik di terminal terasa lambat saat ada agent yang sedang bekerja. Animasi spinner di judul terminal agent (sekitar 10 kali per detik per agent) tidak lagi dianggap perubahan, jadi sidebar dan daftar agent tidak lagi dihitung ulang terus-menerus. Judul agent kini tampil tanpa karakter spinner; status tetap terlihat dari titik status.
+
 ## [0.3.0-alpha.1] - 2026-11-27
 
 Pra-rilis ketiga: penampil tabel CSV/Excel, zoom, multi-pilih space, dan alat lintas agent.
