@@ -1,6 +1,7 @@
 pub mod args;
 pub mod heavy;
 pub mod hook;
+pub mod hook_rules;
 pub mod lease;
 
 pub use args::{Cmd, HeavyArgs, HookCmd, LeaseCmd, QueueCmd, RemindArgs, TableConvertArgs, parse_cli, parse_cli_or_exit};
@@ -42,13 +43,16 @@ pub fn run(cmd: Cmd) -> i32 {
     rt.block_on(dispatch(cmd))
 }
 
-/// Hook stdin is read best-effort; whatever happens the exit code is the stub's (0 = allow).
+/// Hook stdin is read best-effort. Exit 0 always (allow or a deny JSON on stdout); no migrate
+/// and no runtime here: the hook runs on every Bash call and must stay fast and fail-open.
 fn run_hook_pre_tool_use() -> i32 {
     use std::io::{Read, Write};
     let mut input = String::new();
     let _ = std::io::stdin().lock().read_to_string(&mut input);
     let env: HashMap<String, String> = std::env::vars().collect();
-    let (out, code) = hook::run_pre_tool_use(&input, &env);
+    let Some(data_dir) = control::cli_data_dir() else { return 0 };
+    let control = control::control_name(&data_dir, &control::current_user());
+    let (out, code) = hook::run_pre_tool_use(&input, &env, &data_dir, &control);
     if !out.is_empty() {
         let _ = std::io::stdout().write_all(out.as_bytes());
     }
