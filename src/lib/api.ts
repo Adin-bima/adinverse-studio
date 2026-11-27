@@ -164,7 +164,7 @@ export const limitAnswer = (waiterId: string, answer: LimitAnswer) =>
 export const limitsGet = () => invoke<Limits>('limits_get');
 /** A heavy slot in use; `holder` is "dipegang: <cmd> (pid N)" when known and `session` the
  * herdr session of the caller (null when unknown). */
-export type SlotHolder = { gate: string; slot: number; holder: string | null; session: string | null };
+export type SlotHolder = { gate: string; slot: number; holder: string | null; session: string | null; pane: string | null };
 export type GateUsage = { gate: string; inUse: number; slots: number };
 export type LeaseInfo = {
 	id: string;
@@ -172,7 +172,13 @@ export type LeaseInfo = {
 	acquiredMs: number;
 	expiresMs: number;
 } & ({ kind: 'slot'; gate: string; slot: number } | { kind: 'accounts'; accounts: Record<string, string> });
-export type GateUsageView = { gates: GateUsage[]; holders: SlotHolder[]; leases: LeaseInfo[] };
+export type GateUsageView = {
+	gates: GateUsage[];
+	holders: SlotHolder[];
+	leases: LeaseInfo[];
+	waiters: WaiterView[];
+	pools: PoolUsage[];
+};
 export const gateUsage = () => invoke<GateUsageView>('gate_usage');
 export const onGateUsage = (cb: (v: GateUsageView) => void): Promise<UnlistenFn> =>
 	listen<GateUsageView>('gate-usage', (e) => cb(e.payload));
@@ -370,3 +376,52 @@ export async function openExternal(url: string) {
 /** Clipboard as the terminal paste sees it; a screenshot is saved as a PNG and given by path. */
 export const clipboardPasteSnapshot = () =>
 	invoke<{ files: string[]; text: string | null; image: string | null }>('clipboard_paste_snapshot');
+
+// Tipe sementara untuk sidebar Studio; disatukan saat merge
+export type WaiterView = { gate: string; holder: { session: string; pane: string } | null; position: number; sinceMs: number };
+export type PoolUsage = { pool: string; inUse: number; total: number };
+export type TeamMode = 'manual' | 'fullAuto';
+export type MemberState = 'starting' | 'working' | 'review' | 'revision' | 'failed' | 'retired';
+export type Member = {
+	pane: string;
+	workspaceId: string;
+	persona: string;
+	role: 'orchestrator' | 'senior' | 'assistant';
+	field: string | null;
+	parent: string | null;
+	taskId: string | null;
+	title: string | null;
+	currentTask?: string | null;
+	cwd: string;
+	branch: string | null;
+	state: MemberState;
+	leaseIds: string[];
+	createdMs: number;
+	reportedMs: number | null;
+	reportPath: string | null;
+};
+export type Team = {
+	name: string;
+	kind: 'epic' | 'bugfix';
+	mode: TeamMode;
+	session: string;
+	workspaceId: string;
+	cwd: string;
+	repo: string | null;
+	configDir: string | null;
+	resultsDir: string;
+	createdMs: number;
+	nextTask: number;
+	closed: boolean;
+	members: Member[];
+};
+export type TeamMessageEvent = {
+	session: string;
+	team: string;
+	from: string;
+	to: string;
+	direction: 'tugas' | 'laporan' | 'pesan';
+	task: string | null;
+	atMs: number;
+};
+export type SidebarMode = 'default' | 'studio';
