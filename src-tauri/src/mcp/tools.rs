@@ -671,6 +671,23 @@ pub fn tool_list() -> Value {
             }
         },
         {
+            "name": "spawn_assistant",
+            "description": "Senior: buat asisten untuk satu tugas, hanya untuk bidang senior pemanggil. Menunggu slot assistant:<bidang> (dan total); bila waktu habis atau batas project tercapai, jawabannya {spawned:false, reason}. Bila berhasil: {spawned:true, pane, task_id, results_dir}.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "task": { "type": "string", "description": "Tugas lengkap (maks 4000 karakter; tugas panjang tulis ke file dan kirim path-nya)" },
+                    "field": { "type": "string", "description": "Bidang asisten; bawaan bidang senior pemanggil" },
+                    "kind": { "type": "string", "description": "Hanya senior product: riset atau penulis" },
+                    "title": { "type": "string", "description": "Judul pendek untuk sidebar; bawaan 60 karakter pertama tugas" },
+                    "cwd": { "type": "string", "description": "Folder kerja asisten; bawaan folder senior" },
+                    "branch": { "type": "string", "description": "Isi untuk memberi asisten worktree dan branch sendiri" },
+                    "timeout_s": { "type": "integer", "description": "Maks tunggu slot dalam detik (bawaan 300, maks 600)", "minimum": 1, "maximum": 600 }
+                },
+                "required": ["task"]
+            }
+        },
+        {
             "name": "spawn_senior",
             "description": "Orchestrator: tambahkan senior ke tim ini (mis. senior-designer).",
             "inputSchema": {
@@ -746,6 +763,29 @@ pub async fn call(name: &str, args: Value, ctx: &McpCtx) -> Result<Value, String
         }
         "memory_status" => memory_status(ctx).await,
         "team_config" => team_config(ctx).await,
+        "spawn_assistant" => {
+            #[derive(Deserialize)]
+            struct SpawnAssistantArg {
+                task: String,
+                field: Option<String>,
+                kind: Option<String>,
+                title: Option<String>,
+                cwd: Option<String>,
+                branch: Option<String>,
+                timeout_s: Option<u64>,
+            }
+            let a = parse::<SpawnAssistantArg>(args)?;
+            let op = crate::team::ops::TeamOp::SpawnAssistant {
+                field: a.field,
+                kind: a.kind,
+                title: a.title,
+                task: a.task,
+                cwd: a.cwd,
+                branch: a.branch,
+                timeout_s: a.timeout_s.unwrap_or(300).clamp(1, 600),
+            };
+            super::team_tools::team_call(ctx, op).await
+        }
         "spawn_senior" => {
             #[derive(Deserialize)]
             struct PersonaArg {
@@ -893,7 +933,7 @@ mod tests {
         let names: Vec<_> = tool_list().as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
         assert_eq!(
             names,
-            ["acquire_slot", "cancel_reminder", "cancel_task", "lease_account", "list_leases", "list_queue", "list_reminders", "memory_status", "notify", "queue_task", "release_account", "release_by_holder", "release_slot", "remind", "renew_lease", "spawn_senior", "team_config", "wait_for_capacity"]
+            ["acquire_slot", "cancel_reminder", "cancel_task", "lease_account", "list_leases", "list_queue", "list_reminders", "memory_status", "notify", "queue_task", "release_account", "release_by_holder", "release_slot", "remind", "renew_lease", "spawn_assistant", "spawn_senior", "team_config", "wait_for_capacity"]
         );
     }
 

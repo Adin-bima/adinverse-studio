@@ -2,6 +2,13 @@
 //! the request came from (`holder`), never an argument.
 
 use super::launch::{ensure_installed, new_pane_id, start_persona};
+use crate::gate::GateName;
+use crate::gate::lease::LeaseInfo;
+use crate::queue::launch::created_ids;
+use crate::queue::model::valid_branch;
+use crate::studio::layer::load_layer;
+use crate::studio::personas::{PersonaDef, assistants_of_field, persona as persona_def};
+use tokio::time::{Duration, Instant};
 use super::model::*;
 use super::service::TeamService;
 use crate::control::ReplySink;
@@ -15,16 +22,52 @@ use std::sync::Arc;
 #[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum TeamOp {
     SpawnSenior { persona: String },
+    SpawnAssistant {
+        field: Option<String>,
+        kind: Option<String>,
+        title: Option<String>,
+        task: String,
+        cwd: Option<String>,
+        branch: Option<String>,
+        timeout_s: u64,
+    },
+}
+
+const MAX_TASK_CHARS: usize = 4000;
+const MAX_TITLE_CHARS: usize = 60;
+const MAX_SLOT_WAIT_S: u64 = 600;
+
+/// What `spawn_assistant` was asked for, before any check.
+#[derive(Debug, Clone)]
+pub(super) struct AssistantReq {
+    pub field: Option<String>,
+    pub kind: Option<String>,
+    pub title: Option<String>,
+    pub task: String,
+    pub cwd: Option<String>,
+    pub branch: Option<String>,
+}
+
+/// A request that passed the role, field and input checks: who asks, for which persona.
+pub(super) struct CheckedAssistant {
+    pub team: Team,
+    pub senior: Member,
+    pub def: &'static PersonaDef,
+    pub field: String,
+    pub req: AssistantReq,
 }
 
 impl TeamService {
     /// Runs `op` for the team member `holder`. Not a live member: refused.
-    pub async fn handle(self: &Arc<Self>, holder: LeaseHolder, op: TeamOp, _out: &ReplySink) -> Result<Value, String> {
+    pub async fn handle(self: &Arc<Self>, holder: LeaseHolder, op: TeamOp, out: &ReplySink) -> Result<Value, String> {
         if self.caller(&holder).is_none() {
             return Err("pane ini bukan anggota tim Studio".into());
         }
         match op {
             TeamOp::SpawnSenior { persona } => self.spawn_senior(&holder, &persona).await,
+            TeamOp::SpawnAssistant { field, kind, title, task, cwd, branch, timeout_s } => {
+                self.spawn_assistant(&holder, AssistantReq { field, kind, title, task, cwd, branch }, timeout_s, out).await
+            }
         }
     }
 
@@ -112,6 +155,232 @@ impl TeamService {
         started.map_err(|e| format!("{} gagal dijalankan: {e}", def.label))?;
         Ok(json!({ "pane": pane, "persona": def.id }))
     }
+
+    /// Step 1 of `spawn_assistant`: role, field, persona and input checks. No side effects,
+    /// no gate and no herdr call; every way of making an assistant starts here.
+    pub(super) fn check_assistant(&self, holder: &LeaseHolder, req: AssistantReq) -> Result<CheckedAssistant, String> {
+        let (team, senior) = {
+            let f = self.lock();
+            let (t, m) = f.member(&holder.session, &holder.pane).ok_or("pane ini bukan anggota tim Studio")?;
+            (t.clone(), m.clone())
+        };
+        if senior.role != Role::Senior {
+            return Err("Hanya senior yang boleh membuat asisten".into());
+        }
+        let own = senior.field.clone().unwrap_or_default();
+        let senior_label = persona_def(&senior.persona).map_or(senior.persona.as_str(), |p| p.label);
+        let field = match req.field.as_deref().map(str::trim).filter(|f| !f.is_empty()) {
+            Some(f) if f != own => return Err(format!("{senior_label} hanya boleh membuat asisten {own}")),
+            _ => own,
+        };
+        let candidates = assistants_of_field(&field);
+        if candidates.is_empty() {
+            return Err(format!("Bidang {field} tidak punya asisten"));
+        }
+        let def = if field == "product" {
+            match req.kind.as_deref().map(str::trim) {
+                Some("riset") => persona_def("product-research"),
+                Some("penulis") => persona_def("product-writer"),
+                _ => None,
+            }
+            .ok_or("Asisten product: isi kind riset atau penulis")?
+        } else {
+            candidates[0]
+        };
+        let settings = self.studio.get();
+        if !settings.persona_on(def.id) || settings.assistant_limit(&field) == 0 {
+            return Err(format!("{} dimatikan di Pengaturan", def.label));
+        }
+        if req.task.trim().is_empty() {
+            return Err("Tugas wajib diisi".into());
+        }
+        if req.task.chars().count() > MAX_TASK_CHARS {
+            return Err("Tugas terlalu panjang; tulis ke file dan kirim path-nya".into());
+        }
+        if req.branch.as_deref().is_some_and(|b| !valid_branch(b)) {
+            return Err("Nama branch tidak valid".into());
+        }
+        Ok(CheckedAssistant { team, senior, def, field, req })
+    }
+
+    /// A launch that failed after its space exists: every lease the new pane holds goes
+    /// (`unmoved` still sit with the senior), the space closes, the member is `Failed`.
+    async fn undo_assistant(
+        &self,
+        senior: &LeaseHolder,
+        child: &LeaseHolder,
+        ws: &str,
+        unmoved: &[LeaseInfo],
+        saved: bool,
+        why: String,
+    ) -> String {
+        self.gate.release_holder(child, true);
+        for l in unmoved {
+            let _ = self.gate.release_lease(&l.id, senior);
+        }
+        let _ = self.api.call(&child.session, "workspace.close", json!({ "workspace_id": ws })).await;
+        if saved {
+            let _ = self.mutate(|f| {
+                if let Some((t, i)) = f.member_mut(&child.session, &child.pane) {
+                    t.members[i].state = MemberState::Failed;
+                }
+            });
+        }
+        format!("gagal membuat asisten: {why}")
+    }
+
+    /// Makes an assistant pane for the calling senior: checks, the project limit, the field
+    /// and total slots (held by the senior while waiting, then moved to the new pane), a
+    /// space of its own, and the persona started with the task.
+    async fn spawn_assistant(
+        self: &Arc<Self>,
+        holder: &LeaseHolder,
+        req: AssistantReq,
+        timeout_s: u64,
+        out: &ReplySink,
+    ) -> Result<Value, String> {
+        let CheckedAssistant { team, senior, def, field, req } = self.check_assistant(holder, req)?;
+        let session = team.session.as_str();
+        let install_dir = team.config_dir.as_deref().map(std::path::PathBuf::from).or_else(|| dirs::home_dir().map(|h| h.join(".claude")));
+        if let Some(dir) = &install_dir {
+            ensure_installed(dir, def.id)?;
+        }
+
+        // The limit check and the task id share one lock: two calls must not take the same id.
+        let id = {
+            let _one_at_a_time = self.create_lock.lock().await;
+            let layer = load_layer(std::path::Path::new(&team.cwd), &self.studio.get());
+            let limit = layer.and_then(|l| l.front.limits.get(&field).copied());
+            let live = self.lock().live_assistants(team.repo.as_deref(), &field);
+            if let Some(n) = limit.filter(|n| live >= *n as usize) {
+                return Ok(json!({ "spawned": false, "reason": format!("batas project {field} tercapai ({live}/{n})") }));
+            }
+            let team_name = team.name.clone();
+            let n = self.mutate(|f| {
+                let t = f.teams.iter_mut().find(|t| !t.closed && t.session == session && t.name == team_name)?;
+                let n = t.next_task;
+                t.next_task += 1;
+                Some(n)
+            })?;
+            task_id(&field, n.ok_or("tim sudah ditutup")?)
+        };
+
+        // One deadline for both waits: `timeout_s` is the total.
+        let deadline = Instant::now() + Duration::from_secs(timeout_s.min(MAX_SLOT_WAIT_S));
+        let mut held: Vec<LeaseInfo> = Vec::new();
+        for gate in [GateName::assistant(&field)?, GateName::parse(crate::studio::settings::TOTAL_GATE)?] {
+            let left = deadline.saturating_duration_since(Instant::now()).as_secs().max(1);
+            match self.gate.lease_slot(gate, None, holder.clone(), left, out).await {
+                Ok(l) => held.push(l),
+                Err(reason) => {
+                    for l in &held {
+                        let _ = self.gate.release_lease(&l.id, holder);
+                    }
+                    if out.is_closed() {
+                        return Err(reason);
+                    }
+                    return Ok(json!({ "spawned": false, "reason": reason }));
+                }
+            }
+        }
+        let give_back = |held: &[LeaseInfo]| {
+            for l in held {
+                let _ = self.gate.release_lease(&l.id, holder);
+            }
+        };
+
+        let cwd = req.cwd.clone().unwrap_or_else(|| senior.cwd.clone());
+        let results = std::path::Path::new(&team.results_dir).join("tasks").join(&id);
+        if let Err(e) = std::fs::create_dir_all(&results) {
+            give_back(&held);
+            return Err(format!("gagal membuat asisten: folder hasil: {e}"));
+        }
+        let results_dir = results.to_string_lossy().into_owned();
+        let label = format!("{} · {id}", team.name);
+        let created = match &req.branch {
+            Some(branch) => self.api.call(session, "worktree.create", json!({ "branch": branch, "cwd": cwd, "focus": false })).await,
+            None => {
+                let mut params = json!({ "cwd": cwd, "label": label, "focus": false });
+                if let Some(d) = &team.config_dir {
+                    params["env"] = json!({ "CLAUDE_CONFIG_DIR": d });
+                }
+                self.api.call(session, "workspace.create", params).await
+            }
+        };
+        let ids = created
+            .and_then(|v| created_ids(&v).ok_or_else(|| "pane awal space baru tidak ditemukan".to_string()));
+        let (ws, pane) = match ids {
+            Ok(x) => x,
+            Err(e) => {
+                give_back(&held);
+                return Err(format!("gagal membuat asisten: {e}"));
+            }
+        };
+        let child = LeaseHolder { session: session.to_string(), pane: pane.clone() };
+
+        let title = req.title.clone().filter(|t| !t.trim().is_empty()).unwrap_or_else(|| req.task.chars().take(MAX_TITLE_CHARS).collect());
+        let member = Member {
+            pane: pane.clone(),
+            workspace_id: ws.clone(),
+            persona: def.id.to_string(),
+            role: Role::Assistant,
+            field: Some(field.clone()),
+            parent: Some(senior.pane.clone()),
+            task_id: Some(id.clone()),
+            title: Some(title),
+            cwd: cwd.clone(),
+            branch: req.branch.clone(),
+            state: MemberState::Starting,
+            lease_ids: Vec::new(),
+            created_ms: (self.clock)(),
+            reported_ms: None,
+            report_path: None,
+        };
+        let team_name = team.name.clone();
+        if let Err(e) = self.mutate(|f| {
+            if let Some(t) = f.teams.iter_mut().find(|t| !t.closed && t.session == session && t.name == team_name) {
+                t.members.push(member);
+            }
+        }) {
+            return Err(self.undo_assistant(holder, &child, &ws, &held, false, e).await);
+        }
+        let mut lease_ids = Vec::new();
+        let mut moved: Vec<LeaseInfo> = Vec::new();
+        for l in &held {
+            match self.gate.reassign_lease(&l.id, holder, child.clone()) {
+                Ok(i) => {
+                    lease_ids.push(i.id.clone());
+                    moved.push(i);
+                }
+                Err(e) => {
+                    let rest: Vec<LeaseInfo> = held.iter().filter(|h| !moved.iter().any(|m| m.id == h.id)).cloned().collect();
+                    return Err(self.undo_assistant(holder, &child, &ws, &rest, true, e).await);
+                }
+            }
+        }
+        if let Err(e) = self.mutate(|f| {
+            if let Some((t, i)) = f.member_mut(session, &pane) {
+                t.members[i].lease_ids = lease_ids.clone();
+            }
+        }) {
+            return Err(self.undo_assistant(holder, &child, &ws, &[], true, e).await);
+        }
+
+        let body = format!("{}\n\nFolder hasil: {results_dir}\nSelesai: tulis laporan di folder hasil lalu panggil report_task.", req.task);
+        let prompt = envelope(&senior.pane, &senior.persona, Some(&id), &body);
+        let agent_label = format!("{} · {id}", def.label);
+        // Only a worktree pane misses the `env` of `workspace.create`.
+        let typed_dir = if req.branch.is_some() { team.config_dir.as_deref() } else { None };
+        if let Err(e) = start_persona(self.api.as_ref(), session, &pane, def.id, &agent_label, &results_dir, typed_dir, &prompt).await {
+            return Err(self.undo_assistant(holder, &child, &ws, &[], true, e).await);
+        }
+        self.mutate(|f| {
+            if let Some((t, i)) = f.member_mut(session, &pane) {
+                t.members[i].state = MemberState::Working;
+            }
+        })?;
+        Ok(json!({ "spawned": true, "pane": pane, "task_id": id, "workspace_id": ws, "results_dir": results_dir }))
+    }
 }
 
 #[cfg(test)]
@@ -120,7 +389,9 @@ mod tests {
     use crate::control::ReplySink;
     use crate::gate::lease::LeaseHolder;
     use crate::team::model::MemberState;
-    use crate::team::service::tests::{fx, req, set};
+    use crate::team::service::tests::{fx, fx_with, req, set};
+    use crate::studio::personas::Role;
+    use tokio::time::{Duration, Instant};
     use serde_json::json;
 
     fn holder(pane: &str) -> LeaseHolder {
@@ -162,5 +433,202 @@ mod tests {
         let m = team.members.iter().find(|m| m.pane == "w1:p3").unwrap();
         assert_eq!(m.persona, "senior-be");
         assert_eq!(m.state, MemberState::Working);
+    }
+
+    fn limits(fe: u8, total: u8) -> crate::memory::limits::Limits {
+        crate::memory::limits::Limits {
+            gate_slots: [("assistant:fe".to_string(), fe), ("assistant:total".to_string(), total)].into(),
+            ..Default::default()
+        }
+    }
+
+    fn spawn_op(task: &str, timeout_s: u64) -> TeamOp {
+        TeamOp::SpawnAssistant { field: None, kind: None, title: None, task: task.into(), cwd: None, branch: None, timeout_s }
+    }
+
+    /// Team with orchestrator w1:p1 and senior-fe w1:p2.
+    async fn fe_team(f: &crate::team::service::tests::Fx) {
+        f.svc.create_team(req(f, &["senior-fe"])).await.unwrap();
+        f.api.calls.lock().unwrap().clear();
+    }
+
+    fn pane_reply(f: &crate::team::service::tests::Fx, ws: &str, pane: &str) {
+        f.api.set("workspace.create", Ok(json!({"workspace": {"workspace_id": ws}, "root_pane": {"pane_id": pane}})));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn spawns_with_slots_held_by_new_pane() {
+        let f = fx_with(limits(1, 2));
+        fe_team(&f).await;
+        pane_reply(&f, "w9", "w9:p1");
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        let v = f.svc.handle(holder("w1:p2"), spawn_op("rapikan tombol", 5), &out).await.unwrap();
+        assert_eq!(v["spawned"], true, "{v}");
+        assert_eq!(v["task_id"], "fe-1");
+        assert_eq!(v["pane"], "w9:p1");
+        assert_eq!(v["workspace_id"], "w9");
+        let dir = v["results_dir"].as_str().unwrap();
+        assert!(dir.ends_with("tasks/fe-1") && std::path::Path::new(dir).is_dir(), "{dir}");
+        let gates: Vec<String> = f.gate.holder_leases(&holder("w9:p1")).iter().map(|l| format!("{:?}", l.kind)).collect();
+        assert_eq!(gates.len(), 2, "{gates:?}");
+        assert!(gates.iter().any(|g| g.contains("assistant:fe")) && gates.iter().any(|g| g.contains("assistant:total")), "{gates:?}");
+        assert!(f.gate.holder_leases(&holder("w1:p2")).is_empty());
+        let calls = f.api.calls.lock().unwrap().clone();
+        let create = calls.iter().find(|c| c.1 == "workspace.create").unwrap();
+        assert_eq!(create.2["label"], "epic-toko · fe-1");
+        assert_eq!(create.2["focus"], false);
+        let start = calls.iter().find(|c| c.1 == "agent.start").unwrap();
+        assert_eq!(start.2["pane_id"], "w9:p1");
+        assert!(start.2["args"].to_string().contains("studio-fe-assistant"), "{}", start.2);
+        let prompt = calls.iter().find(|c| c.1 == "agent.prompt").unwrap().2["text"].as_str().unwrap().to_string();
+        assert!(prompt.starts_with("[studio from=w1:p2 persona=senior-fe task=fe-1] rapikan tombol"), "{prompt}");
+        assert!(prompt.contains("Folder hasil: ") && prompt.contains("panggil report_task."), "{prompt}");
+        let team = &f.svc.view().teams[0];
+        let m = team.members.iter().find(|m| m.pane == "w9:p1").unwrap();
+        assert_eq!(m.state, MemberState::Working);
+        assert_eq!(m.parent.as_deref(), Some("w1:p2"));
+        assert_eq!(m.title.as_deref(), Some("rapikan tombol"));
+        assert_eq!(m.lease_ids.len(), 2);
+        assert_eq!(team.next_task, 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn waits_for_field_slot_then_times_out() {
+        let f = fx_with(limits(1, 2));
+        fe_team(&f).await;
+        pane_reply(&f, "w9", "w9:p1");
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        f.svc.handle(holder("w1:p2"), spawn_op("satu", 5), &out).await.unwrap();
+        let (out2, mut r2, _c2) = ReplySink::test_pair(2);
+        let v = f.svc.handle(holder("w1:p2"), spawn_op("dua", 5), &out2).await.unwrap();
+        assert_eq!(v["spawned"], false);
+        assert!(v["reason"].as_str().unwrap().starts_with("slot assistant:fe penuh (1/1)"), "{v}");
+        let frame = r2.try_recv().expect("a Waiting frame");
+        assert!(matches!(frame.reply, crate::control::Reply::Waiting { .. }), "{frame:?}");
+        let held: Vec<_> = f.gate.list_leases();
+        assert_eq!(held.len(), 2, "only the first assistant's leases: {held:?}");
+        assert!(f.gate.holder_leases(&holder("w1:p2")).is_empty());
+        assert_eq!(f.api.count("workspace.create"), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn caller_hangs_up_while_waiting() {
+        let f = fx_with(limits(1, 2));
+        fe_team(&f).await;
+        pane_reply(&f, "w9", "w9:p1");
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        f.svc.handle(holder("w1:p2"), spawn_op("satu", 5), &out).await.unwrap();
+        let creates = f.api.count("workspace.create");
+        let (out2, _r2, hang_up) = ReplySink::test_pair(2);
+        let svc = f.svc.clone();
+        let waiting = tokio::spawn(async move { svc.handle(holder("w1:p2"), spawn_op("dua", 300), &out2).await });
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        hang_up.send(true).unwrap();
+        let e = waiting.await.unwrap().unwrap_err();
+        assert!(e.contains("koneksi ditutup"), "{e}");
+        assert_eq!(f.api.count("workspace.create"), creates);
+        let held = f.gate.list_leases();
+        assert_eq!(held.len(), 2, "{held:?}");
+        assert!(held.iter().all(|l| l.holder.pane == "w9:p1"), "{held:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn role_and_field_rules() {
+        let f = fx_with(limits(1, 2));
+        for id in ["w1:p4", "w1:p5"] {
+            f.api.reply("pane.split", Ok(json!({"type": "pane_info", "pane": {"pane_id": id}})));
+        }
+        f.svc.create_team(req(&f, &["senior-fe", "senior-qa", "senior-designer", "senior-product"])).await.unwrap();
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        let ask = |pane: &'static str, op: TeamOp| {
+            let (f, out) = (&f, &out);
+            async move { f.svc.handle(holder(pane), op, out).await.unwrap_err() }
+        };
+        assert_eq!(ask("w1:p1", spawn_op("x", 5)).await, "Hanya senior yang boleh membuat asisten");
+        // w1:p2 senior-fe, w1:p3 senior-qa, w1:p4 designer, w1:p5 product
+        let wrong = TeamOp::SpawnAssistant { field: Some("fe".into()), kind: None, title: None, task: "x".into(), cwd: None, branch: None, timeout_s: 5 };
+        assert_eq!(ask("w1:p3", wrong).await, "Senior QA hanya boleh membuat asisten qa");
+        assert_eq!(ask("w1:p4", spawn_op("x", 5)).await, "Bidang designer tidak punya asisten");
+        assert_eq!(ask("w1:p5", spawn_op("x", 5)).await, "Asisten product: isi kind riset atau penulis");
+        let bad_kind = TeamOp::SpawnAssistant { field: None, kind: Some("lain".into()), title: None, task: "x".into(), cwd: None, branch: None, timeout_s: 5 };
+        assert_eq!(ask("w1:p5", bad_kind).await, "Asisten product: isi kind riset atau penulis");
+        assert_eq!(ask("w1:p2", spawn_op("  ", 5)).await, "Tugas wajib diisi");
+        assert_eq!(ask("w1:p2", spawn_op(&"a".repeat(4001), 5)).await, "Tugas terlalu panjang; tulis ke file dan kirim path-nya");
+        let bad_branch = TeamOp::SpawnAssistant { field: None, kind: None, title: None, task: "x".into(), cwd: None, branch: Some("a b".into()), timeout_s: 5 };
+        assert_eq!(ask("w1:p2", bad_branch).await, "Nama branch tidak valid");
+        set(&f, |s| {
+            s.assistant_limits.insert("fe".into(), 0);
+        });
+        assert_eq!(ask("w1:p2", spawn_op("x", 5)).await, "Asisten FE dimatikan di Pengaturan");
+        set(&f, |s| {
+            s.assistant_limits.insert("fe".into(), 2);
+            s.personas.get_mut("fe-assistant").unwrap().enabled = false;
+        });
+        assert_eq!(ask("w1:p2", spawn_op("x", 5)).await, "Asisten FE dimatikan di Pengaturan");
+        // An assistant cannot make assistants.
+        f.svc.mutate(|file| {
+            let mut m = file.teams[0].members[1].clone();
+            m.pane = "w9:p1".into();
+            m.persona = "fe-assistant".into();
+            m.role = Role::Assistant;
+            file.teams[0].members.push(m);
+        }).unwrap();
+        assert_eq!(ask("w9:p1", spawn_op("x", 5)).await, "Hanya senior yang boleh membuat asisten");
+        assert!(f.gate.list_leases().is_empty());
+        assert_eq!(f.api.count("agent.start"), 5);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn project_limit_refuses() {
+        let f = fx_with(limits(1, 2));
+        std::fs::write(f.repo.path().join("STUDIO.md"), "---\nversion: 1\nlimits: {fe: 1}\n---\n").unwrap();
+        fe_team(&f).await;
+        pane_reply(&f, "w9", "w9:p1");
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        let first = f.svc.handle(holder("w1:p2"), spawn_op("satu", 5), &out).await.unwrap();
+        assert_eq!(first["spawned"], true, "{first}");
+        let t0 = Instant::now();
+        let v = f.svc.handle(holder("w1:p2"), spawn_op("dua", 300), &out).await.unwrap();
+        assert_eq!(v, json!({"spawned": false, "reason": "batas project fe tercapai (1/1)"}));
+        assert!(t0.elapsed() < Duration::from_secs(1), "must not wait for a gate");
+        assert_eq!(f.gate.list_leases().len(), 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn launch_failure_cleans_up() {
+        let f = fx_with(limits(1, 2));
+        fe_team(&f).await;
+        pane_reply(&f, "w9", "w9:p1");
+        f.api.set("agent.start", Err("boom".into()));
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        let e = f.svc.handle(holder("w1:p2"), spawn_op("satu", 5), &out).await.unwrap_err();
+        assert!(e.starts_with("gagal membuat asisten: ") && e.contains("boom"), "{e}");
+        assert!(f.gate.list_leases().is_empty());
+        let closes: Vec<_> = f.api.calls.lock().unwrap().iter().filter(|c| c.1 == "workspace.close").map(|c| c.2["workspace_id"].as_str().unwrap().to_string()).collect();
+        assert_eq!(closes, ["w9"]);
+        let team = &f.svc.view().teams[0];
+        assert_eq!(team.members.iter().find(|m| m.pane == "w9:p1").unwrap().state, MemberState::Failed);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn branch_uses_worktree() {
+        let f = fx_with(limits(1, 2));
+        fe_team(&f).await;
+        f.api.set("worktree.create", Ok(json!({"workspace": {"workspace_id": "w8"}, "root_pane": {"pane_id": "w8:p1"}})));
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        let op = TeamOp::SpawnAssistant { field: None, kind: None, title: Some("Judul".into()), task: "x".into(), cwd: None, branch: Some("fe-1-perbaikan".into()), timeout_s: 5 };
+        let v = f.svc.handle(holder("w1:p2"), op, &out).await.unwrap();
+        assert_eq!(v["pane"], "w8:p1", "{v}");
+        let calls = f.api.calls.lock().unwrap().clone();
+        let wt = calls.iter().find(|c| c.1 == "worktree.create").unwrap();
+        assert_eq!(wt.2["branch"], "fe-1-perbaikan");
+        assert_eq!(f.api.count("workspace.create"), 0);
+        // No env param on worktree.create: the config dir is typed into the pane.
+        let cfg = f.cfg.path().to_string_lossy().into_owned();
+        let typed = calls.iter().find(|c| c.1 == "pane.send_text").unwrap();
+        assert!(typed.2["text"].as_str().unwrap().contains(&cfg), "{}", typed.2);
+        let m = f.svc.view().teams[0].members.iter().find(|m| m.pane == "w8:p1").cloned().unwrap();
+        assert_eq!(m.branch.as_deref(), Some("fe-1-perbaikan"));
+        assert_eq!(m.title.as_deref(), Some("Judul"));
     }
 }

@@ -408,6 +408,10 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn fx() -> Fx {
+        fx_with(Limits::default())
+    }
+
+    pub(crate) fn fx_with(limits: Limits) -> Fx {
         let data = tempfile::tempdir().unwrap();
         let repo = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(repo.path().join(".git")).unwrap();
@@ -421,7 +425,7 @@ pub(crate) mod tests {
         studio.save(s).unwrap();
         let (tx, rx) = watch::channel(Sample { at_ms: 1, avail_mb: 20000, total_mb: 32768, ..Sample::default() });
         let events = Arc::new(Events::default());
-        let gate = GateService::with_limits(rx, events.clone(), data.path().to_path_buf(), Limits::default());
+        let gate = GateService::with_limits(rx, events.clone(), data.path().to_path_buf(), limits);
         let api = Arc::new(FakeApi::default());
         api.set("workspace.create", Ok(json!({"workspace": {"workspace_id": "w1"}, "root_pane": {"pane_id": "w1:p1"}})));
         for id in ["w1:p2", "w1:p3"] {
