@@ -5,6 +5,7 @@ Semua perubahan penting pada Adinverse Studio dicatat di sini. Format mengikuti 
 ## [Unreleased]
 
 ### Ditambahkan
+- Persona bawaan `studio-*` dipasang ke config dir Claude Code yang dipilih, lengkap dengan hook dan MCP. Bagian "Tim" di Pengaturan: preset RAM (Ringan, Sedang, Kuat), `STUDIO.md` per project, dan tool MCP `team_config`.
 - Gate bernama: `heavy` (bawaan 2 slot) dan `browser` (bawaan 4 slot), plus gate lain per kebutuhan. `adinverse-studio-cli heavy --gate <nama> -- <perintah>` memakai gate pilihan; tanpa `--gate` tetap gate `heavy`.
 - Lease slot lintas perintah lewat MCP (`acquire_slot`, `release_slot`, `renew_lease`, `release_by_holder`, `list_leases`): lepas saat pane ditutup atau 15 menit tanpa pemakaian.
 - Pool akun dari `pools.json` (`lease_account`, `release_account`): satu akun hanya dipegang satu pane.

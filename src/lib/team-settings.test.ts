@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { InstallReport, PresetValues, TeamSettings, TeamSettingsView } from './api';
-import { applyPreset, fromTeamForm, presetLabel, reportLines, toTeamForm } from './team-settings';
+import type { InstallReport, PersonaRow, PresetValues, TeamSettings, TeamSettingsView } from './api';
+import { applyPreset, fromTeamForm, personaRows, presetLabel, reportLines, toTeamForm } from './team-settings';
 
 const settings: TeamSettings = {
 	version: 1,
@@ -138,6 +138,38 @@ describe('reportLines', () => {
 			'~/.claude: 11 ditulis, 0 dihapus, 1 milik user, MCP ok',
 			'~/.claude-kerja: 0 ditulis, 1 dihapus, 0 milik user',
 			'/h/.claude-kerja/settings.json: Konfigurasi tidak bisa dibaca'
+		]);
+	});
+});
+
+describe('personaRows', () => {
+	const row = (id: string, role: PersonaRow['role'], senior: string | null = null): PersonaRow => ({
+		id,
+		label: id,
+		role,
+		field: null,
+		senior
+	});
+
+	it('puts the orchestrator first and each assistant under its senior', () => {
+		const rows = personaRows({
+			...view,
+			personas: [
+				row('fe-assistant', 'assistant', 'senior-fe'),
+				row('senior-fe', 'senior'),
+				row('senior-designer', 'senior'),
+				row('studio-orchestrator', 'orchestrator'),
+				row('qa-assistant', 'assistant', 'senior-qa'),
+				row('senior-qa', 'senior')
+			]
+		});
+		expect(rows.map((r) => [r.id, r.indent])).toEqual([
+			['studio-orchestrator', false],
+			['senior-fe', false],
+			['fe-assistant', true],
+			['senior-designer', false],
+			['senior-qa', false],
+			['qa-assistant', true]
 		]);
 	});
 });

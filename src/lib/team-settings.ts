@@ -1,4 +1,4 @@
-import type { InstallReport, PresetValues, TeamSettings, TeamSettingsView } from './api';
+import type { InstallReport, PersonaRow, PresetValues, TeamSettings, TeamSettingsView } from './api';
 
 const FIELDS = ['fe', 'qa', 'be', 'product'] as const;
 type Field = (typeof FIELDS)[number];
@@ -148,4 +148,15 @@ export function reportLines(r: InstallReport, labels: Record<string, string> = {
 		if (i.action === 'failed') lines.push(`${i.dir}/${i.file}: ${i.message ?? 'gagal'}`);
 	}
 	return lines;
+}
+
+/** Orchestrator first, then each senior followed by its assistants (indented). */
+export function personaRows(v: TeamSettingsView): (PersonaRow & { indent: boolean })[] {
+	const out: (PersonaRow & { indent: boolean })[] = [];
+	for (const p of v.personas.filter((x) => x.role === 'orchestrator')) out.push({ ...p, indent: false });
+	for (const s of v.personas.filter((x) => x.role === 'senior')) {
+		out.push({ ...s, indent: false });
+		for (const a of v.personas.filter((x) => x.role === 'assistant' && x.senior === s.id)) out.push({ ...a, indent: true });
+	}
+	return out;
 }

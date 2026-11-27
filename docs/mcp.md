@@ -80,6 +80,7 @@ Any other client:
 | `queue_task` | `title`, `prompt`, `session?`, `cwd?`, `branch?`, `agent?` | the queued task. Launched as a coding agent in a new space (or worktree when `branch` is set) once memory allows. Session and folder default to the calling pane. |
 | `list_queue` | none | `{"tasks":[...]}` with status queued, launching, running, done, failed, cancelled |
 | `cancel_task` | `id` | `{"id","cancelled":true}`. A running task is stopped in its pane. |
+| `team_config` | none | Team config for the calling pane's folder: enabled personas with model, assistant limits, gate slots, team identity (when called from a team pane), and the project layer from `STUDIO.md` (rules, skills, heavy and browser commands, account pool names, errors, warnings). Call it at the start. |
 | `acquire_slot` | `gate`, `expect_mb?`, `timeout_s?` | `{"granted":true,"lease_id","gate","slot","expires_in_s"}` or `{"granted":false,"reason"}` |
 | `release_slot` | `lease_id` (starts with `s`) | `{"released":true}` |
 | `lease_account` | `pool?`, `pools?`, `timeout_s?` | `{"granted":true,"lease_id","accounts":{"pool":"account"}}` or `{"granted":false,"reason"}`. One account per pool, all or nothing. |
@@ -94,6 +95,25 @@ folder; the app only reads names, never credentials:
 
 ```json
 {"version":1,"pools":{"admin":["ADMIN1","ADMIN2"],"bo":["BO1","BO2"]}}
+```
+
+`team_config` reads the project layer from the `STUDIO.md` found from the calling folder
+upward (or the file set per project in Settings, Tim). A minimal example:
+
+```markdown
+---
+version: 1
+rules:
+  all: [docs/agent/umum.md]
+  senior-fe: [docs/agent/fe.md]
+skills:
+  senior-qa: [qa-test]
+heavy_commands: ["pnpm exec vitest", "cargo test"]
+limits: { fe: 4 }
+---
+# Project contoh
+## Definisi selesai
+Lolos review dan QA internal.
 ```
 
 Memory, heavy and queue tools talk to the running app and fall back to the data files

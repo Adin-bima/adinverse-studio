@@ -8,7 +8,9 @@
 	import { isLinux, needsRestart, normalizeRenderMode, normalizeSmoothScroll, normalizeTerminalRenderer, RENDER_MODES, SETTING_GROUPS, settingsModel, TERMINAL_RENDERERS } from '../lib/settings';
 	import { active, prefs, renderModeAtLaunch, restartApp, updatePrefs, views } from '../lib/stores';
 	import { uiZoom, viewerZoom, zoomBy, zoomPercent, ZOOM_MAX, ZOOM_MIN, type ZoomScope } from '../lib/zoom';
+	import { reportLines } from '../lib/team-settings';
 	import LimitsForm from './LimitsForm.svelte';
+	import TeamSettingsForm from './TeamSettingsForm.svelte';
 
 	let { onClose }: { onClose: () => void } = $props();
 
@@ -26,6 +28,8 @@
 	let editLimits = $state(false);
 	let limitsError = $state('');
 	let limitsSaved = $state(false);
+	let editTeam = $state(false);
+	let teamReport = $state<string[]>([]);
 	let restartError = $state('');
 	let appVersion = $state('');
 	const about = $derived(aboutLines(appVersion, engineVersion($views, $active)));
@@ -73,6 +77,11 @@
 		} catch (e) {
 			limitsError = api.errorText(e);
 		}
+	}
+
+	function teamSaved(r: api.InstallReport, labels: Record<string, string>) {
+		teamReport = reportLines(r, labels);
+		editTeam = false;
 	}
 
 	async function onRestart() {
@@ -173,6 +182,20 @@
 	<section aria-labelledby="{uid}-agent">
 		<h3 id="{uid}-agent">Agent & MCP</h3>
 		<button class="ghost" onclick={openMcpInstall}>Pasang MCP ke agent…</button>
+	</section>
+
+	<section aria-labelledby="{uid}-tim">
+		<h3 id="{uid}-tim">Tim</h3>
+		{#if editTeam}
+			<TeamSettingsForm onSaved={teamSaved} onBack={() => (editTeam = false)} />
+		{:else}
+			<button class="ghost" onclick={() => ((editTeam = true), (teamReport = []))}>Atur tim…</button>
+			{#if teamReport.length > 0}
+				<ul class="report" role="status">
+					{#each teamReport as line (line)}<li>{line}</li>{/each}
+				</ul>
+			{/if}
+		{/if}
 	</section>
 
 	<section aria-labelledby="{uid}-memori">
@@ -290,6 +313,12 @@
 	}
 	.ok {
 		margin-left: 8px;
+		color: var(--dim);
+	}
+	.report {
+		margin: 8px 0 0;
+		padding-left: 18px;
+		font-size: 11px;
 		color: var(--dim);
 	}
 	.actions {
