@@ -374,3 +374,8 @@ Pengukuran otomatis (Linux, release; xlsx lewat child `table-convert` dari build
 | Grup panjang: menyeret ke tepi atas/bawah daftar menggulir otomatis | belum | belum | belum |
 | Pembaca layar mengumumkan "Dipindah ke posisi N" setelah lepas; `Alt+Shift+↑/↓` tetap memindah dengan keyboard | belum | belum | belum |
 | Zoom UI 150%: garis penanda dan posisi jatuh tetap pas di bawah pointer | belum | belum | belum |
+
+| Linux: Pengaturan, Tampilan, "Scroll halus (Linux)" mati (bawaan): roda mouse di viewer langsung bergerak tanpa animasi; centang lalu scroll: animasi kembali, tanpa restart | belum | - | - |
+| "Scroll halus (Linux)" tidak tampil di macOS/Windows; pilihan tersimpan setelah restart | - | belum | belum |
+| Markdown panjang (500+ blok): scroll cepat dengan roda dan scrollbar terasa mulus; tidak ada lompatan posisi saat scroll naik | belum | belum | belum |
+| Markdown panjang: buka ulang tab, posisi scroll kembali tepat; klik link anchor ke heading jauh, Alt+K pada blok, hover tombol mention, seleksi lintas blok, diagram mermaid dan gambar tetap benar | belum | belum | belum |

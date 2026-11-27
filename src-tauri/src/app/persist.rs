@@ -205,6 +205,9 @@ pub struct Persisted {
     /// Terminal renderer: "auto", "webgl" or "dom".
     #[serde(deserialize_with = "terminal_renderer_de")]
     pub terminal_renderer: String,
+    /// Linux WebKitGTK animated wheel scrolling; off by default because it feels like lag.
+    #[serde(deserialize_with = "lenient_bool")]
+    pub smooth_scroll: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -267,6 +270,7 @@ impl Default for Persisted {
             viewer_zoom: 1.0,
             render_mode: "default".into(),
             terminal_renderer: "auto".into(),
+            smooth_scroll: false,
         }
     }
 }
@@ -511,6 +515,7 @@ mod tests {
             viewer_zoom: 0.75,
             render_mode: "cpu".into(),
             terminal_renderer: "dom".into(),
+            smooth_scroll: true,
         };
         save(&path, &p).unwrap();
         assert_eq!(load(&path), p);
@@ -627,6 +632,14 @@ mod tests {
         assert_eq!(load_str(r#"{"terminalRenderer":"webgl"}"#).terminal_renderer, "webgl");
         assert_eq!(load_str(r#"{"terminalRenderer":"canvas"}"#).terminal_renderer, "auto");
         assert_eq!(load_str(r#"{"terminalRenderer":7}"#).terminal_renderer, "auto");
+    }
+
+    #[test]
+    fn smooth_scroll_defaults_off_and_is_lenient() {
+        assert!(!load_str("{}").smooth_scroll);
+        assert!(load_str(r#"{"smoothScroll":true}"#).smooth_scroll);
+        assert!(!load_str(r#"{"smoothScroll":"yes"}"#).smooth_scroll);
+        assert!(!load_str(r#"{"smoothScroll":null}"#).smooth_scroll);
     }
 
     fn load_str(s: &str) -> Persisted {

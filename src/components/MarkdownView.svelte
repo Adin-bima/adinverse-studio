@@ -117,6 +117,8 @@
 			const doc = md.docBlocks(key, c.text);
 			lastText = c.text;
 			if (doc === shown) return;
+			// Everything is laid out for the measuring below, so restore and anchors see real heights.
+			article.classList.remove('cv');
 			const anchor = loadedOnceRendered ? topAnchor() : null;
 			// Unchanged blocks keep their elements; only changed ones are created. Changed link
 			// references can change any block, so they replace the whole page.
@@ -127,6 +129,7 @@
 			if (anchor) restoreAnchor(anchor);
 			else if (!loadedOnceRendered) box.scrollTop = scroll;
 			loadedOnceRendered = true;
+			settle(article);
 			void enhance(box);
 			const want = pendingAnchors.get(key);
 			if (want !== undefined) {
@@ -157,6 +160,20 @@
 			m.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'dark' });
 			return m;
 		}));
+	}
+
+	/**
+	 * Lets the engine skip layout and paint of blocks far from the viewport. Each new block first
+	 * records its measured height as its placeholder size, so nothing shifts when it is skipped.
+	 */
+	function settle(el: HTMLElement) {
+		const kids = [...el.children] as HTMLElement[];
+		const fresh = kids.filter((k) => !k.style.containIntrinsicSize);
+		const heights = fresh.map((k) => k.getBoundingClientRect().height);
+		fresh.forEach((k, i) => {
+			if (heights[i] > 0) k.style.containIntrinsicSize = `auto ${Math.round(heights[i])}px`;
+		});
+		el.classList.add('cv');
 	}
 
 	/** Post-render passes: heading ids, images through the backend, mermaid diagrams. */
@@ -442,6 +459,8 @@
 		flex: 1;
 		min-height: 0;
 		overflow: auto;
+		overscroll-behavior: contain;
+		scroll-behavior: auto;
 	}
 	.scroller[hidden] {
 		display: none;
@@ -452,6 +471,11 @@
 		line-height: 1.6;
 		overflow-wrap: anywhere;
 		font-size: calc(13px * var(--viewer-zoom, 1));
+	}
+	/* Blocks off screen skip layout and paint; diagrams and images keep their size-dependent layout. */
+	.doc.cv > :global(:not(.mermaid, :has(img, .mermaid))) {
+		content-visibility: auto;
+		contain-intrinsic-size: auto 300px;
 	}
 	.mention {
 		position: absolute;
@@ -496,6 +520,11 @@
 	.doc :global(h2) {
 		border-bottom: 1px solid var(--line);
 		padding-bottom: 0.25em;
+	}
+	.doc :global(pre),
+	.doc :global(table),
+	.doc :global(img) {
+		contain: content;
 	}
 	.doc :global(pre) {
 		padding: 10px 12px;

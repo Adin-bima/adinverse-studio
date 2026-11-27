@@ -5,6 +5,7 @@ pub mod paths;
 pub mod persist;
 pub mod registry;
 pub mod render;
+pub mod smooth_scroll;
 pub mod tray;
 
 pub use registry::{AgentNotice, Emitter, FocusTarget, Notifier, Registry};
