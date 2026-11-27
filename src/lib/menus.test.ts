@@ -10,6 +10,9 @@ import {
 	spaceAutoName,
 	sortMenu,
 	spaceMenu,
+	treeEntryMenu,
+	viewerContentMenu,
+	MENTION_LABEL,
 	withDisabled,
 	type MenuModel
 } from './menus';
@@ -233,4 +236,14 @@ test('agent reference item warns about local paths', () => {
 	const m = spaceMenu(wsMain, { branch: null, favorite: false, colorIndex: null });
 	const item = m.items.find((i) => i.id === 'agentRef');
 	expect(item && 'title' in item ? item.title : '').toMatch(/path lokal/);
+});
+
+test('mention item is offered by viewer content and tree entry menus', () => {
+	expect(MENTION_LABEL).toBe('Mention ke agent (Alt+K)');
+	const v = viewerContentMenu('docs/readme.md');
+	expect(v.header).toEqual({ title: 'readme.md' });
+	expect(v.items).toEqual([{ id: 'mention', label: 'Mention ke agent (Alt+K)' }]);
+	const t = treeEntryMenu('src/lib/');
+	expect(t.header).toEqual({ title: 'lib' });
+	expect(ids(t)).toEqual(['mention']);
 });

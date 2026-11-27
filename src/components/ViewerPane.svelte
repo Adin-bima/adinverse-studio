@@ -1,9 +1,11 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
-	import { Cancel01Icon, LayoutTwoColumnIcon, Maximize01Icon, Minimize01Icon } from '@hugeicons/core-free-icons';
+	import { Cancel01Icon, LayoutTwoColumnIcon, SidebarRightIcon } from '@hugeicons/core-free-icons';
 	import { openInExternalEditor, revealInFileManager } from '../lib/api';
 	import { isMentionKey } from '../lib/mention';
+import { viewerContentMenu } from '../lib/menus';
+import { menuPoint, openMenu as openContextMenu } from '../lib/menu-store';
 	import { mentionRange } from '../lib/selection';
 	import { mentionDraft, sendPathToFocusedPane, type MentionDraft } from '../lib/send';
 	import { copyPath, copyText, joinPath } from '../lib/explorer';
@@ -11,7 +13,7 @@
 	import { toast } from '../lib/toast';
 	import { uiZoom, zoomBy } from '../lib/zoom';
 	import { toLayout, viewportRect } from '../lib/uiscale';
-	import { setViewerLayout, terminalMin, toggleTerminal, viewer } from '../lib/stores';
+	import { setViewerLayout, toggleViewer, viewer } from '../lib/stores';
 	import {
 		activateTab,
 		closeTab,
@@ -92,6 +94,13 @@
 		},
 		{ label: 'Buka di editor eksternal', act: (r, l) => void openInExternalEditor(r, l) },
 		{ label: 'Tampilkan di file manager', act: (r, l) => void revealInFileManager(r, l) },
+		{
+			label: 'Mention ke agent',
+			act: (r, l, ti) => {
+				const box = tabEls[ti]?.getBoundingClientRect();
+				mentionDraft.set({ root: r, rel: l, range: null, isDir: false, at: { x: box?.left ?? 0, y: (box?.bottom ?? 0) + 4 } });
+			}
+		},
 		{ label: 'Kirim path ke pane fokus', act: (r, l) => void sendPathToFocusedPane(r, l) },
 		...($viewer.groups.length > 1
 			? [
@@ -133,38 +142,56 @@
 		return { x: (r?.left ?? 0) + 48, y: (r?.top ?? 0) + 96 };
 	}
 
-	function mention(range: [number, number] | null) {
+	function mention(range: [number, number] | null, at?: { x: number; y: number }) {
 		if (!tab) return;
-		mentionDraft.set({ root: tab.root, rel: tab.rel, range, isDir: false, at: anchor(range) });
+		mentionDraft.set({ root: tab.root, rel: tab.rel, range, isDir: false, at: at ?? anchor(range) });
+	}
+
+	/** The Alt+K action for the current selection; `at` (a right-click point) anchors the popover and picks the block under it. */
+	function mentionSelection(at?: { x: number; y: number }, target?: Element) {
+		if (!tab) return;
+		if (tab.mode === 'table' && tableView) {
+			let table: MentionDraft['table'] | null;
+			try {
+				table = tableView.mentionInfo();
+			} catch (err) {
+				toast(err instanceof Error ? err.message : String(err));
+				return;
+			}
+			if (table) {
+				mentionDraft.set({
+					root: tab.root,
+					rel: tab.rel,
+					range: null,
+					isDir: false,
+					at: at ?? tableView.pointAtSelection() ?? anchor(null),
+					table
+				});
+				return;
+			}
+			mention(null, at);
+			return;
+		}
+		const inRender = isMd && tab.mode === 'render';
+		let range = mentionRange(inRender, mdView?.selectionLines() ?? null, picked);
+		if (!range && inRender && at && target) range = mdView?.blockLinesAt(target, at.y) ?? null;
+		mention(range, at);
+	}
+
+	function onContentMenu(e: MouseEvent) {
+		const t = e.target as Element;
+		if (e.defaultPrevented || !tab || t.closest('.vtabs, input, textarea')) return;
+		e.preventDefault();
+		const at = menuPoint(e);
+		openContextMenu(viewerContentMenu(tab.rel), at, (id) => {
+			if (id === 'mention') mentionSelection(at, t);
+		});
 	}
 
 	function paneKey(e: KeyboardEvent) {
 		if (isMentionKey(e, 'viewer') && tab) {
 			e.preventDefault();
-			if (tab.mode === 'table' && tableView) {
-				let table: MentionDraft['table'] | null;
-				try {
-					table = tableView.mentionInfo();
-				} catch (err) {
-					toast(err instanceof Error ? err.message : String(err));
-					return;
-				}
-				if (table) {
-					mentionDraft.set({
-						root: tab.root,
-						rel: tab.rel,
-						range: null,
-						isDir: false,
-						at: tableView.pointAtSelection() ?? anchor(null),
-						table
-					});
-					return;
-				}
-				mention(null);
-				return;
-			}
-			const inRender = isMd && tab.mode === 'render';
-			mention(mentionRange(inRender, mdView?.selectionLines() ?? null, picked));
+			mentionSelection();
 			return;
 		}
 		if (e.key === '\\' && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
@@ -177,7 +204,7 @@
 <svelte:window onpointerdown={(e) => menu && !menuEl?.contains(e.target as Node) && (menu = null)} onblur={() => (menu = null)} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="pane" bind:this={paneEl} class:focused onpointerdown={() => viewer.update((s) => focusGroup(s, gi))} onkeydown={paneKey}>
+<div class="pane" bind:this={paneEl} class:focused onpointerdown={() => viewer.update((s) => focusGroup(s, gi))} onkeydown={paneKey} oncontextmenu={onContentMenu}>
 	<div class="vtabs">
 		<div class="tablist" role="tablist" aria-label="File terbuka">
 			{#each group.tabs as t, ti (t.root + '\n' + t.rel)}
@@ -205,17 +232,14 @@
 				</div>
 			{/each}
 		</div>
-		<button
-			class="split icon-btn"
-			aria-label={$terminalMin ? 'Tampilkan terminal' : 'Kecilkan terminal'}
-			title={$terminalMin ? 'Tampilkan terminal' : 'Kecilkan terminal'}
-			onclick={toggleTerminal}
-		>
-			<HugeiconsIcon icon={$terminalMin ? Maximize01Icon : Minimize01Icon} size={16} strokeWidth={1.8} />
-		</button>
 		<button class="split icon-btn" aria-label="Split penampil" title="Split (Ctrl+\)" onclick={split}>
 			<HugeiconsIcon icon={LayoutTwoColumnIcon} size={16} strokeWidth={1.8} />
 		</button>
+		{#if gi === $viewer.groups.length - 1}
+			<button class="split icon-btn" aria-label="Sembunyikan viewer" title="Sembunyikan viewer" onclick={toggleViewer}>
+				<HugeiconsIcon icon={SidebarRightIcon} size={16} strokeWidth={1.8} />
+			</button>
+		{/if}
 	</div>
 	{#if tab}
 		{@const tabIdx = group.tabs.findIndex((x) => x.root === tab.root && x.rel === tab.rel)}

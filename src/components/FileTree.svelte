@@ -16,6 +16,8 @@
 	import * as api from '../lib/api';
 	import { onDirChange } from '../lib/explorer';
 	import { isMentionKey } from '../lib/mention';
+	import { menuPoint, openMenu } from '../lib/menu-store';
+	import { treeEntryMenu } from '../lib/menus';
 	import { mentionDraft } from '../lib/send';
 	import { revealRequest } from '../lib/stores';
 	import { gitCache, RootSwitch, TREE_DWELL_MS, treeCache } from '../lib/tree-cache';
@@ -317,15 +319,34 @@
 		return i;
 	}
 
+	/** The Alt+K mention of a row; `at` (a right-click point) replaces the spot under the row. */
+	function mentionRow(i: number, at?: { x: number; y: number }) {
+		const r = rows[i];
+		if (!r) return;
+		const row = document.getElementById(`${idBase}-${i}`);
+		// Viewport px: the explorer sits inside the UI zoom, the popover converts back.
+		const box = row ? viewportRect(row) : null;
+		mentionDraft.set({ root, rel: r.rel, range: null, isDir: r.isDir, at: at ?? { x: (box?.left ?? 0) + 24, y: (box?.bottom ?? 0) + 4 } });
+	}
+
+	function onRowMenu(e: MouseEvent, i: number) {
+		const r = rows[i];
+		if (!r) return;
+		e.preventDefault();
+		focusRel = r.rel;
+		lastIdx = i;
+		const at = menuPoint(e);
+		openMenu(treeEntryMenu(r.rel), at, (id) => {
+			if (id === 'mention') mentionRow(i, at);
+		});
+	}
+
 	function onKeydown(e: KeyboardEvent) {
 		const r = rows[focusIdx];
 		if (!r) return;
 		if (isMentionKey(e, 'tree')) {
 			e.preventDefault();
-			const row = document.getElementById(`${idBase}-${focusIdx}`);
-			// Viewport px: the explorer sits inside the UI zoom, the popover converts back.
-			const box = row ? viewportRect(row) : null;
-			mentionDraft.set({ root, rel: r.rel, range: null, isDir: r.isDir, at: { x: (box?.left ?? 0) + 24, y: (box?.bottom ?? 0) + 4 } });
+			mentionRow(focusIdx);
 			return;
 		}
 		const page = Math.max(1, Math.floor(height / ROW) - 1);
@@ -471,6 +492,7 @@
 					aria-expanded={r.isDir ? r.expanded : undefined}
 					title={r.rel}
 					onclick={() => activateRow(i)}
+					oncontextmenu={(e) => onRowMenu(e, i)}
 				>
 					<span class="chev" aria-hidden="true">
 						{#if r.isDir}

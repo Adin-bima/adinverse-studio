@@ -329,3 +329,16 @@ Pengukuran otomatis (Linux, release; xlsx lewat child `table-convert` dari build
 | Task antrian di kedua session: panel hanya merinci task tab aktif; sesi lain hanya `N jalan dari sesi lain` / `N dari sesi lain menunggu`, tanpa judul, tempat, atau nama session | belum | belum | belum |
 | Cek sebaliknya: pindah ke tab lain, task yang tadi disensor kini terinci dan yang tadi terinci tersensor | belum | belum | belum |
 | Posisi antre task sendiri global dengan `(N dari sesi lain di depan)`; badge "Antrian" menampilkan `N sesi lain` bila hanya sesi lain yang sibuk; baris beban memori dan slot heavy tidak menyebut nama session lain | belum | belum | belum |
+
+
+## Mention lewat klik kanan dan sembunyikan panel (0.3.0-alpha.3)
+
+| Skenario | Linux | macOS | Windows |
+| --- | --- | --- | --- |
+| Klik kanan seleksi kode, blok markdown (tanpa seleksi), dan seleksi tabel: "Mention ke agent (Alt+K)" membuka popover yang sama dengan `Alt+K` | belum | belum | belum |
+| Klik kanan file dan folder di penjelajah: "Mention ke agent (Alt+K)" sama dengan `Alt+K` pada baris itu | belum | belum | belum |
+| Klik kanan tab file di viewer: "Mention ke agent" untuk seluruh file | belum | belum | belum |
+| Tombol "Sembunyikan terminal" ada di kiri tab bar herdr (bukan di viewer); terminal mengecil jadi strip, "Tampilkan terminal" mengembalikan tanpa resize berlebih | belum | belum | belum |
+| "Sembunyikan viewer" di tab bar viewer: terminal lebar penuh, tab file tetap; tombol "Tampilkan viewer (N file)" muncul di tab bar herdr | belum | belum | belum |
+| Viewer tersembunyi lalu buka file (penjelajah, path terminal): viewer tampil lagi dengan tab sebelumnya | belum | belum | belum |
+| Sembunyikan viewer saat terminal tersembunyi (dan sebaliknya): yang lain tampil, tidak pernah keduanya tersembunyi; perintah palet "Sembunyikan/Tampilkan viewer" bekerja | belum | belum | belum |

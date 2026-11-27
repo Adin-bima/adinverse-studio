@@ -2,7 +2,7 @@
 	import { tick } from 'svelte';
 	import { copyAgentRef, copyId } from '../lib/agent-ref';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
-	import { LayoutTwoColumnIcon, PlusSignIcon } from '@hugeicons/core-free-icons';
+	import { ComputerTerminal01Icon, LayoutTwoColumnIcon, PlusSignIcon, SidebarRightIcon } from '@hugeicons/core-free-icons';
 	import * as api from '../lib/api';
 	import { askConfirm, menuPoint, openMenu } from '../lib/menu-store';
 	import { saveTabLayout } from '../lib/layout-save';
@@ -10,14 +10,14 @@
 	import { renameParams } from '../lib/rename';
 	import { hasUnseen, unseenText } from '../lib/seen';
 	import { statusMarker, tabStatus } from '../lib/sidebar';
-	import { prefs, seenMap } from '../lib/stores';
+	import { prefs, seenMap, terminalMin, toggleTerminal, toggleViewer, viewerHidden, viewerTabCount } from '../lib/stores';
 	import type { SessionView, Tab } from '../lib/types';
 	import InlineRename from './InlineRename.svelte';
 	import type SaveLayoutDialogType from './SaveLayoutDialog.svelte';
 	import { loadSaveLayoutDialog } from '../lib/lazy';
 	import { toast } from '../lib/toast';
 
-	let { session, view }: { session: string; view: SessionView } = $props();
+	let { session, view, canHideTerminal = false }: { session: string; view: SessionView; canHideTerminal?: boolean } = $props();
 
 	let error = $state('');
 	let renamingId = $state<string | null>(null);
@@ -116,6 +116,27 @@
 
 {#if wsId}
 	<nav class="bar ui-zoom" aria-label="Tab space">
+		{#if canHideTerminal}
+			<button
+				class="edge icon-btn"
+				aria-label={$terminalMin ? 'Tampilkan terminal' : 'Sembunyikan terminal'}
+				title={$terminalMin ? 'Tampilkan terminal' : 'Sembunyikan terminal'}
+				onclick={toggleTerminal}
+			>
+				<HugeiconsIcon icon={ComputerTerminal01Icon} size={16} strokeWidth={1.8} />
+			</button>
+		{/if}
+		{#if $viewerHidden}
+			<button
+				class="edge show-viewer"
+				aria-label="Tampilkan viewer ({$viewerTabCount} file)"
+				title="Tampilkan viewer ({$viewerTabCount} file)"
+				onclick={toggleViewer}
+			>
+				<HugeiconsIcon icon={SidebarRightIcon} size={16} strokeWidth={1.8} />
+				{$viewerTabCount}
+			</button>
+		{/if}
 		<ul class="tabs">
 			{#each tabs as t (t.id)}
 				{@const marker = statusMarker(tabStatus(view.panes, t.id))}
@@ -253,6 +274,29 @@
 	.new:hover {
 		color: var(--text);
 		background: var(--line);
+	}
+	.edge {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 4px;
+		height: 26px;
+		min-width: 26px;
+		flex-shrink: 0;
+		border: 0;
+		border-radius: 6px;
+		background: none;
+		color: var(--dim);
+		font: inherit;
+		font-size: 12px;
+		cursor: pointer;
+	}
+	.edge:hover {
+		color: var(--text);
+		background: var(--line);
+	}
+	.edge:focus-visible {
+		outline-offset: -2px;
 	}
 	.tab.blocked .label {
 		font-weight: 600;

@@ -278,26 +278,39 @@
 		return [Math.min(a[0], b[0]), Math.max(a[1], b[1])];
 	}
 
-	function move(e: MouseEvent) {
-		const t = e.target as Element;
-		if (t.closest('.mention')) return;
-		if (!box) return;
+	/** The innermost rendered block under a pointer position, or null. */
+	function blockEl(t: Element, clientY: number): Element | null {
+		if (!box) return null;
 		let el = t.closest('[data-line-start]');
 		if (!el || !box.contains(el)) {
 			// Over the padding next to a block: find the top-level block at this height by binary
 			// search, then the innermost block inside it.
 			el = null;
 			const kids = article?.children;
-			const i = kids ? blockAt(kids.length, (k) => kids[k].getBoundingClientRect(), e.clientY) : -1;
+			const i = kids ? blockAt(kids.length, (k) => kids[k].getBoundingClientRect(), clientY) : -1;
 			if (kids && i >= 0) {
 				el = kids[i];
 				for (const b of el.querySelectorAll('[data-line-start]')) {
 					const r = b.getBoundingClientRect();
-					if (e.clientY >= r.top && e.clientY < r.bottom) el = b;
-					else if (r.top > e.clientY) break;
+					if (clientY >= r.top && clientY < r.bottom) el = b;
+					else if (r.top > clientY) break;
 				}
 			}
 		}
+		return el;
+	}
+
+	/** Source lines of the block under a right-click target, or null. */
+	export function blockLinesAt(t: Element, clientY: number): [number, number] | null {
+		const el = blockEl(t, clientY);
+		return el && blockLines(el);
+	}
+
+	function move(e: MouseEvent) {
+		const t = e.target as Element;
+		if (t.closest('.mention')) return;
+		if (!box) return;
+		const el = blockEl(t, e.clientY);
 		const r = el && blockLines(el);
 		if (!r || !el) return (hover = null);
 		// Centred on the block's first line (headings, code blocks and paragraphs differ).

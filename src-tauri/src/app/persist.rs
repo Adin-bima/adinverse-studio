@@ -190,6 +190,9 @@ pub struct Persisted {
     /// Terminal shrunk to a strip while a file is open in the viewer.
     #[serde(deserialize_with = "lenient_bool")]
     pub terminal_minimized: bool,
+    /// File viewer collapsed so the terminal takes the full width.
+    #[serde(deserialize_with = "lenient_bool")]
+    pub viewer_hidden: bool,
     /// Whole-window zoom factor, 0.5–2.0.
     #[serde(deserialize_with = "zoom_de")]
     pub ui_zoom: f32,
@@ -259,6 +262,7 @@ impl Default for Persisted {
             mention_format: "path".into(),
             group_sort: HashMap::new(),
             terminal_minimized: false,
+            viewer_hidden: false,
             ui_zoom: 1.0,
             viewer_zoom: 1.0,
             render_mode: "default".into(),
@@ -427,6 +431,17 @@ mod tests {
     }
 
     #[test]
+    fn persisted_viewer_hidden_defaults_false_and_is_lenient() {
+        let p: Persisted = serde_json::from_str(r#"{"openTabs":["x"]}"#).unwrap();
+        assert!(!p.viewer_hidden);
+        let p: Persisted = serde_json::from_str(r#"{"viewerHidden":true}"#).unwrap();
+        assert!(p.viewer_hidden);
+        let p: Persisted = serde_json::from_str(r#"{"viewerHidden":"x"}"#).unwrap();
+        assert!(!p.viewer_hidden);
+        assert_eq!(serde_json::to_value(&p).unwrap()["viewerHidden"], false);
+    }
+
+    #[test]
     fn zoom_is_lenient_and_clamped() {
         let p: Persisted = serde_json::from_str(r#"{"openTabs":[]}"#).unwrap();
         assert_eq!((p.ui_zoom, p.viewer_zoom), (1.0, 1.0));
@@ -491,6 +506,7 @@ mod tests {
             mention_format: "at".into(),
             group_sort: HashMap::from([("s".into(), HashMap::from([("".into(), "name".into())]))]),
             terminal_minimized: true,
+            viewer_hidden: true,
             ui_zoom: 1.25,
             viewer_zoom: 0.75,
             render_mode: "cpu".into(),

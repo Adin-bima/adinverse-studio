@@ -6,12 +6,15 @@ import type { ZoomOp, ZoomScope } from './zoom';
  * Terminal minimize and viewer zoom need an open viewer tab.
  */
 export function viewPaletteCommands(
-	s: { viewerOpen: boolean; minimized: boolean },
-	h: { toggleTerminal: () => void; zoom: (scope: ZoomScope, op: ZoomOp) => void; openInbox: () => void }
+	s: { viewerOpen: boolean; minimized: boolean; viewerHidden?: boolean },
+	h: { toggleTerminal: () => void; toggleViewer?: () => void; zoom: (scope: ZoomScope, op: ZoomOp) => void; openInbox: () => void }
 ): PaletteItem[] {
 	const out: PaletteItem[] = [];
 	if (s.viewerOpen) {
-		out.push(actionItem('toggleTerminal', s.minimized ? 'Tampilkan terminal' : 'Kecilkan terminal', h.toggleTerminal));
+		out.push(actionItem('toggleTerminal', s.minimized ? 'Tampilkan terminal' : 'Sembunyikan terminal', h.toggleTerminal));
+		if (h.toggleViewer) {
+			out.push(actionItem('toggleViewer', s.viewerHidden ? 'Tampilkan viewer' : 'Sembunyikan viewer', h.toggleViewer));
+		}
 	}
 	out.push(
 		actionItem('zoomIn', 'Perbesar', () => h.zoom('ui', 'in')),

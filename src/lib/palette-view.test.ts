@@ -60,3 +60,12 @@ test('the whole palette has every command once (no duplicate ids or titles)', ()
 		expect(ids.filter((x) => x === `action:${id}`), id).toHaveLength(1);
 	}
 });
+
+test('terminal and viewer hide entries follow the state', () => {
+	const mk = (minimized: boolean, viewerHidden: boolean) =>
+		viewPaletteCommands({ viewerOpen: true, minimized, viewerHidden }, { toggleTerminal: noop, toggleViewer: noop, zoom: noop, openInbox: noop });
+	const a = mk(false, false);
+	expect(a.find((i) => i.id === 'action:toggleTerminal')?.title).toBe('Sembunyikan terminal');
+	expect(a.find((i) => i.id === 'action:toggleViewer')?.title).toBe('Sembunyikan viewer');
+	expect(mk(false, true).find((i) => i.id === 'action:toggleViewer')?.title).toBe('Tampilkan viewer');
+});
