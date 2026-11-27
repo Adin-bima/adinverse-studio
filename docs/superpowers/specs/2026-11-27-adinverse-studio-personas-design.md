@@ -1,0 +1,248 @@
+# Adinverse Studio: rename, engine gate, dan tim persona — design
+
+Tanggal: 2026-11-27
+Status: draft, menunggu approval
+Lanjutan dari: `2026-11-26-herdr-shell-design.md`
+
+## Intent
+
+Kerja paralel dengan agent coding sekarang selalu memakai agent serba-guna (`general-purpose`). Setiap agent mulai dengan konteks kosong, tidak tahu perannya, dan tidak tahu batas memori mesin. Akibatnya aturan diulang di setiap prompt, konteks agent utama penuh oleh output mentah, dan paralelisme dibatasi kasar (maks 2 agent) supaya PC tidak crash.
+
+Yang diinginkan: **tim persona bawaan aplikasi**. Satu orchestrator membagi kerja ke senior per bidang. Senior memecah kerja ke asisten yang jalan paralel. Aplikasi menjaga agar paralelisme tidak melebihi kekuatan laptop. Jumlah persona dan asisten diatur per laptop.
+
+Sekalian, aplikasi berganti nama dari **Herdr Shell** menjadi **Adinverse Studio**. Engine tetap herdr dan herdr tetap diberi kredit sebagai engine utama.
+
+## Goals
+
+1. Rename ke Adinverse Studio, dengan migrasi sekali jalan untuk instalasi lama.
+2. Gate sumber daya bernama (`heavy`, `browser`) dengan slot yang bisa dipegang lintas banyak perintah, plus peminjaman akun uji dari pool.
+3. Enam persona bawaan beserta definisi asisten, dipasang ke config agent dari aplikasi.
+4. Pengaturan per laptop: persona on/off, jumlah asisten, slot gate, dengan preset berdasarkan RAM.
+5. Lapisan project: setiap project membawa aturan, skill, pool akun, dan daftar perintah berat sendiri, di lokasi yang bisa diatur.
+
+## Non-goals
+
+- Engine sendiri. herdr tetap engine (keputusan 2026-11-27).
+- Dukungan persona untuk agent selain Claude Code di v1. Codex, Gemini, dll. menyusul.
+- Menyimpan password atau secret di aplikasi. Aplikasi hanya tahu **nama** variabel env.
+
+## Anti-goals
+
+- **Data klien di repo ini.** Nama project, ticket key, akun, atau istilah klien tidak boleh muncul di kode, persona bawaan, contoh, atau commit. Semua yang spesifik project tinggal di lapisan project.
+- **PC crash karena paralelisme.** Fitur ini gagal walaupun "jalan" kalau 10 asisten bisa sekaligus menjalankan test atau browser tanpa gate.
+- **Konteks orchestrator kebanjiran.** Kalau output asisten naik mentah ke orchestrator, masalah awalnya tidak terselesaikan.
+- **Asisten berebut akun yang sama.** Dua proses dengan akun yang sama saling menendang session login.
+
+## Kredit
+
+herdr adalah engine utama Adinverse Studio. Kredit wajib tampil di:
+- README, baris pertama setelah judul: "Adinverse Studio adalah GUI di atas [herdr](https://herdr.dev). Session, pane, dan agent dijalankan oleh herdr."
+- Dialog Tentang di aplikasi: "Engine: herdr <versi terdeteksi>" dengan tautan ke herdr.dev.
+- `adinverse-studio-cli --version` mencetak versi herdr yang dipakai.
+
+## Bagian 1 — Rename
+
+| Hal | Lama | Baru |
+|---|---|---|
+| Nama app (`productName`) | Herdr Shell | Adinverse Studio |
+| `identifier` Tauri | `dev.adin.herdr-shell` | `dev.adin.adinverse-studio` |
+| Binary GUI | `herdr-shell` | `adinverse-studio` |
+| Binary CLI | `herdr-shell-cli` | `adinverse-studio-cli` |
+| Nama server MCP | `herdr-shell` | `adinverse-studio` |
+| Repo GitHub | `herdr-shell` | `adinverse-studio` (GitHub mengalihkan URL lama) |
+| Lock slot | `heavy.slot<n>.lock` | tetap, di folder data baru |
+
+Identifier diganti (bukan dipertahankan). App masih alpha dan pemakainya satu orang, jadi ini waktu termurah.
+
+**Migrasi sekali jalan**, saat Adinverse Studio pertama kali start dan folder data baru belum ada:
+1. Salin isi folder data lama (`state.json`, `queue.json`, reminder, settings/limits) ke folder data baru. Folder lama dibiarkan.
+2. Untuk setiap agent yang punya entri MCP `herdr-shell`: tambah entri `adinverse-studio` (perintah CLI baru), hapus entri lama. Aturan pemasang MCP yang ada tetap berlaku (backup sekali, tulis atomik, tolak file yang tidak bisa dibaca).
+3. Tulis penanda migrasi di folder data baru supaya tidak diulang.
+4. Tampilkan satu notifikasi ringkas: apa yang dipindah, dan bahwa app lama bisa di-uninstall.
+
+Nama tool MCP berubah prefiks di sisi agent (`mcp__herdr-shell__*` jadi `mcp__adinverse-studio__*`). Nama tool-nya sendiri tidak berubah.
+
+## Bagian 2 — Gate bernama dan peminjaman
+
+### Gate
+
+Gate `heavy` yang sekarang (`gate/rules.rs`, `gate/slots.rs`) diperluas jadi **gate bernama**:
+
+| Gate | Default slot | Isi |
+|---|---|---|
+| `heavy` | 2 | test runner, type check, build, dev server, install dependency |
+| `browser` | 4 | sesi browser otomatis (playwright dsb.) dari buka sampai tutup |
+
+- Jumlah slot per gate diatur di Pengaturan (dan oleh preset RAM). Aturan level memori yang ada tetap berlaku untuk semua gate: slot pertama boleh di OK/TIGHT, slot berikutnya hanya di OK.
+- Project boleh menambah gate sendiri lewat lapisan project (misalnya `docker`), dengan default 1 slot.
+
+### Dua cara memegang slot
+
+1. **Bungkus satu perintah** (sudah ada): `adinverse-studio-cli heavy [--gate <nama>] [--expect <MB>] -- <cmd>`. `--gate` default `heavy`.
+2. **Lease lintas perintah** (baru), untuk browser yang hidup lintas banyak perintah:
+   - `acquire_slot(gate, expect_mb?, timeout_s?, holder)` → `{lease_id, slot}` atau `{granted:false, reason}`.
+   - `release_slot(lease_id)`.
+   - `list_leases()` → semua lease aktif (gate, slot, holder, umur).
+   - Lease dipegang oleh proses server MCP pemanggil. Kalau proses itu mati (session agent ditutup), lease lepas otomatis. Lease juga punya batas umur (default 60 menit, bisa diperpanjang dengan `renew_lease`) supaya asisten yang lupa release tidak mengunci slot selamanya.
+   - Versi CLI untuk script: `adinverse-studio-cli lease acquire|release|list`.
+
+### Pool akun
+
+- Lapisan project mendaftarkan pool: nama pool dan daftar **nama** akun. Contoh generik: pool `admin` = `ADMIN1..ADMIN10`, pool `bo` = `BO1..BO10`. Isi kredensial tetap di file env project, aplikasi tidak pernah membacanya.
+- `lease_account(pool | pools[], holder, timeout_s?)` → `{lease_id, accounts: {admin: "ADMIN3", bo: "BO7"}}`. Akun antar pool **tidak berpasangan**: setiap pool memberi akun kosong mana saja, tanpa menunggu indeks yang sama.
+- `release_account(lease_id)`, dan ikut lepas otomatis seperti lease slot.
+- Satu akun hanya dipegang satu holder pada satu waktu. Ini yang mencegah asisten saling menendang session login.
+
+### Status di GUI
+
+Status bar dan panel antrean yang ada ditambah: pemakaian per gate (`heavy 1/2`, `browser 3/4`), lease akun aktif, dan holder-nya.
+
+## Bagian 3 — Persona
+
+### Approaches yang dipertimbangkan
+
+1. **Setiap persona dan asisten = session agent sendiri di pane herdr (dipilih pemilik).** Komunikasi lewat pesan antar pane (`herdr agent prompt <pane>`), menunggu lewat `herdr agent wait`, state dari `herdr agent list`. Setiap anggota tim bisa dilihat dan diajak bicara langsung oleh user, dan lease cukup dipegang per pane. Biaya: ±500 MB per session Claude walau idle, jadi asisten dibuat per tugas dan dipensiunkan (lihat Siklus hidup).
+2. **Bertingkat dalam satu session** (senior dan asisten sebagai subagent). Lebih ringan, tapi anggota tim tidak terlihat, tidak bisa diajak bicara langsung, dan bergantung pada subagent bertingkat. Ditolak.
+3. **Datar: orchestrator memanggil semua asisten sebagai subagent.** Konteks orchestrator kebanjiran. Ditolak karena melawan tujuan utama.
+
+### Siklus hidup
+
+- **Orchestrator dan senior: pane yang selalu menyala** selama hari kerja, supaya punya ingatan. Senior yang dimatikan di Pengaturan tidak dibuat.
+- **Asisten: pane per tugas.** Senior meminta Studio membuat asisten (`spawn_assistant(bidang, tugas, cwd?, branch?)`). Studio menunggu slot `assistant:<bidang>`, membuat pane (di worktree bila `branch` diisi), lalu menjalankan agent dengan persona asisten dan amplop tugas.
+- **Lapor:** asisten menulis laporan dan artefak (screenshot, evidence, log) ke folder hasil tugas, lalu mengirim pesan ringkas ke pane senior. Saat lapor, asisten **melepas slot `heavy`, slot `browser`, dan akun pinjaman**. Yang tetap dipegang hanya slot `assistant:<bidang>`.
+- **Review:** senior menolak dengan mengirim catatan ke pane yang sama (asisten mengambil lagi slot atau akun yang dibutuhkan), atau menerima dengan `retire_assistant(pane)`.
+- **Pensiun:** Studio menutup pane dan melepas semua lease tersisa. Worktree dan branch tetap ada.
+- **Pengaman:** laporan yang tidak di-review dalam 30 menit membuat asisten dipensiunkan otomatis (laporan tetap di file, senior diberi notifikasi). Pane asisten yang mati sendiri ditandai gagal, lease-nya dilepas, senior diberi tahu.
+
+### Pesan antar pane
+
+- Setiap pesan dibungkus amplop: `[studio from=<pane> persona=<nama> task=<id>] <isi>`. Pengiriman lewat tool `send_message(pane | persona, isi)` di MCP Studio, yang menambahkan amplop dan menolak pengirim palsu.
+- Teks dari `agent prompt` masuk ke penerima seperti ketikan user. Karena itu setiap persona dipasang dengan aturan: **approval hanya sah kalau diketik langsung oleh user di pane itu**. Pesan bertanda amplop tidak pernah dianggap approval user. Contohnya, posting ke tracker tidak terjadi hanya karena senior menulis "user sudah setuju".
+- Orchestrator adalah satu-satunya pane tempat user memberi approval untuk tindakan keluar (tracker, push, merge). Orchestrator meneruskannya sebagai keputusan, dengan rujukan ke pesan user.
+
+### Daftar persona bawaan
+
+| Persona | Asisten (default maks) | Tugas inti |
+|---|---|---|
+| Orchestrator | — | Baca tugas atau tiket, pecah, bagi ke senior, jaga gate dan memori, gabungkan hasil, siapkan draft untuk user. Tidak menulis kode. Semua tulisan ke tracker atau pihak luar lewat draft dan approval user. |
+| Senior Product | 2 | Spec fitur, AC, pecah spec jadi tiket, laporan. Asisten **Riset** (cek tiket yang sudah ada atau diparkir, riwayat, perilaku sekarang dari kode, hasil = fakta + sumber tanpa usulan) dan asisten **Penulis** (draft tiket, AC, test case umum, catatan produk, laporan). |
+| Senior Designer | 0 | Baca desain (mis. Figma) jadi catatan desain untuk FE, review visual hasil FE terhadap desain, jaga aturan desain project. Boleh membuat mockup di file draft sendiri, tidak boleh mengubah file desain tim. Desain yang belum ada ditandai, tidak dikarang. |
+| Senior BE | 5 | API spec (kontrak usulan), cek kontrak spec vs swagger vs FE, probe API, packet evidence bug. Di project dengan kode BE sendiri: rencana dan review implementasi. Asisten: kerja per endpoint atau per modul (implementasi + test, atau probe + spec + evidence). |
+| Senior FE | 10 | Rencana teknis, review hasil asisten, penggabungan antar-asisten. Asisten: kerja per tiket atau per file di worktree masing-masing. |
+| Senior QA | 10 | Test plan, verifikasi setiap FAIL, draft laporan QA, pemeliharaan basis pengetahuan alur QA. Asisten: jalankan test case di browser dengan akun pinjaman masing-masing. |
+
+Angka asisten adalah **batas paralel**, bukan jumlah file. Setiap bidang punya satu definisi asisten.
+
+### Kelas kerja yang wajib diikuti setiap persona
+
+- **Ringan, bebas paralel** sampai batas asisten: baca kode, edit file, tracker, HTTP probe, menulis dokumen.
+- **Berat, lewat gate `heavy`**: setiap perintah di daftar perintah berat project, selalu dibungkus `adinverse-studio-cli heavy`.
+- **Browser, lewat gate `browser`**: `acquire_slot` sebelum membuka browser, `release_slot` setelah menutupnya.
+- **Akun**: asisten yang login (browser atau probe) wajib `lease_account` dulu dan memakai akun pinjamannya saja. BE dan QA memakai pool yang sama.
+
+### Kontrak laporan
+
+Setiap asisten mengembalikan ke seniornya: status (selesai / gagal / butuh keputusan), ringkasan ≤ 15 baris, file yang diubah, bukti (perintah + hasil singkat), dan path file untuk detail panjang. Setiap senior mengembalikan ke orchestrator: hasil gabungan dengan format yang sama. Output mentah (log test, isi halaman) ditulis ke file, tidak dikembalikan sebagai teks.
+
+### Bentuk di Claude Code
+
+- Persona dipasang sebagai file agent di `agents/` setiap config dir Claude Code yang dipilih, dengan prefiks `studio-` supaya tidak bentrok dengan agent milik user: `studio-orchestrator`, `studio-senior-fe`, `studio-fe-assistant`, dst. Setiap pane dijalankan dengan `claude --agent studio-<persona>`, jadi persona adalah peran utama session itu, bukan subagent.
+- Asisten tidak membuat pane lain. Hanya senior yang boleh memanggil `spawn_assistant` untuk bidangnya sendiri, dan hanya orchestrator yang boleh membangunkan senior.
+- Model default: orchestrator dan senior memakai model terkuat. Asisten memakai model menengah. Asisten Riset product boleh memakai model ringan. Bisa diubah di Pengaturan.
+- File persona yang dipasang ditandai sebagai milik aplikasi (header komentar). Pemasang hanya mengubah atau menghapus file bertanda itu, tidak pernah menyentuh file agent lain.
+- Batas asisten ditegakkan oleh Studio, bukan oleh instruksi: `spawn_assistant` menunggu slot `assistant:<bidang>` dan gate memori yang sudah ada sebelum membuat pane.
+
+### Pengaturan per laptop
+
+Bagian baru "Tim" di dialog Pengaturan:
+- Toggle per persona. Persona yang off tidak dipasang (file-nya dihapus).
+- Angka batas asisten per bidang, dan slot per gate.
+- Tombol preset: aplikasi membaca total RAM dan menawarkan preset.
+
+Biaya dasar: setiap session Claude ±500 MB walau idle. Orchestrator + 5 senior yang selalu menyala ≈ 3 GB. Karena itu preset juga punya **batas total asisten bersamaan** di semua bidang.
+
+| Preset | RAM | Senior aktif | Batas asisten FE / QA / BE / Product | Total asisten bersamaan | Slot heavy / browser |
+|---|---|---|---|---|---|
+| Ringan | ≤ 16 GB | orchestrator + 2 senior pilihan | 2 / 2 / 1 / 1 | 2 | 1 / 1 |
+| Sedang | 17–31 GB | semua | 5 / 5 / 3 / 2 | 6 | 2 / 2 |
+| Kuat | ≥ 32 GB | semua | 10 / 10 / 5 / 2 | 12 | 2 / 4 |
+
+Angka preset adalah titik awal yang bisa diubah manual. Batas atas input mengikuti batas yang ada (slot 1–8), dan asisten 0–10.
+
+- Tool `team_config()` di MCP mengembalikan persona aktif, batas asisten, slot gate, dan lapisan project yang berlaku untuk folder pemanggil.
+
+### Panel Tim (pemantauan)
+
+Tujuannya pemantauan, bukan hiasan: dalam sekali lirik terlihat siapa kerja, siapa macet, dan siapa butuh user. App tetap ringan.
+
+```
+Tim — repo-a                     heavy 1/2 · browser 3/4 · asisten 7/12
+Orchestrator      ● kerja        bagi tugas TICKET-12
+Senior FE         ◐ nunggu kamu  approval merge
+  fe-1            ● kerja        TICKET-12 form validasi      4m
+  fe-2            ○ nunggu slot  heavy (antre 1)              1m
+  fe-3            ◇ nunggu review laporan siap                12m
+Senior QA         ● kerja        test plan TICKET-9
+  qa-1            ● kerja        TC-4 · browser · ADMIN3      6m
+Senior BE         – idle
+```
+
+- Status per baris: kerja, nunggu kamu, nunggu slot, nunggu review, revisi, gagal, idle. Asisten yang dipensiunkan hilang dari daftar (riwayat cukup di folder hasil).
+- Klik baris → fokus ke pane itu.
+- Data dari state agent herdr (`working`/`waiting`/`idle`), event lease Studio, dan label tugas dari amplop pesan. Berbasis event, tanpa polling tambahan.
+- Tampilan teks + titik status mengikuti gaya sidebar yang ada. Tanpa ilustrasi, avatar, atau animasi selain titik status. Panel di-lazy-load dan tidak menghitung apa pun saat tertutup.
+- Baris "nunggu kamu" juga masuk bagian "Agent butuh kamu" di sidebar dan notifikasi desktop yang sudah ada.
+
+## Bagian 4 — Lapisan project
+
+Setiap project menyediakan satu file konfigurasi tim. Aplikasi mencarinya dengan urutan:
+1. Path yang didaftarkan untuk repo itu di Pengaturan (untuk project yang tidak boleh menyimpan file tooling di repo-nya sendiri, file ini bisa ada di repo dokumentasi terpisah).
+2. `.adinverse-studio/team.toml` di root repo.
+
+Isi file:
+- `rules`: daftar path dokumen aturan yang dibaca persona saat mulai, per persona.
+- `skills`: skill yang dipakai per persona.
+- `heavy_commands`: pola perintah yang wajib lewat gate `heavy`.
+- `gates`: gate tambahan dan slot default-nya.
+- `account_pools`: nama pool dan daftar nama akun, plus nama file env tempat kredensialnya.
+- `limits`: batas asisten maksimum untuk project ini (tidak boleh melebihi pengaturan laptop).
+
+Persona bawaan bersifat generik. Saat mulai, persona memanggil `team_config()` dan membaca dokumen `rules` miliknya. Semua pengetahuan spesifik project datang dari situ.
+
+Lapisan project untuk project klien ditulis di repo dokumentasi masing-masing, bukan di repo ini.
+
+## Keputusan setelah review builder
+
+Keputusan penulis spec, bisa dibatalkan pemilik.
+
+1. **Gate ditegakkan oleh hook, bukan hanya instruksi.** Pemasang persona juga memasang hook `PreToolUse` (Bash) milik aplikasi. Perintah yang cocok dengan `heavy_commands` atau peluncuran browser tanpa pembungkus gate atau lease aktif ditolak, dengan pesan berisi perintah yang benar. Hook ini ikut aturan kepemilikan file persona: dipasang dan dihapus hanya oleh aplikasi, ditandai sebagai milik aplikasi, dan tidak menyentuh hook lain.
+2. **Pemegang lease = pane id.** Setiap pane hanya satu agent, jadi tidak perlu nama holder buatan. Lease lepas saat agent melepasnya, saat pane ditutup (Studio memantau pane), atau saat batas umur 15 menit habis tanpa `renew_lease` (diperpanjang otomatis oleh setiap pemakaian gate).
+3. **Config dir.** Persona dan hook dipasang ke setiap config dir Claude Code yang terdeteksi (`~/.claude` dan dir dari `CLAUDE_CONFIG_DIR` yang pernah dipakai session herdr), dengan kotak centang per dir di dialog. Pane persona dijalankan dengan `CLAUDE_CONFIG_DIR` yang dipilih untuk project itu. Pemasang MCP diperluas dengan cara yang sama.
+4. **Batas asisten global per bidang.** Gate `assistant:<bidang>` (misalnya `assistant:fe` 10 slot) plus batas total asisten bersamaan, berlaku lintas semua session. Slot dipegang pane asisten dari dibuat sampai dipensiunkan.
+5. **Orchestrator.** Dibuat dari menu "+ Space" ("Tim baru") yang membuka pane orchestrator dan pane senior yang aktif, atau lewat argumen `persona` di `queue_task`. `CLAUDE.md` milik user tidak pernah diubah.
+6. **Masa transisi rename.** Satu rilis setelah rename, `herdr-shell-cli` tetap ada sebagai shim yang meneruskan ke `adinverse-studio-cli` dan memakai folder data baru, jadi gate tidak terbelah. Kalau app lama terdeteksi masih berjalan, app baru meminta app lama ditutup sebelum migrasi. Shim dihapus di rilis berikutnya.
+7. **`queue_task` kenal persona.** Argumen opsional `persona`. Task berpersona menghitung ke batas bidang yang sama.
+8. **Akun tidak berpasangan** antar pool (jawaban pemilik).
+
+## Urutan kerja
+
+1. Rename + migrasi + kredit herdr.
+2. Gate bernama, lease slot, pool akun, dan tampilannya di GUI.
+3. Persona bawaan, pemasang, Pengaturan "Tim", preset RAM, `team_config()`.
+4. Lapisan project pertama (di luar repo ini), lalu script gate lama di project itu dipensiunkan.
+
+Setiap langkah dirilis sendiri (alpha), dengan build dan rilis lokal seperti biasa.
+
+## Diserahkan ke builder
+
+- Mekanisme lock untuk lease yang dipegang proses MCP (lanjutan dari lock file `heavy.slot<n>.lock`).
+- Format persis `team.toml` dan validasinya.
+- Teks prompt setiap persona, mengikuti tugas dan kontrak laporan di atas.
+- Letak dan tampilan bagian "Tim" di Pengaturan, mengikuti gaya dialog Pengaturan yang ada.
+- Detail migrasi Windows (app lama dan baru terpasang berdampingan).
+
+## Risiko yang harus dicek di awal
+
+- **Pesan ke agent yang sedang bekerja.** Cek perilaku `herdr agent prompt` saat agent penerima `working`: apakah teks masuk antrean input Claude Code atau mengganggu giliran yang sedang jalan. Kalau mengganggu, `send_message` menunggu penerima `idle`/`waiting` lewat `herdr agent wait` dan menyimpan pesan di kotak masuk Studio sampai terkirim.
+- **Panjang pesan.** Isi panjang (laporan, plan) dikirim sebagai path file, pesannya cukup ringkasan + path.
+- **RAM nyata per session.** Ukur session Claude idle dan aktif di mesin pemilik sebelum mengunci angka preset.
