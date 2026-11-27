@@ -16,6 +16,7 @@ pub mod notify;
 pub mod pty;
 pub mod watch;
 pub mod queue;
+pub mod studio;
 
 use app::{DesktopNotifier, Registry, commands};
 use serde_json::json;
