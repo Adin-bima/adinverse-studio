@@ -12,4 +12,4 @@ pub use names::GateName;
 pub use rules::{
     Decision, GateState, HoldReason, Need, SwapInfo, decide, gate_level, gb, override_confirms, reason_text, swap_info,
 };
-pub use service::{GateService, GateUsage, LimitAnswer, LimitNotifier, Outcome, SlotGuard, SlotHolder, Waiter};
+pub use service::{EV_GATE_USAGE, GateService, GateUsage, GateUsageView, LimitAnswer, LimitNotifier, Outcome, SlotGuard, SlotHolder, Waiter};

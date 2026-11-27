@@ -41,6 +41,7 @@ impl GateService {
 
     fn emit_leases(&self) {
         self.emitter.emit(EV_LEASES, json!({ "leases": self.list_leases() }));
+        self.emit_usage();
     }
 
     fn free_all(&self, gone: Vec<(LeaseInfo, LeaseRes)>) -> usize {

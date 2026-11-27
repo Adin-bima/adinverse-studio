@@ -2,11 +2,30 @@
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { Alert02Icon } from '@hugeicons/core-free-icons';
 	import * as api from '../lib/api';
+	import { onMount } from 'svelte';
+	import { gateUsage, usageItems } from '../lib/gates';
 	import { memory, memoryLabel, memoryTooltip } from '../lib/memory';
 	import { active, statuses, views } from '../lib/stores';
 	import { uiZoom, zoomBy, zoomPercent } from '../lib/zoom';
 
 	const TESTED_PROTOCOL = 19;
+
+	let now = $state(Date.now());
+	const items = $derived($gateUsage ? usageItems($gateUsage, now) : []);
+
+	onMount(() => {
+		let off: (() => void) | undefined;
+		let gone = false;
+		api.gateUsage().then((v) => gateUsage.set(v)).catch(() => {});
+		api.onGateUsage((v) => {
+			now = Date.now();
+			gateUsage.set(v);
+		}).then((u) => (gone ? u() : (off = u)));
+		return () => {
+			gone = true;
+			off?.();
+		};
+	});
 
 	const view = $derived($active ? $views[$active] : undefined);
 	const st = $derived($active ? $statuses[$active] : undefined);
@@ -64,6 +83,9 @@
 			{zoomPercent($uiZoom)}%
 		</button>
 	{/if}
+	{#each items as it (it.text)}
+		<span class="item mono" class:warn={it.full} title={it.title} role="status">{it.text}</span>
+	{/each}
 	{#if $memory}
 		<!-- Hovering asks for per-session load every sample (see ui_state). -->
 		<span

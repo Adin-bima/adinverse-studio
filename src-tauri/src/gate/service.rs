@@ -10,7 +10,7 @@
 //! (local-mode CLIs, or CLIs granted by an earlier GUI run). Those are probed on every
 //! sample and once more before a grant.
 
-use super::lease::LeaseBook;
+use super::lease::{LeaseBook, LeaseInfo};
 use super::lease_ops::LeaseRes;
 use super::slots;
 use super::GateName;
@@ -35,6 +35,8 @@ use tokio::time::Instant;
 pub const EV_LIMIT_REACHED: &str = "limit-reached";
 /// An asked waiter left (granted, hung up, timed out): the dialog drops it.
 pub const EV_LIMIT_CLEARED: &str = "limit-cleared";
+/// Slots in use, their holders and the leases changed (sent only when the view differs).
+pub const EV_GATE_USAGE: &str = "gate-usage";
 /// At most one desktop notification per this interval, however many waiters are held.
 pub const NOTIFY_EVERY_MS: u64 = 60_000;
 
@@ -129,6 +131,8 @@ pub struct GateService {
     pub(super) accounts_changed: Notify,
     /// Where the panes of a session come from, to end the leases of closed panes.
     pub(super) pane_source: Mutex<Option<Arc<dyn PaneSource>>>,
+    /// Last `gate-usage` payload sent, so unchanged views are not sent again.
+    last_usage: Mutex<Option<GateUsageView>>,
 }
 
 #[derive(Default)]
@@ -191,6 +195,15 @@ pub struct GateUsage {
     pub gate: GateName,
     pub in_use: u8,
     pub slots: u8,
+}
+
+/// Everything the status bar shows about gates, in one payload.
+#[derive(serde::Serialize, Clone, PartialEq, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct GateUsageView {
+    pub gates: Vec<GateUsage>,
+    pub holders: Vec<SlotHolder>,
+    pub leases: Vec<LeaseInfo>,
 }
 
 /// Removes its waiter when the waiting future ends for any reason (grant, hang-up,
@@ -257,6 +270,7 @@ impl GateService {
             leases: Mutex::new(LeaseBook::default()),
             accounts_changed: Notify::new(),
             pane_source: Mutex::new(None),
+            last_usage: Mutex::new(None),
         })
     }
 
@@ -438,6 +452,25 @@ impl GateService {
             .collect()
     }
 
+    pub fn usage_view(&self) -> GateUsageView {
+        GateUsageView { gates: self.usage(), holders: self.slot_holders(), leases: self.list_leases() }
+    }
+
+    /// Sends `gate-usage` when the view differs from the last one sent.
+    pub(super) fn emit_usage(&self) {
+        let v = self.usage_view();
+        {
+            let mut last = lock(&self.last_usage);
+            if last.as_ref() == Some(&v) {
+                return;
+            }
+            *last = Some(v.clone());
+        }
+        if let Ok(payload) = serde_json::to_value(&v) {
+            self.emitter.emit(EV_GATE_USAGE, payload);
+        }
+    }
+
     /// Current reason text and whether a dialog is open for the waiter. Full slots name
     /// their holders (of that gate only).
     fn waiter_status(&self, id: &str) -> Option<(String, bool)> {
@@ -580,6 +613,7 @@ impl GateService {
         for ev in asks {
             self.emitter.emit(EV_LIMIT_REACHED, ev);
         }
+        self.emit_usage();
     }
 
     /// Waits for `need`, sending `Waiting` right away and every 30 s while held. `None`
@@ -690,9 +724,13 @@ mod tests {
     use tokio::sync::mpsc;
 
     #[derive(Default)]
-    struct VecEmitter(Mutex<Vec<(String, Value)>>);
+    struct VecEmitter(Mutex<Vec<(String, Value)>>, Mutex<Vec<Value>>);
     impl Emitter for VecEmitter {
         fn emit(&self, event: &str, payload: Value) {
+            if event == EV_GATE_USAGE {
+                lock(&self.1).push(payload);
+                return;
+            }
             lock(&self.0).push((event.into(), payload));
         }
     }
@@ -738,6 +776,25 @@ mod tests {
         for _ in 0..20 {
             tokio::task::yield_now().await;
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn usage_event_only_on_change() {
+        let f = fx(sample(9000));
+        let count = |f: &Fx| lock(&f.em.1).len();
+        f.svc.pump();
+        f.svc.pump();
+        assert_eq!(count(&f), 1);
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        let holder = super::super::lease::LeaseHolder { session: "kerja".into(), pane: "w1:p2".into() };
+        f.svc.lease_slot(GateName::browser(), None, holder, 60, &out).await.unwrap();
+        assert!(count(&f) >= 2);
+        let last = lock(&f.em.1).last().cloned().unwrap();
+        assert_eq!(last["leases"].as_array().unwrap().len(), 1);
+        assert_eq!(last["holders"][0]["gate"], "browser");
+        let n = count(&f);
+        f.svc.pump();
+        assert_eq!(count(&f), n, "unchanged view is not sent again");
     }
 
     #[tokio::test(start_paused = true)]

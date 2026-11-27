@@ -553,6 +553,12 @@ pub async fn heavy_slots(gate: Gate<'_>) -> Result<Vec<crate::gate::SlotHolder>,
     gate_blocking(&gate, |g| Ok(g.slot_holders())).await
 }
 
+/// Gate usage, holders and leases for the status bar (reads holder files: off the main thread).
+#[tauri::command]
+pub async fn gate_usage(gate: Gate<'_>) -> Result<crate::gate::GateUsageView, String> {
+    gate_blocking(&gate, |g| Ok(g.usage_view())).await
+}
+
 #[tauri::command]
 pub fn limits_get(gate: State<'_, Arc<crate::gate::GateService>>) -> crate::memory::Limits {
     gate.limits()

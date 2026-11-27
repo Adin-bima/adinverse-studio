@@ -245,6 +245,7 @@ pub fn run() {
             commands::limit_answer,
             commands::limits_get,
             commands::heavy_slots,
+            commands::gate_usage,
             commands::limits_set,
             commands::queue_list,
             commands::queue_add,

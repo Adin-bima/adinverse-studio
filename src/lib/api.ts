@@ -164,8 +164,19 @@ export const limitAnswer = (waiterId: string, answer: LimitAnswer) =>
 export const limitsGet = () => invoke<Limits>('limits_get');
 /** A heavy slot in use; `holder` is "dipegang: <cmd> (pid N)" when known and `session` the
  * herdr session of the caller (null when unknown). */
-export type SlotHolder = { slot: number; holder: string | null; session: string | null };
+export type SlotHolder = { gate: string; slot: number; holder: string | null; session: string | null };
 export const heavySlots = () => invoke<SlotHolder[]>('heavy_slots');
+export type GateUsage = { gate: string; inUse: number; slots: number };
+export type LeaseInfo = {
+	id: string;
+	holder: { session: string; pane: string };
+	acquiredMs: number;
+	expiresMs: number;
+} & ({ kind: 'slot'; gate: string; slot: number } | { kind: 'accounts'; accounts: Record<string, string> });
+export type GateUsageView = { gates: GateUsage[]; holders: SlotHolder[]; leases: LeaseInfo[] };
+export const gateUsage = () => invoke<GateUsageView>('gate_usage');
+export const onGateUsage = (cb: (v: GateUsageView) => void): Promise<UnlistenFn> =>
+	listen<GateUsageView>('gate-usage', (e) => cb(e.payload));
 export const limitsSet = (l: Limits) => invoke<null>('limits_set', { l });
 export const onLimitReached = (cb: (e: LimitEvent) => void): Promise<UnlistenFn> =>
 	listen<LimitEvent>('limit-reached', (e) => cb(e.payload));
