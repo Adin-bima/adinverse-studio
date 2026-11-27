@@ -2,6 +2,12 @@
 
 Semua perubahan penting pada Herdr Shell dicatat di sini. Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 
+## [0.3.0-alpha.4] - 2026-11-27
+
+### Diperbaiki
+- Scroll di viewer di Linux terasa lebih langsung: scroll halus WebKitGTK (animasi roda mouse) kini mati secara bawaan. Bisa dinyalakan lagi di Pengaturan, Tampilan, "Scroll halus (Linux)".
+- Viewer markdown lebih ringan saat scroll di dokumen panjang: blok yang jauh dari layar tidak digambar ulang, dan blok kode, tabel, serta gambar dipisahkan agar tidak memicu layout ulang. Tampilan sumber/kode juga dipisahkan dari layout sekitarnya.
+
 ## [0.3.0-alpha.3] - 2026-11-27
 
 ### Ditambahkan

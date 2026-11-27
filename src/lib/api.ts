@@ -71,6 +71,8 @@ export type Persisted = {
 	renderMode: string;
 	/** Terminal renderer: auto (DOM on Linux, WebGL elsewhere), webgl or dom. */
 	terminalRenderer: string;
+	/** Linux: WebKit animated wheel scrolling. */
+	smoothScroll: boolean;
 };
 
 export type LiveStatus = 'connecting' | 'running' | 'stopped' | 'error';
@@ -88,6 +90,7 @@ export const loadPersisted = () => invoke<Persisted>('load_persisted');
 export const appRestart = () => invoke<null>('app_restart');
 export const autostartGet = () => invoke<boolean>('autostart_get');
 export const autostartSet = (enabled: boolean) => invoke<boolean>('autostart_set', { enabled });
+export const setSmoothScroll = (enabled: boolean) => invoke<null>('set_smooth_scroll', { enabled });
 export const trayRenderMode = (mode: string) => invoke<null>('tray_render_mode', { mode });
 export const savePersisted = (p: Persisted) => invoke<null>('save_persisted', { p });
 

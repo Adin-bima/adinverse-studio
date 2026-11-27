@@ -43,6 +43,9 @@ export function useWebgl(pref: unknown, linux: boolean): boolean {
 	return p === 'auto' ? !linux : p === 'webgl';
 }
 
+/** Only a real `true` turns smooth scrolling on, like the backend. */
+export const normalizeSmoothScroll = (v: unknown): boolean => v === true;
+
 export const isLinux = (): boolean => navigator.platform.startsWith('Linux');
 
 /** The restart banner shows when the saved mode is not the one the app started with. */
@@ -55,7 +58,7 @@ export type SettingsSection = { id: 'tampilan' | 'umum' | 'agent' | 'memori'; ti
 /** Sections and their rows; the render row exists on Linux only. */
 export function settingsModel(linux: boolean): SettingsSection[] {
 	return [
-		{ id: 'tampilan', title: 'Tampilan', rows: ['ui-zoom', 'viewer-zoom', 'terminal-renderer', ...(linux ? ['render-mode'] : [])] },
+		{ id: 'tampilan', title: 'Tampilan', rows: ['ui-zoom', 'viewer-zoom', 'terminal-renderer', ...(linux ? ['smooth-scroll', 'render-mode'] : [])] },
 		{ id: 'umum', title: 'Umum', rows: ['autostart'] },
 		{ id: 'agent', title: 'Agent & MCP', rows: ['mcp-install'] },
 		{ id: 'memori', title: 'Batas memori', rows: ['limits'] }

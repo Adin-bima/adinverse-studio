@@ -359,3 +359,7 @@ Pengukuran otomatis (Linux, release; xlsx lewat child `table-convert` dari build
 | Tempel dari clipboard path berisi karakter kontrol (newline/ESC): toast "Path berisi karakter kontrol, tidak ditempel" dan tidak ada yang diketik | belum | belum | belum |
 | Layout non-Latin (mis. Rusia): `Ctrl+Shift+V` tetap menempel path/screenshot | belum | belum | belum |
 | Perintah palet/pintasan "Tampilkan viewer" saat penjelajah tertutup: penjelajah dan viewer tampil | belum | belum | belum |
+| Linux: Pengaturan, Tampilan, "Scroll halus (Linux)" mati (bawaan): roda mouse di viewer langsung bergerak tanpa animasi; centang lalu scroll: animasi kembali, tanpa restart | belum | - | - |
+| "Scroll halus (Linux)" tidak tampil di macOS/Windows; pilihan tersimpan setelah restart | - | belum | belum |
+| Markdown panjang (500+ blok): scroll cepat dengan roda dan scrollbar terasa mulus; tidak ada lompatan posisi saat scroll naik | belum | belum | belum |
+| Markdown panjang: buka ulang tab, posisi scroll kembali tepat; klik link anchor ke heading jauh, Alt+K pada blok, hover tombol mention, seleksi lintas blok, diagram mermaid dan gambar tetap benar | belum | belum | belum |

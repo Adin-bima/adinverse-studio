@@ -127,6 +127,7 @@ pub fn run() {
             commands::load_persisted,
             commands::save_persisted,
             commands::app_restart,
+            commands::set_smooth_scroll,
             commands::autostart_get,
             commands::autostart_set,
             commands::tray_render_mode,

@@ -628,6 +628,12 @@ pub fn autostart_set(app: tauri::AppHandle, enabled: bool) -> Result<bool, Strin
     mgr.is_enabled().map_err(|e| e.to_string())
 }
 
+/// Turns WebKitGTK's animated wheel scrolling on or off at once; a no-op off Linux.
+#[tauri::command]
+pub fn set_smooth_scroll(app: tauri::AppHandle, enabled: bool) {
+    super::smooth_scroll::apply(&app, enabled);
+}
+
 /// Keeps the tray's render mode radio in step with the settings dialog.
 #[tauri::command]
 pub fn tray_render_mode(app: tauri::AppHandle, mode: String) {

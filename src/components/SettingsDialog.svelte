@@ -3,7 +3,7 @@
 	import * as api from '../lib/api';
 	import type { Limits } from '../lib/limits';
 	import { mcpInstallOpen } from '../lib/mcp-install';
-	import { isLinux, needsRestart, normalizeRenderMode, normalizeTerminalRenderer, RENDER_MODES, SETTING_GROUPS, settingsModel, TERMINAL_RENDERERS } from '../lib/settings';
+	import { isLinux, needsRestart, normalizeRenderMode, normalizeSmoothScroll, normalizeTerminalRenderer, RENDER_MODES, SETTING_GROUPS, settingsModel, TERMINAL_RENDERERS } from '../lib/settings';
 	import { prefs, renderModeAtLaunch, restartApp, updatePrefs } from '../lib/stores';
 	import { uiZoom, viewerZoom, zoomBy, zoomPercent, ZOOM_MAX, ZOOM_MIN, type ZoomScope } from '../lib/zoom';
 	import LimitsForm from './LimitsForm.svelte';
@@ -128,6 +128,12 @@
 					</label>
 				{/each}
 			</fieldset>
+		{/if}
+		{#if has('smooth-scroll')}
+			<label class="radio">
+				<input type="checkbox" checked={normalizeSmoothScroll($prefs.smoothScroll)} onchange={(e) => updatePrefs({ smoothScroll: e.currentTarget.checked })} />
+				<span>Scroll halus (Linux)<small>Animasi scroll WebKit; matikan agar scroll terasa langsung.</small></span>
+			</label>
 		{/if}
 		{#if has('render-mode')}
 			<fieldset class="group">

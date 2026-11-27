@@ -225,6 +225,7 @@
 	.cm {
 		flex: 1;
 		min-height: 0;
+		contain: strict;
 	}
 	.cm[hidden] {
 		display: none;

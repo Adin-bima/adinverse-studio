@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { needsRestart, normalizeRenderMode, normalizeTerminalRenderer, useWebgl, RENDER_MODES, settingsCommands, settingsModel, SETTING_GROUPS, TERMINAL_RENDERERS } from './settings';
+import { needsRestart, normalizeSmoothScroll, normalizeRenderMode, normalizeTerminalRenderer, useWebgl, RENDER_MODES, settingsCommands, settingsModel, SETTING_GROUPS, TERMINAL_RENDERERS } from './settings';
 
 describe('settings model', () => {
+	it('treats only true as smooth scroll on', () => {
+		expect(normalizeSmoothScroll(true)).toBe(true);
+		expect(normalizeSmoothScroll('true')).toBe(false);
+		expect(normalizeSmoothScroll(undefined)).toBe(false);
+	});
+
 	it('normalizes render modes leniently', () => {
 		expect(normalizeRenderMode('cpu')).toBe('cpu');
 		expect(normalizeRenderMode('warp')).toBe('default');
@@ -19,7 +25,7 @@ describe('settings model', () => {
 	it('lists the zoom rows everywhere and the render row on Linux only', () => {
 		const linux = settingsModel(true);
 		expect(linux.map((s) => s.id)).toEqual(['tampilan', 'umum', 'agent', 'memori']);
-		expect(linux[0].rows).toEqual(['ui-zoom', 'viewer-zoom', 'terminal-renderer', 'render-mode']);
+		expect(linux[0].rows).toEqual(['ui-zoom', 'viewer-zoom', 'terminal-renderer', 'smooth-scroll', 'render-mode']);
 		const other = settingsModel(false);
 		expect(other.map((s) => s.id)).toEqual(['tampilan', 'umum', 'agent', 'memori']);
 		expect(other[0].rows).toEqual(['ui-zoom', 'viewer-zoom', 'terminal-renderer']);

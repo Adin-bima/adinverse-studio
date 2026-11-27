@@ -7,7 +7,7 @@ import { parseGroupSort, withGroupSort, type SortMode } from './space-sort';
 import { toast } from './toast';
 import type { SessionView } from './types';
 import { EMPTY_VIEWER, setRatio, type ViewerState } from './viewer-state';
-import { normalizeRenderMode } from './settings';
+import { isLinux, normalizeRenderMode, normalizeSmoothScroll } from './settings';
 
 export type TabStatus = { status: LiveStatus; message?: string };
 
@@ -135,7 +135,8 @@ export const defaultPrefs = (): Persisted => ({
 	uiZoom: 1,
 	viewerZoom: 1,
 	renderMode: 'default',
-	terminalRenderer: 'auto'
+	terminalRenderer: 'auto',
+	smoothScroll: false
 });
 
 /** Everything saved in `state.json`, as last restored or updated. */
@@ -156,8 +157,14 @@ function saveNow(): Promise<void> {
 }
 
 /** Merges `patch` into `prefs` and saves (debounced); nothing is saved before `restore`. */
+/** Tells the backend (Linux only) about the smooth scroll pref; failures are not worth surfacing. */
+function pushSmoothScroll(v: unknown): void {
+	if (isLinux()) void api.setSmoothScroll(normalizeSmoothScroll(v)).catch(() => {});
+}
+
 export function updatePrefs(patch: Partial<Persisted>): void {
 	prefs.update((p) => ({ ...p, ...patch }));
+	if (patch.smoothScroll !== undefined) pushSmoothScroll(patch.smoothScroll);
 	if (!restored) return;
 	clearTimeout(saveTimer);
 	saveTimer = setTimeout(() => void saveNow(), SAVE_DEBOUNCE_MS);
@@ -180,6 +187,7 @@ export function restore(p: Persisted, list: SessionInfo[]) {
 	if (p.terminalMinimized) updatePrefs({ terminalMinimized: false });
 	viewerHiddenPref.set(false);
 	if (p.viewerHidden) updatePrefs({ viewerHidden: false });
+	pushSmoothScroll(p.smoothScroll);
 	renderModeAtLaunch.update((m) => m ?? normalizeRenderMode(p.renderMode));
 	sessions.set(list);
 	const known = new Set(list.map((s) => s.name));

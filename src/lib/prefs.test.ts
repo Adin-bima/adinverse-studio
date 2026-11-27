@@ -3,10 +3,15 @@ import { get } from 'svelte/store';
 
 const saved: unknown[] = [];
 const order: string[] = [];
+const smooth: boolean[] = [];
 vi.mock('./api', () => ({
 	savePersisted: vi.fn(async (p: unknown) => {
 		saved.push(p);
 		order.push('save');
+		return null;
+	}),
+	setSmoothScroll: vi.fn(async (v: boolean) => {
+		smooth.push(v);
 		return null;
 	}),
 	setActiveSession: vi.fn(async () => null),
@@ -17,6 +22,7 @@ vi.mock('./api', () => ({
 	})
 }));
 
+import { isLinux } from './settings';
 import { defaultPrefs, flushPersist, prefs, restartApp, restore, terminalMinPref, updatePrefs } from './stores';
 
 describe('updatePrefs', () => {
@@ -25,6 +31,13 @@ describe('updatePrefs', () => {
 		saved.length = 0;
 	});
 	afterEach(() => vi.useRealTimers());
+
+	it('pushes the smooth scroll pref to the backend on Linux when it changes', () => {
+		smooth.length = 0;
+		updatePrefs({ smoothScroll: true });
+		updatePrefs({ mirrored: true });
+		expect(smooth).toEqual(isLinux() ? [true] : []);
+	});
 
 	it('does not save before restore, then merges and saves once per burst', () => {
 		updatePrefs({ mirrored: true });
