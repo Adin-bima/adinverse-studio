@@ -112,17 +112,28 @@ enum Gui {
 
 pub async fn run_heavy_with(args: HeavyArgs, data_dir: &Path, control: &str, mut sampler: LocalSampler) -> i32 {
     if args.cmd.is_empty() {
-        eprintln!("Pakai: adinverse-studio heavy [--expect <MB>] -- <perintah…>");
+        eprintln!("Pakai: adinverse-studio heavy [--gate <nama>] [--expect <MB>] -- <perintah…>");
+        return 2;
+    }
+    let gate = match GateName::parse(&args.gate) {
+        Ok(g) => g,
+        Err(e) => {
+            eprintln!("{PREFIX} {e}");
+            return 2;
+        }
+    };
+    if gate.is_assistant() {
+        eprintln!("{PREFIX} slot asisten diatur Adinverse Studio, tidak bisa lewat heavy");
         return 2;
     }
     let label = shell_words::join(&args.cmd);
     let mut printer = Printer::default();
     while let Some(mut conn) = control::connect(control).await {
-        match gui_acquire(&mut conn, args.expect, label.clone(), &mut printer).await {
+        match gui_acquire(&mut conn, &gate, args.expect, label.clone(), &mut printer).await {
             // The connection and the slot lock stay until the command ends: that is the lease.
-            Gui::Granted(n) => match lock_granted(data_dir, n).await {
+            Gui::Granted(n) => match lock_granted(data_dir, &gate, n).await {
                 Ok(Some(file)) => {
-                    record_holder(data_dir, n, &label);
+                    record_holder(data_dir, &gate, n, &label);
                     return run_child(&args.cmd, Some(conn), file).await;
                 }
                 Ok(None) => {
@@ -133,7 +144,7 @@ pub async fn run_heavy_with(args: HeavyArgs, data_dir: &Path, control: &str, mut
                     tokio::time::sleep(LOCAL_EVERY).await;
                 }
                 Err(e) => {
-                    eprintln!("{PREFIX} gagal mengunci slot heavy: {e}");
+                    eprintln!("{PREFIX} gagal mengunci slot {gate}: {e}");
                     return 1;
                 }
             },
@@ -147,30 +158,30 @@ pub async fn run_heavy_with(args: HeavyArgs, data_dir: &Path, control: &str, mut
             }
         }
     }
-    let (n, slot) = match local_acquire(data_dir, args.expect, &mut sampler, &mut printer).await {
+    let (n, slot) = match local_acquire(data_dir, &gate, args.expect, &mut sampler, &mut printer).await {
         Ok(s) => s,
         Err(e) => {
-            eprintln!("{PREFIX} gagal mengunci slot heavy: {e}");
+            eprintln!("{PREFIX} gagal mengunci slot {gate}: {e}");
             return 1;
         }
     };
-    record_holder(data_dir, n, &label);
+    record_holder(data_dir, &gate, n, &label);
     run_child(&args.cmd, None, slot).await
 }
 
 /// Names this CLI as the holder of slot `n`, so a wait elsewhere can show who has it. A
 /// failure only loses that display.
-fn record_holder(dir: &Path, n: u8, label: &str) {
-    if let Err(e) = slots::write_holder(dir, &GateName::heavy(), n, std::process::id(), label, std::env::var("HERDR_SESSION").ok().filter(|v| !v.is_empty()).as_deref()) {
+fn record_holder(dir: &Path, gate: &GateName, n: u8, label: &str) {
+    if let Err(e) = slots::write_holder(dir, gate, n, std::process::id(), label, std::env::var("HERDR_SESSION").ok().filter(|v| !v.is_empty()).as_deref()) {
         eprintln!("{PREFIX} gagal mencatat pemegang slot {n}: {e}");
     }
 }
 
 /// Locks the slot the GUI granted. A GUI probe holds a file for an instant, so retry
 /// briefly before giving up.
-async fn lock_granted(dir: &Path, n: u8) -> io::Result<Option<File>> {
+async fn lock_granted(dir: &Path, gate: &GateName, n: u8) -> io::Result<Option<File>> {
     for _ in 0..20 {
-        if let Some(f) = try_lock_slot(dir, &GateName::heavy(), n)? {
+        if let Some(f) = try_lock_slot(dir, gate, n)? {
             return Ok(Some(f));
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -178,8 +189,8 @@ async fn lock_granted(dir: &Path, n: u8) -> io::Result<Option<File>> {
     Ok(None)
 }
 
-async fn gui_acquire(conn: &mut ControlConn, expect_mb: Option<u64>, label: String, printer: &mut Printer) -> Gui {
-    let req = Request::HeavyAcquire { expect_mb, label };
+async fn gui_acquire(conn: &mut ControlConn, gate: &GateName, expect_mb: Option<u64>, label: String, printer: &mut Printer) -> Gui {
+    let req = Request::HeavyAcquire { expect_mb, label, gate: Some(gate.clone()) };
     let mut reply = control::request(conn, &req).await;
     loop {
         match reply {
@@ -199,26 +210,28 @@ async fn gui_acquire(conn: &mut ControlConn, expect_mb: Option<u64>, label: Stri
 /// count (GUI overrides, a lowered limit). Locks probed but not kept are released at once.
 async fn local_acquire(
     dir: &Path,
+    gate: &GateName,
     expect_mb: Option<u64>,
     sampler: &mut LocalSampler,
     printer: &mut Printer,
 ) -> io::Result<(u8, File)> {
-    let need = Need::Slot { gate: GateName::heavy(), expect_mb };
+    let need = Need::Slot { gate: gate.clone(), expect_mb };
     let mut cache = LimitsCache::default();
     loop {
         let limits = cache.get(dir);
         let mut free = Vec::new();
         let mut held = Vec::new();
-        for n in slots::candidates(dir, &GateName::heavy(), limits.heavy_slots) {
-            match try_lock_slot(dir, &GateName::heavy(), n)? {
+        let max = limits.slots_for(gate);
+        for n in slots::candidates(dir, gate, max) {
+            match try_lock_slot(dir, gate, n)? {
                 // Only numbers within the slot count are handed out.
-                Some(f) if n <= limits.heavy_slots => free.push((n, f)),
+                Some(f) if n <= max => free.push((n, f)),
                 Some(_) => {}
                 None => held.push(n),
             }
         }
         let g = GateState {
-            in_use: [(GateName::heavy(), u8::try_from(held.len()).unwrap_or(u8::MAX))].into(),
+            in_use: [(gate.clone(), u8::try_from(held.len()).unwrap_or(u8::MAX))].into(),
             ..GateState::default()
         };
         let s = sampler.sample(&limits);
@@ -229,7 +242,7 @@ async fn local_acquire(
                 if printer.is_due() {
                     let mut text = reason_text(&reason);
                     if matches!(reason, HoldReason::Slots { .. }) {
-                        text.push_str(&slots::holders_suffix(dir, &GateName::heavy(), held.iter().copied()));
+                        text.push_str(&slots::holders_suffix(dir, gate, held.iter().copied()));
                     }
                     printer.print(&text, false);
                 }
@@ -457,7 +470,7 @@ mod tests {
     use std::sync::Arc;
 
     fn args(cmd: &[&str]) -> HeavyArgs {
-        HeavyArgs { expect: None, cmd: cmd.iter().map(|s| s.to_string()).collect() }
+        HeavyArgs { expect: None, gate: "heavy".into(), cmd: cmd.iter().map(|s| s.to_string()).collect() }
     }
 
     fn control_for(dir: &Path) -> String {
@@ -530,6 +543,80 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         drop(s1);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn local_gate_uses_the_named_gate_files() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(crate::memory::limits::LIMITS_FILE), r#"{"browserSlots":1}"#).unwrap();
+        let b1 = try_lock_slot(dir.path(), &GateName::browser(), 1).unwrap().unwrap();
+        let d = dir.path().to_path_buf();
+        let ctl = control_for(dir.path());
+        let mut a = args(&["true"]);
+        a.gate = "browser".into();
+        let h = tokio::spawn(async move { run_heavy_with(a, &d, &ctl, LocalSampler::new(Some(20000))).await });
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(!h.is_finished(), "browser slot held: must wait");
+        assert!(!slots::is_held(dir.path(), &GateName::heavy(), 1), "heavy slot must stay free");
+        drop(b1);
+        assert_eq!(h.await.unwrap(), 0);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn assistant_gate_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("ran");
+        let mut a = args(&["touch", &marker.to_string_lossy()]);
+        a.gate = "assistant:fe".into();
+        let ctl = control_for(dir.path());
+        assert_eq!(run_heavy_with(a, dir.path(), &ctl, LocalSampler::new(Some(20000))).await, 2);
+        assert!(!marker.exists());
+        let mut bad = args(&["true"]);
+        bad.gate = "Bad Gate".into();
+        assert_eq!(run_heavy_with(bad, dir.path(), &ctl, LocalSampler::new(Some(20000))).await, 2);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn gui_lease_on_browser_gate() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctl = control_for(dir.path());
+        let sample = Sample { at_ms: 1, avail_mb: 20_000, ..Default::default() };
+        let (_tx, rx) = tokio::sync::watch::channel(sample);
+        let gate = crate::gate::GateService::with_limits(
+            rx,
+            Arc::new(crate::reminders::scheduler::NullEmitter),
+            dir.path().to_path_buf(),
+            Limits::default(),
+        );
+        let _srv = spawn_server(
+            ctl.clone(),
+            Arc::new(crate::control::handler::AppControl {
+                reminders: crate::reminders::scheduler::ReminderService::headless(dir.path()),
+                memory: None,
+                gate: Some(gate.clone()),
+                queue: None,
+            }),
+        );
+        let marker = dir.path().join("running");
+        let script = format!("touch '{}'; sleep 1", marker.display());
+        let d = dir.path().to_path_buf();
+        let c2 = ctl.clone();
+        let mut a = args(&["sh", "-c", &script]);
+        a.gate = "browser".into();
+        let h = tokio::spawn(async move { run_heavy_with(a, &d, &c2, LocalSampler::new(Some(100))).await });
+        let t = std::time::Instant::now();
+        while !marker.exists() {
+            assert!(t.elapsed() < Duration::from_secs(5));
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let u = gate.usage();
+        assert_eq!(u.iter().find(|g| g.gate == GateName::browser()).unwrap().in_use, 1);
+        assert!(slots::is_held(dir.path(), &GateName::browser(), 1));
+        assert!(!slots::is_held(dir.path(), &GateName::heavy(), 1));
+        assert_eq!(h.await.unwrap(), 0);
     }
 
     #[cfg(unix)]

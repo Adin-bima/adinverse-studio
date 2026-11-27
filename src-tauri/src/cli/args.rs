@@ -50,6 +50,9 @@ pub struct HeavyArgs {
     /// Perkiraan memori (MB)
     #[arg(long)]
     pub expect: Option<u64>,
+    /// Gate: heavy, browser, atau gate project
+    #[arg(long, default_value = "heavy")]
+    pub gate: String,
     #[arg(last = true, required = true)]
     pub cmd: Vec<String>,
 }
@@ -217,7 +220,15 @@ mod tests {
         match parse_cli(&argv(&["adinverse-studio", "heavy", "--expect", "3000", "--", "pnpm", "test", "--run"])) {
             Some(Cmd::Heavy(h)) => {
                 assert_eq!(h.expect, Some(3000));
+                assert_eq!(h.gate, "heavy");
                 assert_eq!(h.cmd, ["pnpm", "test", "--run"]);
+            }
+            _ => panic!(),
+        }
+        match parse_cli(&argv(&["adinverse-studio", "heavy", "--gate", "browser", "--", "npx", "playwright", "test"])) {
+            Some(Cmd::Heavy(h)) => {
+                assert_eq!(h.gate, "browser");
+                assert_eq!(h.cmd, ["npx", "playwright", "test"]);
             }
             _ => panic!(),
         }

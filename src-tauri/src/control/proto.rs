@@ -31,6 +31,11 @@ pub enum Request {
     HeavyAcquire {
         expect_mb: Option<u64>,
         label: String,
+        /// `None` = `heavy`, so frames from older clients keep working. Client-supplied: the
+        /// control socket is same-user and local, not a security boundary. The handler
+        /// still refuses `assistant:*`, which only the in-app GateService API may take.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        gate: Option<crate::gate::GateName>,
     },
     /// Replies with zero or more `Waiting`, then one `Granted` or `Denied`.
     WaitCapacity {
@@ -122,8 +127,13 @@ mod tests {
     fn wire_format_is_tagged_camel_case() {
         let s = serde_json::to_string(&RequestFrame { id: 3, req: Request::Ping }).unwrap();
         assert_eq!(s, r#"{"id":3,"req":{"cmd":"ping"}}"#);
-        let s = serde_json::to_string(&Request::HeavyAcquire { expect_mb: Some(10), label: "x".into() }).unwrap();
+        let s = serde_json::to_string(&Request::HeavyAcquire { expect_mb: Some(10), label: "x".into(), gate: None }).unwrap();
         assert_eq!(s, r#"{"cmd":"heavyAcquire","expectMb":10,"label":"x"}"#);
+        let old: Request = serde_json::from_str(r#"{"cmd":"heavyAcquire","expectMb":10,"label":"x"}"#).unwrap();
+        assert_eq!(old, Request::HeavyAcquire { expect_mb: Some(10), label: "x".into(), gate: None });
+        let g = Some(crate::gate::GateName::browser());
+        let s = serde_json::to_string(&Request::HeavyAcquire { expect_mb: Some(10), label: "x".into(), gate: g }).unwrap();
+        assert_eq!(s, r#"{"cmd":"heavyAcquire","expectMb":10,"label":"x","gate":"browser"}"#);
         let s = serde_json::to_string(&Reply::Waiting { reason: "r".into(), awaiting_user: true }).unwrap();
         assert_eq!(s, r#"{"reply":"waiting","data":{"reason":"r","awaitingUser":true}}"#);
     }
@@ -137,7 +147,8 @@ mod tests {
             Request::CancelReminder { id: "r1".into() },
             Request::Notify { title: "t".into(), body: None },
             Request::MemoryStatus,
-            Request::HeavyAcquire { expect_mb: None, label: "l".into() },
+            Request::HeavyAcquire { expect_mb: None, label: "l".into(), gate: None },
+            Request::HeavyAcquire { expect_mb: None, label: "l".into(), gate: Some(crate::gate::GateName::browser()) },
             Request::WaitCapacity { expect_mb: 1, timeout_s: 2 },
             Request::QueueAdd(task().spec),
             Request::QueueList,

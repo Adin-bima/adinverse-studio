@@ -81,7 +81,12 @@ impl ControlHandler for AppControl {
         Box::pin(async move {
             // Waiting requests run on the async side: they hold the lease until hang-up.
             match (req, gate) {
-                (Request::HeavyAcquire { expect_mb, label }, Some(g)) => g.serve_slot(GateName::heavy(), expect_mb, label, out).await,
+                (Request::HeavyAcquire { gate: Some(name), .. }, Some(_)) if name.is_assistant() => {
+                    out.send(Reply::Error { message: "gerbang asisten diatur Adinverse Studio, tidak bisa lewat kontrol".into() }).await;
+                }
+                (Request::HeavyAcquire { expect_mb, label, gate: name }, Some(g)) => {
+                    g.serve_slot(name.unwrap_or_else(GateName::heavy), expect_mb, label, out).await
+                }
                 (Request::WaitCapacity { expect_mb, timeout_s }, Some(g)) => {
                     g.serve_capacity(expect_mb, timeout_s, out).await
                 }
@@ -122,5 +127,27 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
+    }
+
+    #[tokio::test]
+    async fn assistant_gate_frames_from_clients_are_rejected() {
+        use crate::control::{connect, control_name, request, spawn_server};
+        let dir = tempfile::tempdir().unwrap();
+        let name = control_name(dir.path(), &dir.path().file_name().unwrap().to_string_lossy().replace('.', ""));
+        let (_tx, rx) = watch::channel(Sample { at_ms: 1, avail_mb: 20_000, ..Default::default() });
+        let gate = crate::gate::GateService::with_limits(
+            rx,
+            Arc::new(crate::reminders::scheduler::NullEmitter),
+            dir.path().to_path_buf(),
+            crate::memory::Limits::default(),
+        );
+        let _srv = spawn_server(
+            name.clone(),
+            Arc::new(AppControl { reminders: ReminderService::headless(dir.path()), memory: None, gate: Some(gate.clone()), queue: None }),
+        );
+        let mut conn = connect(&name).await.unwrap();
+        let req = Request::HeavyAcquire { expect_mb: None, label: "x".into(), gate: Some(GateName::parse("assistant:fe").unwrap()) };
+        assert!(matches!(request(&mut conn, &req).await.unwrap(), Reply::Error { .. }));
+        assert_eq!(gate.state().in_use_of(&GateName::parse("assistant:fe").unwrap()), 0);
     }
 }
