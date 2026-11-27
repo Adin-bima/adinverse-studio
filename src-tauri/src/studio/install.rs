@@ -8,7 +8,7 @@ use super::settings::TeamSettings;
 use crate::mcp::agents::write_atomic;
 
 const MAX_BYTES: u64 = 1024 * 1024;
-const UNREADABLE: &str = "Konfigurasi tidak bisa dibaca — ubah manual";
+pub(super) const UNREADABLE: &str = "Konfigurasi tidak bisa dibaca — ubah manual";
 const FOREIGN: &str = "milik user, tidak diubah";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -30,16 +30,16 @@ pub struct InstallItem {
     pub message: Option<String>,
 }
 
-fn item(dir: &Path, file: &str, action: FileAction, message: Option<String>) -> InstallItem {
+pub(super) fn item(dir: &Path, file: &str, action: FileAction, message: Option<String>) -> InstallItem {
     InstallItem { dir: dir.display().to_string(), file: file.to_string(), action, message }
 }
 
-fn failed(dir: &Path, file: &str, message: &str) -> InstallItem {
+pub(super) fn failed(dir: &Path, file: &str, message: &str) -> InstallItem {
     item(dir, file, FileAction::Failed, Some(message.to_string()))
 }
 
 /// `Ok(None)` = file absent. Anything that is not a small regular UTF-8 file is an error.
-fn read_small(path: &Path) -> Result<Option<String>, ()> {
+pub(super) fn read_small(path: &Path) -> Result<Option<String>, ()> {
     let meta = match std::fs::symlink_metadata(path) {
         Ok(m) => m,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),

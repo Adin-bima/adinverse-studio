@@ -18,9 +18,18 @@ pub enum Cmd {
     Lease(LeaseCmd),
     /// Server MCP lewat stdio
     Mcp,
+    /// Internal: hook agent (dipanggil Claude Code)
+    #[command(subcommand, hide = true)]
+    Hook(HookCmd),
     /// Internal: parse a spreadsheet into CSV inside the sandbox (started by the app)
     #[command(hide = true)]
     TableConvert(TableConvertArgs),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum HookCmd {
+    #[command(name = "pre-tool-use")]
+    PreToolUse,
 }
 
 #[derive(Debug, Args)]
@@ -165,7 +174,18 @@ pub fn parse_cli(argv: &[OsString]) -> Option<Cmd> {
     if is_version_flag(first) {
         print_version(argv);
     }
-    Some(Cli::parse_from(argv).cmd)
+    Some(parse_or_hook_fallback(argv))
+}
+
+/// Claude Code reads exit 2 as "block", and clap exits 2 on a parse error. For `hook ...`
+/// a bad argument therefore still allows (exit 0 via the stub) instead of blocking.
+fn parse_or_hook_fallback(argv: &[OsString]) -> Cmd {
+    let is_hook = argv.get(1).and_then(|a| a.to_str()) == Some("hook");
+    match Cli::try_parse_from(argv) {
+        Ok(cli) => cli.cmd,
+        Err(_) if is_hook => Cmd::Hook(HookCmd::PreToolUse),
+        Err(e) => e.exit(),
+    }
 }
 
 /// Untuk binary konsol: selalu CLI, tanpa argumen clap menampilkan error/usage dan keluar.
@@ -173,7 +193,7 @@ pub fn parse_cli_or_exit(argv: &[OsString]) -> Cmd {
     if argv.get(1).and_then(|a| a.to_str()).is_some_and(is_version_flag) {
         print_version(argv);
     }
-    Cli::parse_from(argv).cmd
+    parse_or_hook_fallback(argv)
 }
 
 #[cfg(test)]
@@ -223,6 +243,19 @@ mod tests {
     fn help_and_version_are_cli() {
         // parse_cli_or_exit/parse_cli would exit the process for these; only check routing.
         assert!(is_cli_word("--help") && is_cli_word("--version"));
+    }
+
+    #[test]
+    fn hook_pre_tool_use_parses() {
+        assert!(matches!(
+            parse_cli(&argv(&["adinverse-studio-cli", "hook", "pre-tool-use"])),
+            Some(Cmd::Hook(HookCmd::PreToolUse))
+        ));
+        assert!(is_cli_word("hook"));
+        assert!(matches!(
+            parse_cli(&argv(&["adinverse-studio-cli", "hook", "bogus"])),
+            Some(Cmd::Hook(HookCmd::PreToolUse))
+        ));
     }
 
     #[test]

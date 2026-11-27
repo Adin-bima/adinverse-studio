@@ -1,8 +1,9 @@
 pub mod args;
 pub mod heavy;
+pub mod hook;
 pub mod lease;
 
-pub use args::{Cmd, HeavyArgs, LeaseCmd, QueueCmd, RemindArgs, TableConvertArgs, parse_cli, parse_cli_or_exit};
+pub use args::{Cmd, HeavyArgs, HookCmd, LeaseCmd, QueueCmd, RemindArgs, TableConvertArgs, parse_cli, parse_cli_or_exit};
 
 use crate::control::{self, Reply, Request};
 use crate::queue;
@@ -16,6 +17,9 @@ use std::path::PathBuf;
 pub fn run(cmd: Cmd) -> i32 {
     if let Cmd::TableConvert(args) = cmd {
         return run_table_convert(&args);
+    }
+    if let Cmd::Hook(HookCmd::PreToolUse) = cmd {
+        return run_hook_pre_tool_use();
     }
     match crate::migrate::prepare_default() {
         Some(Ok(crate::migrate::Startup::LegacyRunning)) => {
@@ -36,6 +40,19 @@ pub fn run(cmd: Cmd) -> i32 {
         }
     };
     rt.block_on(dispatch(cmd))
+}
+
+/// Hook stdin is read best-effort; whatever happens the exit code is the stub's (0 = allow).
+fn run_hook_pre_tool_use() -> i32 {
+    use std::io::{Read, Write};
+    let mut input = String::new();
+    let _ = std::io::stdin().lock().read_to_string(&mut input);
+    let env: HashMap<String, String> = std::env::vars().collect();
+    let (out, code) = hook::run_pre_tool_use(&input, &env);
+    if !out.is_empty() {
+        let _ = std::io::stdout().write_all(out.as_bytes());
+    }
+    code
 }
 
 /// Sandboxed spreadsheet conversion (no runtime, no app data dir). Exit 0 = done,
@@ -109,7 +126,7 @@ async fn dispatch(cmd: Cmd) -> i32 {
         Cmd::Remind(args) => run_remind(&args, &ctx).await,
         Cmd::Reminders => run_reminders(&ctx).await,
         Cmd::Queue(q) => run_queue(q, &ctx).await,
-        Cmd::Mcp | Cmd::TableConvert(_) => unreachable!("handled above"),
+        Cmd::Mcp | Cmd::TableConvert(_) | Cmd::Hook(_) => unreachable!("handled above"),
     };
     match result {
         Ok(out) => {
