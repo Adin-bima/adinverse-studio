@@ -1,6 +1,6 @@
 [package]
 name = "herdr-shell"
-version = "0.3.0-alpha.2"
+version = "0.3.0-alpha.3"
 description = "Desktop GUI for the herdr terminal workspace server"
 authors = ["Adin"]
 edition = "2024"
