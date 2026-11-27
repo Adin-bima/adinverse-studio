@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from 'vitest';
 import { get } from 'svelte/store';
-import { applyAdded, badgeText, iconFor, markShownRead, openEntry, relTime, unreadCount, validTarget } from './inbox';
+import { allState, applyAdded, badgeText, colorFor, groupEntries, kindName, iconFor, openEntry, relTime, unreadCount, validTarget } from './inbox';
 import { views } from './stores';
 import { jumpToAgent, navError } from './navigate';
 import type { InboxEntry, SessionView } from './types';
@@ -41,6 +41,26 @@ test('every kind has an icon', () => {
 		expect(iconFor(k)).toBeDefined();
 });
 
+const KINDS = ['agentDone', 'agentBlocked', 'reminder', 'reminderMissed', 'alert', 'limit', 'queueDone', 'queueFailed', 'message'] as const;
+test('every kind has a color and a name', () => {
+	for (const k of KINDS) {
+		expect(colorFor(k)).toMatch(/^var\(--[a-z0-9-]+\)$/);
+		expect(kindName(k)).not.toBe('');
+	}
+	expect(colorFor('agentDone')).not.toBe(colorFor('alert'));
+});
+test('groupEntries splits unread and read, newest first', () => {
+	const g = groupEntries([entry('a', true), entry('b'), entry('c', true), entry('d')]);
+	expect(g.fresh.map((e) => e.id)).toEqual(['d', 'b']);
+	expect(g.older.map((e) => e.id)).toEqual(['c', 'a']);
+});
+test('allState is tri-state', () => {
+	expect(allState(['a', 'b'], [])).toBe('none');
+	expect(allState(['a', 'b'], ['a'])).toBe('some');
+	expect(allState(['a', 'b'], ['b', 'a'])).toBe('all');
+	expect(allState([], [])).toBe('none');
+});
+
 describe('validTarget', () => {
 	const view = {
 		workspaces: [{ id: 'w1' }],
@@ -58,18 +78,6 @@ describe('validTarget', () => {
 		expect(validTarget(t({ paneId: 'p9' }), { s: view })).toBe(false);
 		const other = { workspaces: [{ id: 'w1' }, { id: 'w2' }], panes: [{ id: 'p1', workspaceId: 'w2' }] } as unknown as SessionView;
 		expect(validTarget(t(), { s: other })).toBe(false);
-	});
-});
-
-describe('markShownRead', () => {
-	test('marks only unread shown, once', async () => {
-		const inflight = new Set<string>();
-		await markShownRead([entry('a'), entry('b', true)], inflight);
-		expect(api.inboxMarkRead).toHaveBeenLastCalledWith(['a']);
-		vi.mocked(api.inboxMarkRead).mockClear();
-		await markShownRead([entry('a')], inflight);
-		await markShownRead([entry('c', true)], inflight);
-		expect(api.inboxMarkRead).not.toHaveBeenCalled();
 	});
 });
 

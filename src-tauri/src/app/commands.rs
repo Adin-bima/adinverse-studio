@@ -464,6 +464,29 @@ pub async fn inbox_mark_read(
         .map_err(|e| e.to_string())
 }
 
+/// Returns how many entries changed.
+#[tauri::command]
+pub async fn inbox_mark_unread(
+    inbox: State<'_, Arc<crate::inbox::Inbox>>,
+    ids: Vec<String>,
+) -> Result<usize, String> {
+    let i = inbox.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || i.mark_unread(ids))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+/// Returns how many entries were removed.
+#[tauri::command]
+pub async fn inbox_delete(inbox: State<'_, Arc<crate::inbox::Inbox>>, ids: Vec<String>) -> Result<usize, String> {
+    let i = inbox.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || i.delete(ids))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn inbox_clear(inbox: State<'_, Arc<crate::inbox::Inbox>>) -> Result<(), String> {
     let i = inbox.inner().clone();

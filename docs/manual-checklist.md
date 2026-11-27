@@ -314,6 +314,9 @@ Pengukuran otomatis (Linux, release; xlsx lewat child `table-convert` dari build
 | Review Focus 4: CSV 1 000 000 baris dan xlsx 200 kolom: gulir cepat ke bawah/kanan tanpa kilatan kosong lebih dari 1 frame, sel DOM < 3 000, halaman usang dibuang | belum | belum | belum |
 | Review Focus 5: referensi agent untuk pane berlabel baris baru/ESC → satu baris bersih; path socket dengan spasi dikutip; varian read-only tanpa `send`, `prompt`, `run` | belum | belum | belum |
 | Pusat notifikasi setelah agent selesai di tab latar dan setelah app dimulai ulang: riwayat tetap, jumlah belum dibaca benar | belum | belum | belum |
+| Pusat notifikasi: yang belum dibaca punya garis warna kiri, latar tipis, judul tebal, titik; dikelompokkan "Baru" dan "Sebelumnya"; membuka panel tidak menandai dibaca, klik satu notifikasi menandainya | belum | belum | belum |
+| Pusat notifikasi: warna ikon dan garis berbeda per jenis (agent selesai, butuh kamu, memori rendah, batas, pengingat, antrean); terbaca jelas | belum | belum | belum |
+| Pusat notifikasi: centang per baris, "Pilih semua" (tiga status), `Shift`+klik rentang; "Tandai dibaca (N)", "Tandai belum dibaca (N)", "Hapus (N)" bekerja dan bertahan setelah restart | belum | belum | belum |
 | Minimalkan terminal dengan klien TUI terpasang di terminal lain: layout TUI tidak berubah | belum | belum | belum |
 | File `.xls` dan `.ods` terbuka dengan tab sheet | belum | belum | belum |
 | Layout mirror (Plan 2a) dengan tabel terbuka | belum | belum | belum |

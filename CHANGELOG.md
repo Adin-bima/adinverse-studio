@@ -7,6 +7,12 @@ Semua perubahan penting pada Herdr Shell dicatat di sini. Format mengikuti [Keep
 ### Ditambahkan
 - Seret dan lepas space di sidebar untuk mengubah urutan, seperti di Jira: tekan lalu geser lebih dari 4 px. Space yang ikut dipilih (`Ctrl`/`Cmd`+klik, `Shift`+klik) diseret bersama sebagai satu blok; space yang tidak dipilih diseret sendiri. Garis penanda menunjukkan posisi jatuh, daftar bergulir otomatis di tepi atas/bawah, dan `Esc` membatalkan. Hanya di dalam grup yang sama, hanya dengan urutan "Urutan herdr", dan checkout utama tetap di atas. Urutan disimpan ke herdr (satu panggilan per lepas), jadi TUI ikut berubah.
 
+- Pusat notifikasi: kotak centang per notifikasi, "Pilih semua" (tiga status), `Shift`+klik untuk rentang, dan aksi massal "Tandai dibaca (N)", "Tandai belum dibaca (N)", serta "Hapus (N)" (dengan konfirmasi). Perintah baru `inbox_mark_unread` dan `inbox_delete` menyimpan perubahan ke riwayat.
+
+### Diubah
+- Pusat notifikasi membedakan yang baru dan yang lama: notifikasi belum dibaca punya garis warna di kiri, latar tipis, judul tebal, dan titik; daftar dibagi "Baru" dan "Sebelumnya". Membuka panel tidak lagi menandai semuanya dibaca; klik sebuah notifikasi menandainya dibaca ("Tandai semua dibaca" tetap ada).
+- Notifikasi diberi kode warna menurut jenis (agent selesai hijau, agent butuh kamu kuning, memori rendah merah, batas tercapai oranye, pengingat biru-hijau, pengingat terlewat ungu, antrean selesai biru, antrean gagal merah muda-merah, pesan abu-abu) pada ikon dan garis kiri; nama jenis dibacakan pembaca layar.
+
 ### Diperbaiki
 - Scroll di viewer di Linux terasa lebih langsung: scroll halus WebKitGTK (animasi roda mouse) kini mati secara bawaan. Bisa dinyalakan lagi di Pengaturan, Tampilan, "Scroll halus (Linux)".
 - Viewer markdown lebih ringan saat scroll di dokumen panjang: blok yang jauh dari layar tidak digambar ulang, dan blok kode, tabel, serta gambar dipisahkan agar tidak memicu layout ulang. Tampilan sumber/kode juga dipisahkan dari layout sekitarnya.

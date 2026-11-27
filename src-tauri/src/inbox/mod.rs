@@ -198,6 +198,44 @@ impl Inbox {
         Ok(changed)
     }
 
+    /// Marks the listed entries unread. Returns how many entries changed.
+    pub fn mark_unread(&self, ids: Vec<String>) -> io::Result<usize> {
+        let wanted = |e: &Entry| e.read && ids.contains(&e.id);
+        if !self.list().entries.iter().any(wanted) {
+            return Ok(0);
+        }
+        let (changed, unread) = datafile::update_json::<InboxFile, _>(&self.path, |f| {
+            f.normalize();
+            let mut n = 0;
+            for e in f.entries.iter_mut().filter(|e| wanted(e)) {
+                e.read = false;
+                n += 1;
+            }
+            (n, f.unread())
+        })?;
+        if changed > 0 {
+            self.emit(unread, None);
+        }
+        Ok(changed)
+    }
+
+    /// Removes the listed entries. Returns how many were removed.
+    pub fn delete(&self, ids: Vec<String>) -> io::Result<usize> {
+        if !self.list().entries.iter().any(|e| ids.contains(&e.id)) {
+            return Ok(0);
+        }
+        let (removed, unread) = datafile::update_json::<InboxFile, _>(&self.path, |f| {
+            f.normalize();
+            let before = f.entries.len();
+            f.entries.retain(|e| !ids.contains(&e.id));
+            (before - f.entries.len(), f.unread())
+        })?;
+        if removed > 0 {
+            self.emit(unread, None);
+        }
+        Ok(removed)
+    }
+
     pub fn clear(&self) -> io::Result<()> {
         datafile::update_json::<InboxFile, _>(&self.path, |f| *f = InboxFile::default())?;
         self.emit(0, None);
@@ -346,5 +384,20 @@ mod tests {
         inbox.clear().unwrap();
         assert!(inbox.list().entries.is_empty());
         assert_eq!(*ev.unread().last().unwrap(), 0);
+    }
+
+    #[test]
+    fn mark_unread_and_delete_by_ids() {
+        let (inbox, ev, _d) = fixture();
+        let ids: Vec<_> = (0..4).map(|i| inbox.record(ne(&format!("t{i}"))).unwrap().id).collect();
+        inbox.mark_read(None).unwrap();
+        assert_eq!(inbox.mark_unread(vec![ids[0].clone(), ids[1].clone(), "nope".into()]).unwrap(), 2);
+        assert_eq!(inbox.mark_unread(vec![ids[0].clone()]).unwrap(), 0, "already unread");
+        assert_eq!(inbox.delete(vec![ids[1].clone(), ids[2].clone(), "nope".into()]).unwrap(), 2);
+        let f = inbox.list();
+        let left: Vec<_> = f.entries.iter().map(|e| (e.id.clone(), e.read)).collect();
+        assert_eq!(left, vec![(ids[0].clone(), false), (ids[3].clone(), true)]);
+        assert_eq!(inbox.delete(vec!["nope".into()]).unwrap(), 0);
+        assert_eq!(ev.unread(), vec![1, 2, 3, 4, 0, 2, 1]);
     }
 }

@@ -172,6 +172,8 @@ pub fn run() {
             commands::memory_status,
             commands::inbox_list,
             commands::inbox_mark_read,
+            commands::inbox_mark_unread,
+            commands::inbox_delete,
             commands::inbox_clear,
             commands::limit_answer,
             commands::limits_get,

@@ -64,6 +64,52 @@ const ICONS: Record<InboxKind, IconSvgObject> = {
 	message: Message01Icon
 };
 
+/** Semantic color token per kind; the icon and the row's left bar use it. */
+const COLORS: Record<InboxKind, string> = {
+	agentDone: 'var(--ok)',
+	agentBlocked: 'var(--warn)',
+	reminder: 'var(--space-c4)',
+	reminderMissed: 'var(--space-c6)',
+	alert: 'var(--crit)',
+	limit: 'var(--low)',
+	queueDone: 'var(--working)',
+	queueFailed: 'var(--danger)',
+	message: 'var(--dim)'
+};
+
+export function colorFor(kind: InboxKind): string {
+	return COLORS[kind] ?? 'var(--dim)';
+}
+
+const KIND_NAMES: Record<InboxKind, string> = {
+	agentDone: 'Agent selesai',
+	agentBlocked: 'Agent butuh kamu',
+	reminder: 'Pengingat',
+	reminderMissed: 'Pengingat terlewat',
+	alert: 'Peringatan',
+	limit: 'Batas tercapai',
+	queueDone: 'Antrean selesai',
+	queueFailed: 'Antrean gagal',
+	message: 'Pesan'
+};
+
+export function kindName(kind: InboxKind): string {
+	return KIND_NAMES[kind] ?? 'Pesan';
+}
+
+/** Newest first, split into unread ("Baru") and read ("Sebelumnya"). */
+export function groupEntries(list: InboxEntry[]): { fresh: InboxEntry[]; older: InboxEntry[] } {
+	const newest = [...list].reverse();
+	return { fresh: newest.filter((e) => !e.read), older: newest.filter((e) => e.read) };
+}
+
+export type AllState = 'none' | 'some' | 'all';
+
+export function allState(order: string[], selected: string[]): AllState {
+	if (selected.length === 0 || order.length === 0) return 'none';
+	return order.every((id) => selected.includes(id)) ? 'all' : 'some';
+}
+
 export function iconFor(kind: InboxKind): IconSvgObject {
 	return ICONS[kind] ?? Message01Icon;
 }
@@ -110,16 +156,4 @@ export async function initInbox(): Promise<() => void> {
 	});
 	await reloadInbox().catch(() => {});
 	return unlisten;
-}
-
-/** Marks as read only the unread entries among `shown`; no call when there are none. */
-export async function markShownRead(shown: InboxEntry[], inflight: Set<string>): Promise<void> {
-	const ids = shown.filter((e) => !e.read && !inflight.has(e.id)).map((e) => e.id);
-	if (ids.length === 0) return;
-	ids.forEach((id) => inflight.add(id));
-	try {
-		await api.inboxMarkRead(ids);
-	} catch {
-		ids.forEach((id) => inflight.delete(id));
-	}
 }

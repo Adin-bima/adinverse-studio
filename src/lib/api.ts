@@ -140,6 +140,8 @@ export const reminderReschedule = (id: string, at: string) =>
 export const inboxList = () => invoke<{ version: number; entries: InboxEntry[] }>('inbox_list');
 /** `null` marks everything read; resolves to how many entries changed. */
 export const inboxMarkRead = (ids: string[] | null) => invoke<number>('inbox_mark_read', { ids });
+export const inboxMarkUnread = (ids: string[]) => invoke<number>('inbox_mark_unread', { ids });
+export const inboxDelete = (ids: string[]) => invoke<number>('inbox_delete', { ids });
 export const inboxClear = () => invoke<null>('inbox_clear');
 export const onInboxChanged = (
 	cb: (e: { unread: number; added: InboxEntry | null }) => void
