@@ -1,13 +1,19 @@
 # MCP server
 
-`herdr-shell mcp` is a small MCP server over stdio (newline-delimited JSON-RPC 2.0). It
+`adinverse-studio mcp` is a small MCP server over stdio (newline-delimited JSON-RPC 2.0). It
 starts no window and no webview, so each agent session can spawn its own copy cheaply.
-Register the console binary `herdr-shell-cli` (next to the app: `/usr/bin` on Linux,
+Register the console binary `adinverse-studio-cli` (next to the app: `/usr/bin` on Linux,
 `Contents/MacOS` on macOS, the install folder on Windows); it is much lighter than the GUI
-binary. The install dialog picks it on every OS. AppImage: put `herdr-shell-cli` next to the
+binary. The install dialog picks it on every OS. AppImage: put `adinverse-studio-cli` next to the
 `.AppImage` file, otherwise the AppImage itself is registered (heavier) and the dialog
 says so. Linux and macOS fall back to the GUI binary when the CLI is missing;
-Windows needs `herdr-shell-cli.exe` (`herdr-shell.exe` has no stdio).
+Windows needs `adinverse-studio-cli.exe` (`adinverse-studio.exe` has no stdio).
+
+Migration from Herdr Shell: the first start of Adinverse Studio moves the old MCP entries
+(`herdr-shell`) to `adinverse-studio` in every agent where they were installed. The new entry
+is written first and the old one is removed only after that succeeds; a transient failure is
+retried at the next start. The old binary `herdr-shell-cli` stays for one release as a shim
+for configs that were not migrated yet.
 
 Reminders go through the running app when it is open and fall back to the data file
 otherwise. `notify` needs the app on macOS and Windows; on Linux it can notify directly.
@@ -22,43 +28,43 @@ The registered command is chosen as above.
 
 | Agent | How | Where |
 | --- | --- | --- |
-| Claude Code | `claude mcp remove` then `claude mcp add --scope user herdr-shell -- <cmd> mcp` | Claude Code's user config |
-| Codex | `codex mcp remove` then `codex mcp add herdr-shell -- <cmd> mcp`; without the CLI, `~/.codex/config.toml` | `[mcp_servers.herdr-shell]` |
-| Gemini CLI | file | `~/.gemini/settings.json`, `mcpServers.herdr-shell` |
-| opencode | file | `~/.config/opencode/opencode.json` (or `.jsonc` without comments), `mcp.herdr-shell` with `type: "local"` |
-| Cursor | file | `~/.cursor/mcp.json`, `mcpServers.herdr-shell` |
+| Claude Code | `claude mcp remove` then `claude mcp add --scope user adinverse-studio -- <cmd> mcp` | Claude Code's user config |
+| Codex | `codex mcp remove` then `codex mcp add adinverse-studio -- <cmd> mcp`; without the CLI, `~/.codex/config.toml` | `[mcp_servers.adinverse-studio]` |
+| Gemini CLI | file | `~/.gemini/settings.json`, `mcpServers.adinverse-studio` |
+| opencode | file | `~/.config/opencode/opencode.json` (or `.jsonc` without comments), `mcp.adinverse-studio` with `type: "local"` |
+| Cursor | file | `~/.cursor/mcp.json`, `mcpServers.adinverse-studio` |
 | Copilot, Amp, Droid, Kiro, Cline, Kimi, Grok | manual | "Salin konfigurasi" gives the generic snippet below |
 
-File edits change only the `herdr-shell` entry: other servers, key order and TOML comments
+File edits change only the `adinverse-studio` entry: other servers, key order and TOML comments
 stay. JSON files are re-written pretty-printed with 2-space indent (the original stays in the
 `.bak`). A Codex config that writes the servers as an inline table (`mcp_servers = { … }`)
-is not changed; the row says so and the TOML snippet can be pasted by hand. The first change to a file in one apply copies it to `<file>.herdr-shell.bak`, then
+is not changed; the row says so and the TOML snippet can be pasted by hand. The first change to a file in one apply copies it to `<file>.adinverse-studio.bak`, then
 the new text is written to a temporary file and renamed over it (permissions kept). A file
 that does not parse is left alone ("Konfigurasi tidak bisa dibaca — ubah manual"), and a
 symlink pointing outside the home folder is refused. CLIs run without a shell, with the
 login shell's environment, from the home folder, with a 2 s timeout per check and 30 s per
 change. Claude Code removal tries the user scope first, then the scope `claude mcp get`
-reports. When no usable command exists (Windows without `herdr-shell-cli.exe`), installed
+reports. When no usable command exists (Windows without `adinverse-studio-cli.exe`), installed
 entries can still be removed.
 
 By hand:
 
 ```
-claude mcp add --scope user herdr-shell -- /path/to/herdr-shell-cli mcp
+claude mcp add --scope user adinverse-studio -- /path/to/adinverse-studio-cli mcp
 ```
 
 Codex, in `~/.codex/config.toml`:
 
 ```toml
-[mcp_servers.herdr-shell]
-command = "/path/to/herdr-shell-cli"
+[mcp_servers.adinverse-studio]
+command = "/path/to/adinverse-studio-cli"
 args = ["mcp"]
 ```
 
 Any other client:
 
 ```json
-{"mcpServers":{"herdr-shell":{"command":"/path/to/herdr-shell-cli","args":["mcp"]}}}
+{"mcpServers":{"adinverse-studio":{"command":"/path/to/adinverse-studio-cli","args":["mcp"]}}}
 ```
 
 ## Tools
@@ -79,7 +85,7 @@ Memory, heavy and queue tools talk to the running app and fall back to the data 
 (`memory_status` reads live from the system, the queue file is read and edited directly)
 when the app is closed. A queued task only launches while the app runs.
 
-Running a heavy command outside MCP: `herdr-shell-cli heavy [--expect <MB>] -- <command>`
+Running a heavy command outside MCP: `adinverse-studio-cli heavy [--expect <MB>] -- <command>`
 takes a slot from the same gate, so the app limit, the status bar and the queue count it.
 If the CLI dies, the slot lock is released by the OS and, on Linux, the child command
 receives SIGTERM.

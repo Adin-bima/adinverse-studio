@@ -1,6 +1,6 @@
 [package]
 name = "adinverse-studio"
-version = "0.3.0-alpha.5"
+version = "0.4.0-alpha.1"
 description = "Desktop GUI on top of the herdr terminal workspace server"
 authors = ["Adin"]
 edition = "2024"
