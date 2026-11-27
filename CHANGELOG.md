@@ -8,6 +8,9 @@ Semua perubahan penting pada Herdr Shell dicatat di sini. Format mengikuti [Keep
 - Aksi mention ke agent (`Alt+K`) kini juga ada di klik kanan: di dalam viewer (seleksi kode, blok markdown, seleksi tabel), pada file atau folder di penjelajah, dan pada tab file di viewer.
 - Tombol "Sembunyikan viewer" di tab bar viewer. Viewer tersembunyi memberi terminal lebar penuh, tab file tetap tersimpan, dan viewer tampil lagi saat file dibuka. Tombol "Tampilkan viewer (N file)" muncul di tab bar herdr selama viewer tersembunyi; ada juga perintah palet "Sembunyikan viewer" dan "Tampilkan viewer".
 
+### Diperbaiki
+- Pengaturan, bagian Tampilan: grup pilihan "Renderer terminal" dan "Mode render jendela (Linux)" kini punya judul, keterangan singkat, dan garis pemisah, sehingga jelas fungsinya.
+
 ### Diubah
 - Tombol sembunyikan terminal pindah dari viewer ke sisi kiri tab bar herdr ("Sembunyikan terminal" / "Tampilkan terminal"). Terminal dan viewer tidak pernah tersembunyi bersamaan.
 

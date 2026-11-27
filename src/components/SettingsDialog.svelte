@@ -3,7 +3,7 @@
 	import * as api from '../lib/api';
 	import type { Limits } from '../lib/limits';
 	import { mcpInstallOpen } from '../lib/mcp-install';
-	import { isLinux, needsRestart, normalizeRenderMode, normalizeTerminalRenderer, RENDER_MODES, settingsModel, TERMINAL_RENDERERS } from '../lib/settings';
+	import { isLinux, needsRestart, normalizeRenderMode, normalizeTerminalRenderer, RENDER_MODES, SETTING_GROUPS, settingsModel, TERMINAL_RENDERERS } from '../lib/settings';
 	import { prefs, renderModeAtLaunch, restartApp, updatePrefs } from '../lib/stores';
 	import { uiZoom, viewerZoom, zoomBy, zoomPercent, ZOOM_MAX, ZOOM_MIN, type ZoomScope } from '../lib/zoom';
 	import LimitsForm from './LimitsForm.svelte';
@@ -118,24 +118,28 @@
 			</div>
 		{/each}
 		{#if has('terminal-renderer')}
-			<div role="radiogroup" aria-label="Renderer terminal" class="radios">
+			<fieldset class="group">
+				<legend>{SETTING_GROUPS.terminalRenderer.title}</legend>
+				<p class="desc">{SETTING_GROUPS.terminalRenderer.hint}</p>
 				{#each TERMINAL_RENDERERS as r (r.id)}
 					<label class="radio">
 						<input type="radio" name="{uid}-term-renderer" value={r.id} checked={termRenderer === r.id} onchange={() => updatePrefs({ terminalRenderer: r.id })} />
 						<span>{r.label}{#if r.hint}<small>{r.hint}</small>{/if}</span>
 					</label>
 				{/each}
-			</div>
+			</fieldset>
 		{/if}
 		{#if has('render-mode')}
-			<div role="radiogroup" aria-label="Mode render" class="radios">
+			<fieldset class="group">
+				<legend>{SETTING_GROUPS.renderMode.title}</legend>
+				<p class="desc">{SETTING_GROUPS.renderMode.hint}</p>
 				{#each RENDER_MODES as m (m.id)}
 					<label class="radio">
 						<input type="radio" name="{uid}-render" value={m.id} checked={mode === m.id} onchange={() => pickMode(m.id)} />
 						<span>{m.label}{#if m.hint}<small>{m.hint}</small>{/if}</span>
 					</label>
 				{/each}
-			</div>
+			</fieldset>
 			{#if restart}
 				<div class="banner" role="status">
 					<span>Mulai ulang Herdr Shell untuk menerapkan. Session dan agent tetap berjalan.</span>
@@ -221,10 +225,26 @@
 		width: 28px;
 		padding: 4px 0;
 	}
-	.radios {
+	.group {
 		display: flex;
 		flex-direction: column;
 		gap: 6px;
+		min-width: 0;
+		margin: 12px 0 0;
+		padding: 12px 0 0;
+		border: 0;
+		border-top: 1px solid var(--line);
+	}
+	.group legend {
+		padding: 0;
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--text);
+	}
+	.desc {
+		margin: 0 0 2px;
+		font-size: 11px;
+		color: var(--dim);
 	}
 	.radio {
 		display: flex;
@@ -234,6 +254,7 @@
 	}
 	.radio small {
 		display: block;
+		font-size: 11px;
 		color: var(--dim);
 	}
 	.banner {

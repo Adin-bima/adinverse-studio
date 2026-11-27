@@ -22,9 +22,15 @@ export type TerminalRenderer = 'auto' | 'webgl' | 'dom';
 
 export const TERMINAL_RENDERERS: { id: TerminalRenderer; label: string; hint: string }[] = [
 	{ id: 'auto', label: 'Otomatis', hint: 'DOM di Linux, WebGL di macOS/Windows' },
-	{ id: 'webgl', label: 'WebGL (GPU)', hint: '' },
-	{ id: 'dom', label: 'DOM (paling responsif di Linux)', hint: '' }
+	{ id: 'webgl', label: 'WebGL', hint: 'GPU' },
+	{ id: 'dom', label: 'DOM', hint: 'Paling responsif di Linux' }
 ];
+
+/** Visible heading and description of each radio group in the settings dialog. */
+export const SETTING_GROUPS = {
+	terminalRenderer: { title: 'Renderer terminal', hint: 'Cara terminal digambar. Berlaku langsung.' },
+	renderMode: { title: 'Mode render jendela (Linux)', hint: 'Pengaturan WebKitGTK untuk seluruh jendela. Perlu mulai ulang.' }
+} as const;
 
 /** Unknown or missing values become `auto`, like the backend. */
 export function normalizeTerminalRenderer(v: unknown): TerminalRenderer {
