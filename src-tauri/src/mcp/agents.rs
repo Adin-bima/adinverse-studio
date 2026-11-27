@@ -971,7 +971,7 @@ const LOGIN_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// The login shell's environment. A successful read is kept; a failed or timed-out one is
 /// not, so the next detection tries again. Empty when it cannot be read.
-fn login_env() -> Vec<(OsString, OsString)> {
+pub(crate) fn login_env() -> Vec<(OsString, OsString)> {
     let mut cache = LOGIN_ENV.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(env) = cache.as_ref() {
         return env.clone();
