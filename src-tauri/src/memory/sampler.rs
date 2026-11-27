@@ -338,6 +338,19 @@ fn refresh(sys: &mut System, with_processes: bool) {
     }
 }
 
+/// Physical RAM in MB; 0 (unreadable) gives `None`.
+pub fn total_mb_from_bytes(bytes: u64) -> Option<u64> {
+    let mb = bytes / MB;
+    (mb > 0).then_some(mb)
+}
+
+/// Reads total RAM directly (memory only, no process scan).
+pub fn total_ram_mb() -> Option<u64> {
+    let mut sys = System::new();
+    sys.refresh_memory();
+    total_mb_from_bytes(sys.total_memory())
+}
+
 fn build_sample(
     sys: &System,
     at_ms: u64,
@@ -558,6 +571,12 @@ pub fn spawn_sampler(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn total_mb_from_bytes_zero_is_none() {
+        assert_eq!(total_mb_from_bytes(0), None);
+        assert_eq!(total_mb_from_bytes(8 * 1024 * MB), Some(8 * 1024));
+    }
 
     fn refreshed() -> System {
         let mut sys = System::new();

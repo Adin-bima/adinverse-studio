@@ -157,10 +157,7 @@ pub fn run() {
                     sample: rx.clone(),
                 }
                 .spawn();
-                let total_mb = {
-                    let first = rx.borrow();
-                    (first.at_ms > 0 && first.total_mb > 0).then_some(first.total_mb)
-                };
+                let total_mb = memory::total_ram_mb();
                 let studio = studio::state::StudioSettings::new(data_dir.clone(), total_mb);
                 app.manage(studio.clone());
                 let watch = memory::MemoryWatch { rx, history };

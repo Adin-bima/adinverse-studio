@@ -57,6 +57,26 @@ pub fn repo_key(cwd: &Path) -> Option<String> {
     Some(main_checkout(&root).to_string_lossy().into_owned())
 }
 
+/// Rewrites every `project_files` / `project_config_dirs` key to its main checkout
+/// (`repo_key`); a key outside a git repo is an error and leaves `s` unchanged.
+pub fn normalize_project_keys(s: &mut TeamSettings) -> Result<(), String> {
+    fn map(src: &std::collections::BTreeMap<String, String>) -> Result<std::collections::BTreeMap<String, String>, String> {
+        let mut out = std::collections::BTreeMap::new();
+        for (k, v) in src {
+            let p = Path::new(k.trim());
+            let key = if p.is_absolute() { repo_key(p) } else { None }
+                .ok_or_else(|| format!("{k} bukan repo git"))?;
+            out.insert(key, v.clone());
+        }
+        Ok(out)
+    }
+    let files = map(&s.project_files)?;
+    let dirs = map(&s.project_config_dirs)?;
+    s.project_files = files;
+    s.project_config_dirs = dirs;
+    Ok(())
+}
+
 pub fn find_studio(cwd: &Path, s: &TeamSettings) -> Option<PathBuf> {
     let root = repo_root(cwd)?;
     let main = main_checkout(&root);
@@ -172,6 +192,40 @@ mod tests {
         let sub = wt.join("sub");
         assert_eq!(find_studio(&sub, &s).unwrap(), docs.join("STUDIO.md"));
         assert_eq!(config_dir_for(&sub, &s).unwrap(), PathBuf::from("/cfg/x"));
+    }
+
+    #[test]
+    fn normalize_keys_maps_to_main_checkout() {
+        let t = tempfile::tempdir().unwrap();
+        let base = canon(t.path());
+        let repo = base.join("repo");
+        let wt = base.join("wt");
+        let admin = repo.join(".git/worktrees/wt");
+        fs::create_dir_all(&admin).unwrap();
+        fs::create_dir_all(wt.join("sub")).unwrap();
+        fs::create_dir_all(repo.join("pkg")).unwrap();
+        fs::write(wt.join(".git"), format!("gitdir: {}\n", admin.display())).unwrap();
+        fs::write(admin.join("commondir"), "../..\n").unwrap();
+        let key = repo.to_string_lossy().into_owned();
+
+        let mut s = TeamSettings::default();
+        s.project_files.insert(wt.join("sub").to_string_lossy().into_owned(), "/a/STUDIO.md".into());
+        s.project_config_dirs.insert(format!("{}/", repo.join("pkg").display()), "/cfg/x".into());
+        normalize_project_keys(&mut s).unwrap();
+        assert_eq!(s.project_files.keys().collect::<Vec<_>>(), vec![&key]);
+        assert_eq!(s.project_files[&key], "/a/STUDIO.md");
+        assert_eq!(s.project_config_dirs.keys().collect::<Vec<_>>(), vec![&key]);
+    }
+
+    #[test]
+    fn normalize_keys_rejects_non_repo() {
+        let mut s = TeamSettings::default();
+        s.project_files.insert("/nonexistent-zzz/a".into(), "/a/STUDIO.md".into());
+        let err = normalize_project_keys(&mut s).unwrap_err();
+        assert!(err.contains("bukan repo git"), "{err}");
+        let mut s = TeamSettings::default();
+        s.project_config_dirs.insert("/nonexistent-zzz/a".into(), "/cfg".into());
+        assert!(normalize_project_keys(&mut s).is_err());
     }
 
     #[test]

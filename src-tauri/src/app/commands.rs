@@ -639,25 +639,27 @@ pub async fn team_settings_get(studio: Studio<'_>, gate: Gate<'_>) -> Result<Tea
     tokio::task::spawn_blocking(move || team_view(&st, &limits)).await.map_err(|e| e.to_string())?
 }
 
-/// Validates everything first (nothing is written on error), then saves limits and
-/// `team.json` and installs or cleans the selected config dirs.
+/// Validates everything first (nothing is written on error), then saves `team.json` and
+/// limits and installs or cleans the selected config dirs.
 #[tauri::command]
 pub async fn team_settings_save(
     studio: Studio<'_>,
     gate: Gate<'_>,
-    settings: crate::studio::settings::TeamSettings,
+    mut settings: crate::studio::settings::TeamSettings,
     heavy_slots: u8,
     browser_slots: u8,
 ) -> Result<crate::studio::apply::InstallReport, String> {
     let (st, g) = (studio.inner().clone(), gate.inner().clone());
     tokio::task::spawn_blocking(move || -> Result<_, String> {
+        crate::studio::layer::normalize_project_keys(&mut settings)?;
         settings.validate()?;
         let next = limits_with_team(g.limits(), &settings, heavy_slots, browser_slots);
         // Bounds are checked again inside `set_limits`; checking here keeps a bad slot count
         // from leaving team.json half written.
         next.validate(st.total_mb())?;
-        g.set_limits(next)?;
+        // team.json first: if it fails, limits.json stays untouched.
         st.save(settings.clone())?;
+        g.set_limits(next)?;
         let home = dirs::home_dir().ok_or("folder home tidak ditemukan")?;
         let dirs = crate::studio::config_dirs::detect_config_dirs(
             &home,

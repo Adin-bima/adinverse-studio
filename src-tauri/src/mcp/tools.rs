@@ -223,7 +223,6 @@ fn memory_json(s: &Sample) -> Value {
     })
 }
 
-/// From the GUI (with load per session); without it, a local sample without sessions.
 /// Konfigurasi tim: dari GUI bila berjalan, selain itu dihitung lokal (tanpa identitas tim).
 pub async fn team_config(ctx: &McpCtx) -> Result<Value, String> {
     let cwd = ctx.cwd.clone().ok_or("folder kerja tidak diketahui")?;
@@ -242,6 +241,7 @@ pub async fn team_config(ctx: &McpCtx) -> Result<Value, String> {
     .map_err(|e| e.to_string())
 }
 
+/// From the GUI (with load per session); without it, a local sample without sessions.
 pub async fn memory_status(ctx: &McpCtx) -> Result<Value, String> {
     if let Some(Ok(Reply::Memory(st))) = ask_gui(ctx, Request::MemoryStatus).await
         && st.is_ready()
