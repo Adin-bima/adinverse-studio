@@ -422,7 +422,7 @@
 			api.onOpenSettings(() => settingsOpen.set(true)),
 			api.onRenderModePick((m) => {
 				updatePrefs({ renderMode: normalizeRenderMode(m) });
-				if (needsRestart(m, get(renderModeAtLaunch))) toast('Mulai ulang Herdr Shell untuk menerapkan', { label: 'Mulai ulang', run: () => restartApp().catch((e) => toast(api.errorText(e))) });
+				if (needsRestart(m, get(renderModeAtLaunch))) toast('Mulai ulang Adinverse Studio untuk menerapkan', { label: 'Mulai ulang', run: () => restartApp().catch((e) => toast(api.errorText(e))) });
 			}),
 			api.onBranchChanged(({ path, branch }) => applyBranchChange(path, branch)),
 			api.onDirChanged(dirChanged),

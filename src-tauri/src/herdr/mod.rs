@@ -6,7 +6,7 @@ pub mod sessions;
 pub mod start;
 pub mod stream;
 
-pub use binary::{HerdrBin, resolve_bin};
+pub use binary::{HerdrBin, herdr_version, parse_herdr_version, resolve_bin};
 pub use error::HerdrError;
 pub use rpc::call;
 pub use sessions::{SessionInfo, SessionStatus, config_dir, list_sessions, parse_session_list};

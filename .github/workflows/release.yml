@@ -28,7 +28,7 @@ jobs:
           PRE=""
           case "$VERSION" in *-*) PRE="--prerelease" ;; esac
           gh release view "${GITHUB_REF_NAME}" --repo "${{ github.repository }}" >/dev/null 2>&1 || \
-            gh release create "${GITHUB_REF_NAME}" --repo "${{ github.repository }}" --draft $PRE --title "Herdr Shell ${GITHUB_REF_NAME}" --notes ""
+            gh release create "${GITHUB_REF_NAME}" --repo "${{ github.repository }}" --draft $PRE --title "Adinverse Studio ${GITHUB_REF_NAME}" --notes ""
 
   release:
     name: ${{ matrix.name }}
@@ -96,7 +96,7 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         with:
           tagName: ${{ github.ref_name }}
-          releaseName: Herdr Shell ${{ github.ref_name }}
+          releaseName: Adinverse Studio ${{ github.ref_name }}
           releaseDraft: true
           includeUpdaterJson: false
           args: ${{ matrix.args }}
@@ -109,7 +109,7 @@ jobs:
           APPLE_SIGNING_IDENTITY: '-'
         with:
           tagName: ${{ github.ref_name }}
-          releaseName: Herdr Shell ${{ github.ref_name }}
+          releaseName: Adinverse Studio ${{ github.ref_name }}
           releaseDraft: true
           includeUpdaterJson: false
           args: ${{ matrix.args }}
@@ -123,20 +123,20 @@ jobs:
           $ver = "${{ github.ref_name }}".TrimStart("v")
           $dir = "portable"
           New-Item -ItemType Directory -Force $dir | Out-Null
-          Copy-Item src-tauri\target\release\herdr-shell.exe $dir\
-          # Console binary for the CLI and MCP (herdr-shell.exe has no stdio).
-          $cli = "src-tauri\target\release\herdr-shell-cli.exe"
-          if (-not (Test-Path $cli) -or (Get-Item $cli).Length -eq 0) { throw "herdr-shell-cli.exe missing or empty" }
+          Copy-Item src-tauri\target\release\adinverse-studio.exe $dir\
+          # Console binary for the CLI and MCP (adinverse-studio.exe has no stdio).
+          $cli = "src-tauri\target\release\adinverse-studio-cli.exe"
+          if (-not (Test-Path $cli) -or (Get-Item $cli).Length -eq 0) { throw "adinverse-studio-cli.exe missing or empty" }
           Copy-Item $cli $dir\
           @"
-          Herdr Shell (portable)
+          Adinverse Studio (portable)
 
-          Jalankan herdr-shell.exe langsung, tanpa instalasi.
-          herdr-shell-cli.exe (CLI dan server MCP) harus tetap di folder yang sama.
+          Jalankan adinverse-studio.exe langsung, tanpa instalasi.
+          adinverse-studio-cli.exe (CLI dan server MCP) harus tetap di folder yang sama.
           Butuh WebView2 (bawaan Windows 10/11) dan herdr >= 0.8.0.
           Jika SmartScreen muncul: More info > Run anyway.
           "@ | Set-Content $dir\README-portable.txt
-          $zip = "herdr-shell_${ver}_windows_x64_portable.zip"
+          $zip = "adinverse-studio_${ver}_windows_x64_portable.zip"
           Compress-Archive -Path $dir\* -DestinationPath $zip
           gh release upload "${{ github.ref_name }}" $zip --clobber
 

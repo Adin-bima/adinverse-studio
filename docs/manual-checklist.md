@@ -127,7 +127,7 @@ Semua belum dijalankan. Butuh GUI dan session herdr sungguhan.
 
 | Skenario | Linux | macOS | Windows |
 | --- | --- | --- | --- |
-| Tray "Pasang MCP…" dan palette "Pasang MCP ke agent…" membuka window utama dan dialog "Pasang MCP Herdr Shell"; deteksi selesai ≤ 5 detik | belum | belum | belum |
+| Tray "Pasang MCP…" dan palette "Pasang MCP ke agent…" membuka window utama dan dialog "Pasang MCP Adinverse Studio"; deteksi selesai ≤ 5 detik | belum | belum | belum |
 | Claude Code memanggil `remind` lalu `notify` lewat MCP: pengingat tercatat, notifikasi muncul | belum | belum | belum |
 | Pengingat jatuh tempo: notifikasi punya aksi tunda dan selesai, klik membuka pane agent asal | belum | belum | belum |
 | Tunda pengingat dari notifikasi: muncul lagi sesuai durasi tunda; "selesai" menghapusnya | belum | belum | belum |
@@ -138,20 +138,20 @@ Semua belum dijalankan. Butuh GUI dan session herdr sungguhan.
 | Panel antrian: task dari `queue_task` muncul, berpindah antre, meluncur, jalan, selesai | belum | belum | belum |
 | Panel antrian: batal task antre dan task jalan | belum | belum | belum |
 | Panel antrian: agent belum siap saat ditutup memunculkan "Agent belum siap — tutup space?" dengan pilihan jelas | belum | belum | belum |
-| Gate lokal: `herdr-shell-cli heavy -- sleep 600` terlihat memegang slot di status bar; `kill -9` CLI melepas slot | belum | belum | belum |
-| Windows: `herdr-shell-cli heavy -- cmd /c "start /b ping -t localhost"` lalu tutup/kill CLI: seluruh pohon proses (termasuk proses latar) berhenti (job object kill-on-close, CLI masuk job sebelum spawn) | n/a | n/a | belum |
+| Gate lokal: `adinverse-studio-cli heavy -- sleep 600` terlihat memegang slot di status bar; `kill -9` CLI melepas slot | belum | belum | belum |
+| Windows: `adinverse-studio-cli heavy -- cmd /c "start /b ping -t localhost"` lalu tutup/kill CLI: seluruh pohon proses (termasuk proses latar) berhenti (job object kill-on-close, CLI masuk job sebelum spawn) | n/a | n/a | belum |
 | Linux: lebih dari 4 notifikasi bertombol sekaligus (pengingat, batas): yang ke-5 dst. tampil tanpa tombol; notifikasi yang tak disentuh tertutup sendiri setelah 10 menit dan thread tunggunya selesai | belum | n/a | n/a |
 | Slot dipegang daemon: `heavy -- sh -c "sleep 600 &"` selesai tapi slot tetap terpakai; CLI lain yang menunggu dan panel Antrian menampilkan "dipegang: … (pid N), proses induk sudah selesai" | belum | belum | belum |
 | Menunggu slot heavy ≥ 2 menit memunculkan dialog "Batas tercapai"; "Lanjut sekali ini" menjalankan perintah itu saja dengan nomor slot di atas batas | belum | belum | belum |
 | Batalkan task berstatus tidak dikenal (file dari versi lebih baru): pesan "status tugas tidak dikenal (versi lebih baru?) — tidak bisa dibatalkan di versi ini" | belum | belum | belum |
 | Windows: CLI non-elevated dengan app elevated (dan sebaliknya): catat perilaku (socket tersambung atau tidak, fallback file data, pesan error) | n/a | n/a | belum |
-| Paket terpasang berisi `herdr-shell-cli` di samping app (deb, dmg, nsis/msi) | belum | belum | belum |
+| Paket terpasang berisi `adinverse-studio-cli` di samping app (deb, dmg, nsis/msi) | belum | belum | belum |
 | Sidebar berurutan: Favorit, daftar space, "Agent butuh kamu", "Sedang jalan", Pengingat, lalu tombol Antrian; sama saat layout dicerminkan | belum | belum | belum |
 | Palet: "Buat pengingat…" membuka sidebar dengan form pengingat; "Buka antrian", "Tambahkan ke antrian…" (space aktif), "Jeda antrian"/"Lanjutkan antrian" berjalan | belum | belum | belum |
 | Menu space "Tambahkan ke antrian…": form terisi session dan folder space itu; nonaktif untuk space tanpa folder | belum | belum | belum |
 | Folder task dari window yang bukan folder space herdr ditolak | belum | belum | belum |
 
-Dicek tanpa GUI (Linux, 2026-11-27): `herdr-shell-cli heavy -- sleep 600` memegang `heavy.slot1.lock`; setelah `kill -9` pada CLI, lock bebas dan `heavy -- true` langsung jalan, proses `sleep` ikut hilang (PDEATHSIG). Paket `.deb` debug berisi `usr/bin/herdr-shell-cli`.
+Dicek tanpa GUI (Linux, 2026-11-27): `adinverse-studio-cli heavy -- sleep 600` memegang `heavy.slot1.lock`; setelah `kill -9` pada CLI, lock bebas dan `heavy -- true` langsung jalan, proses `sleep` ikut hilang (PDEATHSIG). Paket `.deb` debug berisi `usr/bin/adinverse-studio-cli`.
 
 ## Test live
 
@@ -283,12 +283,12 @@ Cadangkan dulu konfigurasi agent milikmu; uji juga dengan home sementara (`HOME=
 | Skenario | Linux | macOS | Windows |
 | --- | --- | --- | --- |
 | Status per agent cocok: terpasang = "Terpasang" + perintah terdaftar, CLI tidak ada dan folder konfigurasi tidak ada = "Tidak ditemukan" (checkbox nonaktif), agent lain = "Perlu manual" | belum | belum | belum |
-| Claude Code: centang + "Terapkan" → `claude mcp get herdr-shell` menunjukkan `herdr-shell-cli mcp` (scope user); hapus centang + "Terapkan" → hilang | belum | belum | belum |
-| Codex: pasang/copot lewat `codex mcp add/remove`; `codex mcp get herdr-shell` sesuai | belum | belum | belum |
-| Cursor (`~/.cursor/mcp.json`), Gemini (`~/.gemini/settings.json`), opencode (`~/.config/opencode/opencode.json`): server lain dan urutan kunci tetap; `<file>.herdr-shell.bak` berisi isi lama; izin file tetap | belum | belum | belum |
+| Claude Code: centang + "Terapkan" → `claude mcp get adinverse-studio` menunjukkan `adinverse-studio-cli mcp` (scope user); hapus centang + "Terapkan" → hilang | belum | belum | belum |
+| Codex: pasang/copot lewat `codex mcp add/remove`; `codex mcp get adinverse-studio` sesuai | belum | belum | belum |
+| Cursor (`~/.cursor/mcp.json`), Gemini (`~/.gemini/settings.json`), opencode (`~/.config/opencode/opencode.json`): server lain dan urutan kunci tetap; `<file>.adinverse-studio.bak` berisi isi lama; izin file tetap | belum | belum | belum |
 | File konfigurasi rusak → baris menunjukkan "Konfigurasi tidak bisa dibaca — ubah manual", file tidak berubah, dialog tetap terbuka | belum | belum | belum |
-| "Salin konfigurasi" pada baris manual / gagal: cuplikan berisi path `herdr-shell-cli` yang benar | belum | belum | belum |
-| AppImage tanpa `herdr-shell-cli` di sampingnya: dialog menampilkan catatan "lebih berat"; Windows tanpa `herdr-shell-cli.exe`: checkbox nonaktif dan pesan error | belum | belum | belum |
+| "Salin konfigurasi" pada baris manual / gagal: cuplikan berisi path `adinverse-studio-cli` yang benar | belum | belum | belum |
+| AppImage tanpa `adinverse-studio-cli` di sampingnya: dialog menampilkan catatan "lebih berat"; Windows tanpa `adinverse-studio-cli.exe`: checkbox nonaktif dan pesan error | belum | belum | belum |
 
 ## Link terminal, zoom, dan Pengaturan (poin 30, 31, 33)
 

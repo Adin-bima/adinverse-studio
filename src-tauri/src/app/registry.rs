@@ -336,7 +336,7 @@ impl Registry {
             .await
             .map_err(|e| e.to_string())??;
         self.bin().await.map(|_| ()).map_err(|e| {
-            format!("herdr sudah dipasang tapi belum ditemukan ({e}). Tutup lalu buka lagi Herdr Shell.")
+            format!("herdr sudah dipasang tapi belum ditemukan ({e}). Tutup lalu buka lagi Adinverse Studio.")
         })
     }
 

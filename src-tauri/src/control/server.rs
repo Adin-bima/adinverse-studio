@@ -215,7 +215,7 @@ async fn read_loop(
             continue;
         };
         let Ok(total_slot) = total.clone().try_acquire_owned() else {
-            reply_error(tx, frame.id, "Herdr Shell sedang sibuk".into()).await;
+            reply_error(tx, frame.id, "Adinverse Studio sedang sibuk".into()).await;
             continue;
         };
         let sink = ReplySink { id: frame.id, tx: tx.clone(), closed: closed.clone() };

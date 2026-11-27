@@ -1,10 +1,12 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { getVersion } from '@tauri-apps/api/app';
 	import * as api from '../lib/api';
+	import { aboutLines, engineVersion, HERDR_URL } from '../lib/about';
 	import type { Limits } from '../lib/limits';
 	import { mcpInstallOpen } from '../lib/mcp-install';
 	import { isLinux, needsRestart, normalizeRenderMode, normalizeSmoothScroll, normalizeTerminalRenderer, RENDER_MODES, SETTING_GROUPS, settingsModel, TERMINAL_RENDERERS } from '../lib/settings';
-	import { prefs, renderModeAtLaunch, restartApp, updatePrefs } from '../lib/stores';
+	import { active, prefs, renderModeAtLaunch, restartApp, updatePrefs, views } from '../lib/stores';
 	import { uiZoom, viewerZoom, zoomBy, zoomPercent, ZOOM_MAX, ZOOM_MIN, type ZoomScope } from '../lib/zoom';
 	import LimitsForm from './LimitsForm.svelte';
 
@@ -25,6 +27,8 @@
 	let limitsError = $state('');
 	let limitsSaved = $state(false);
 	let restartError = $state('');
+	let appVersion = $state('');
+	const about = $derived(aboutLines(appVersion, engineVersion($views, $active)));
 
 	function close() {
 		if (closed) return;
@@ -83,6 +87,7 @@
 	onMount(() => {
 		const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 		dialog.showModal();
+		getVersion().then((v) => (appVersion = v), () => {});
 		api.autostartGet().then(
 			(v) => (autostart = v),
 			(e) => (autostartError = api.errorText(e))
@@ -148,7 +153,7 @@
 			</fieldset>
 			{#if restart}
 				<div class="banner" role="status">
-					<span>Mulai ulang Herdr Shell untuk menerapkan. Session dan agent tetap berjalan.</span>
+					<span>Mulai ulang Adinverse Studio untuk menerapkan. Session dan agent tetap berjalan.</span>
 					<button class="primary" onclick={onRestart}>Mulai ulang</button>
 				</div>
 				{#if restartError}<p class="error" role="alert">{restartError}</p>{/if}
@@ -182,6 +187,12 @@
 			<button class="ghost" onclick={() => ((editLimits = true), (limitsSaved = false))}>Ubah batas…</button>
 			{#if limitsSaved}<span class="ok" role="status">Tersimpan</span>{/if}
 		{/if}
+	</section>
+
+	<section aria-labelledby="{uid}-tentang">
+		<h3 id="{uid}-tentang">Tentang</h3>
+		<p class="desc">{about[0]}</p>
+		<p class="desc">{about[1]} · <a href={HERDR_URL} onclick={(e) => (e.preventDefault(), api.openExternal(HERDR_URL).catch(() => {}))}>herdr.dev</a></p>
 	</section>
 
 	<div class="actions"><button class="ghost" onclick={close}>Tutup</button></div>

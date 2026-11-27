@@ -49,7 +49,7 @@ pub async fn request_timeout(conn: &mut ControlConn, req: &Request, wait: Durati
     };
     tokio::time::timeout(wait, write)
         .await
-        .map_err(|_| "Herdr Shell tidak menerima permintaan".to_string())?
+        .map_err(|_| "Adinverse Studio tidak menerima permintaan".to_string())?
         .map_err(|e| e.to_string())?;
     next_reply_timeout(conn, wait).await
 }
@@ -62,7 +62,7 @@ pub async fn next_reply(conn: &mut ControlConn) -> Result<Reply, String> {
 pub async fn next_reply_timeout(conn: &mut ControlConn, wait: Duration) -> Result<Reply, String> {
     tokio::time::timeout(wait, read_reply(conn))
         .await
-        .map_err(|_| "Herdr Shell tidak menjawab".to_string())?
+        .map_err(|_| "Adinverse Studio tidak menjawab".to_string())?
 }
 
 async fn read_reply(conn: &mut ControlConn) -> Result<Reply, String> {
@@ -70,7 +70,7 @@ async fn read_reply(conn: &mut ControlConn) -> Result<Reply, String> {
         let line = read_line_capped(&mut conn.reader, &mut conn.buf, MAX_LINE)
             .await
             .map_err(|e| e.to_string())?
-            .ok_or("koneksi ke Herdr Shell terputus")?;
+            .ok_or("koneksi ke Adinverse Studio terputus")?;
         if line.trim().is_empty() {
             continue;
         }

@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Herdr Shell",
-  "version": "0.3.0-alpha.5",
-  "identifier": "dev.adin.herdr-shell",
+  "productName": "Adinverse Studio",
+  "version": "0.4.0-alpha.1",
+  "identifier": "dev.adin.adinverse-studio",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
@@ -14,7 +14,7 @@
       {
         "label": "main",
         "create": false,
-        "title": "Herdr Shell",
+        "title": "Adinverse Studio",
         "width": 1440,
         "height": 900,
         "minWidth": 900,
@@ -50,6 +50,12 @@
           "libwebkit2gtk-4.1-0",
           "libayatana-appindicator3-1",
           "curl"
+        ],
+        "conflicts": [
+          "herdr-shell"
+        ],
+        "replaces": [
+          "herdr-shell"
         ]
       }
     },
@@ -58,13 +64,14 @@
     },
     "windows": {
       "wix": {
-        "version": "0.2.0.1"
+        "version": "0.4.0.1"
       },
       "nsis": {
         "installMode": "currentUser"
       }
     },
     "externalBin": [
+      "binaries/adinverse-studio-cli",
       "binaries/herdr-shell-cli"
     ]
   }

@@ -1,4 +1,4 @@
-//! `herdr-shell heavy -- <cmd…>`: waits for a heavy slot, then runs the command.
+//! `adinverse-studio heavy -- <cmd…>`: waits for a heavy slot, then runs the command.
 //!
 //! With the GUI running the slot is leased over the control connection, which stays open
 //! while the command runs; the lease ends with this process (exit, crash, kill). Without
@@ -23,7 +23,7 @@ use tokio::time::Instant;
 pub const EXIT_DENIED: i32 = 75;
 /// Exit code when the command cannot be started.
 pub const EXIT_NOT_RUN: i32 = 127;
-const PREFIX: &str = "[herdr-shell heavy]";
+const PREFIX: &str = "[adinverse-studio heavy]";
 /// At most one status line per this interval.
 const PRINT_EVERY: Duration = Duration::from_secs(30);
 /// Local mode re-samples this often (same as the GUI sampler).
@@ -112,7 +112,7 @@ enum Gui {
 
 pub async fn run_heavy_with(args: HeavyArgs, data_dir: &Path, control: &str, mut sampler: LocalSampler) -> i32 {
     if args.cmd.is_empty() {
-        eprintln!("Pakai: herdr-shell heavy [--expect <MB>] -- <perintah…>");
+        eprintln!("Pakai: adinverse-studio heavy [--expect <MB>] -- <perintah…>");
         return 2;
     }
     let label = shell_words::join(&args.cmd);
@@ -469,10 +469,10 @@ mod tests {
 
     #[test]
     fn waiting_line_format_and_throttle() {
-        assert_eq!(waiting_line("memori LOW", false), "[herdr-shell heavy] menunggu: memori LOW");
+        assert_eq!(waiting_line("memori LOW", false), "[adinverse-studio heavy] menunggu: memori LOW");
         assert_eq!(
             waiting_line("memori LOW", true),
-            "[herdr-shell heavy] menunggu: memori LOW · menunggu keputusan user"
+            "[adinverse-studio heavy] menunggu: memori LOW · menunggu keputusan user"
         );
         let t = Instant::now();
         assert!(Printer::due(None, t));

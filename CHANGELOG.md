@@ -1,6 +1,18 @@
 # Changelog
 
-Semua perubahan penting pada Herdr Shell dicatat di sini. Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
+Semua perubahan penting pada Adinverse Studio dicatat di sini. Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
+
+## [0.4.0-alpha.1] - 2026-11-27
+
+### Diubah
+- Herdr Shell berganti nama menjadi Adinverse Studio: nama app, biner (`adinverse-studio`, `adinverse-studio-cli`), server MCP (`adinverse-studio`), nama paket, dan nama berkas rilis. Dalam kodenya, herdr tetap mesin terminal di bawahnya.
+- Paket `.deb` `adinverse-studio` menggantikan paket `herdr-shell` (`Conflicts`/`Replaces`), jadi pemasangan di atas versi lama langsung menggantikannya.
+
+### Ditambahkan
+- Migrasi data otomatis: session, antrean, pengingat, dan pengaturan dari Herdr Shell dipindahkan ke Adinverse Studio saat pertama dibuka. Di Linux, app baru menunggu sampai Herdr Shell lama keluar (lewat menu tray, Keluar) dan menampilkan notifikasi; di Windows dan macOS app baru tidak menunggu, jadi keluarkan Herdr Shell dulu. "Jalankan saat login" tidak ikut pindah: nyalakan lagi di Pengaturan, dan di AppImage, Windows, dan macOS matikan dulu di Herdr Shell (atau uninstall Herdr Shell).
+- Migrasi entri MCP: entri baru `adinverse-studio` dipasang lebih dulu di tiap agent, entri lama `herdr-shell` dihapus sesudahnya. Kegagalan sementara dicoba lagi saat app dibuka berikutnya.
+- Kredit herdr: baris di README, bagian "Tentang" di Pengaturan, dan `adinverse-studio-cli --version` mencetak `engine: herdr X`.
+- Shim `herdr-shell-cli` tetap ada selama satu rilis supaya konfigurasi MCP lama masih jalan; akan dihapus di rilis berikutnya.
 
 ## [0.3.0-alpha.5] - 2026-11-27
 

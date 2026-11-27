@@ -10,6 +10,7 @@ pub mod fs;
 pub mod herdr;
 pub mod mcp;
 pub mod memory;
+pub mod migrate;
 pub mod model;
 pub mod notify;
 pub mod pty;
@@ -21,8 +22,69 @@ use serde_json::json;
 use std::sync::Arc;
 use tauri::{Manager, WindowEvent};
 
+fn notify_desktop(body: &str) {
+    notify_desktop_titled("Adinverse Studio", body);
+}
+
+fn notify_desktop_titled(title: &str, body: &str) {
+    #[cfg(target_os = "linux")]
+    let _ = notify_rust::Notification::new().appname("adinverse-studio").summary(title).body(body).show();
+    #[cfg(not(target_os = "linux"))]
+    eprintln!("{title}: {body}");
+}
+
+/// Once, in the background, after the data migration finished: moves the legacy
+/// `herdr-shell` MCP entries over, then marks it done. Definite failures are reported in the
+/// notice and still mark it done; transient ones (timeout, spawn error) leave it for the next start.
+fn spawn_mcp_migration(data_dir: std::path::PathBuf) {
+    // No data marker yet (migration failed or deferred): marking MCP done now would mark
+    // the data migration done too.
+    if !migrate::mcp_pending(&data_dir) {
+        return;
+    }
+    std::thread::spawn(move || {
+        let results = match mcp::migrate_legacy_entries() {
+            Ok(r) => r,
+            Err(e) => {
+                // Nothing was touched; try again at the next start.
+                eprintln!("migrasi MCP ditunda: {e}");
+                return;
+            }
+        };
+        if let Some((title, body)) = mcp::migration_notice(&results) {
+            notify_desktop_titled(&title, &body);
+        }
+        // A transient failure (timeout, spawn error) keeps the marker unset: next start retries.
+        if mcp::migration_final(&results)
+            && let Err(e) = migrate::mark_mcp_done(&data_dir)
+        {
+            eprintln!("penanda migrasi MCP gagal ditulis: {e}");
+        }
+    });
+}
+
+fn startup_migration() {
+    // Only Linux can show the "close the old app" notification; elsewhere never wait.
+    #[cfg(target_os = "linux")]
+    let prepare = migrate::prepare_default;
+    #[cfg(not(target_os = "linux"))]
+    let prepare = || migrate::prepare_default_with(|| false);
+    let result = migrate::wait_for_legacy(
+        || prepare().unwrap_or_else(|| Err(std::io::Error::other("folder data aplikasi tidak ditemukan"))),
+        || notify_desktop("Herdr Shell lama masih berjalan. Keluar lewat menu tray Herdr Shell (Keluar), Adinverse Studio akan terbuka sendiri."),
+        std::thread::sleep,
+    );
+    if let Err(e) = result {
+        eprintln!("migrasi data gagal: {e}");
+        notify_desktop(&format!("Migrasi dari Herdr Shell gagal: {e}. Dicoba lagi saat app dibuka berikutnya."));
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Before anything touches the data dir: copy the legacy "Herdr Shell" data once,
+    // waiting for a still-running legacy app to close.
+    startup_migration();
     tauri::Builder::default()
         // Must be the first plugin: a second GUI launch focuses the running window and exits.
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
@@ -41,6 +103,7 @@ pub fn run() {
             let handle = app.handle().clone();
             let data_dir = app.path().app_data_dir()?;
             control::ensure_private_dir(&data_dir)?;
+            spawn_mcp_migration(data_dir.clone());
             let inbox = inbox::Inbox::new(&data_dir, Arc::new(handle.clone()));
             app.manage(inbox.clone());
             let notifier = Arc::new(DesktopNotifier { app: handle.clone(), inbox: inbox.clone() });

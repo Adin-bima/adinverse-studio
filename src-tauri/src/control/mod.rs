@@ -18,7 +18,10 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt};
 use std::path::{Path, PathBuf};
 
 /// Same directory as Tauri's `app_data_dir()` for this app identifier.
-pub const APP_IDENTIFIER: &str = "dev.adin.herdr-shell";
+pub const APP_IDENTIFIER: &str = "dev.adin.adinverse-studio";
+
+/// Identifier of the previous app name; its data folder is migrated on first start.
+pub const LEGACY_IDENTIFIER: &str = "dev.adin.herdr-shell";
 
 /// App data directory resolved without Tauri, for the CLI.
 pub fn cli_data_dir() -> Option<PathBuf> {
@@ -58,17 +61,31 @@ pub fn current_user() -> String {
     if clean.is_empty() { "user".into() } else { clean }
 }
 
-/// Unix: `<data_dir>/control.sock`. Windows: `herdr-shell-<user>` (namespaced pipe).
+/// Unix: `<data_dir>/control.sock`. Windows: `adinverse-studio-<user>` (namespaced pipe).
 pub fn control_name(data_dir: &Path, user: &str) -> String {
     #[cfg(windows)]
     {
         let _ = data_dir;
-        format!("herdr-shell-{user}")
+        format!("adinverse-studio-{user}")
     }
     #[cfg(not(windows))]
     {
         let _ = user;
         data_dir.join("control.sock").to_string_lossy().into_owned()
+    }
+}
+
+/// Control endpoint of the previous app: `<legacy_data_dir>/control.sock` on Unix,
+/// the `herdr-shell-<user>` pipe on Windows. `None` when no data dir resolves.
+pub fn legacy_control_name(user: &str) -> Option<String> {
+    #[cfg(windows)]
+    {
+        Some(format!("herdr-shell-{user}"))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = user;
+        crate::migrate::legacy_data_dir().map(|d| d.join("control.sock").to_string_lossy().into_owned())
     }
 }
 

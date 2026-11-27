@@ -77,7 +77,7 @@ pub enum QueueCmd {
 }
 
 #[derive(Debug, Parser)]
-#[command(name = "herdr-shell", version)]
+#[command(name = "adinverse-studio", version)]
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
@@ -89,17 +89,54 @@ fn is_cli_word(word: &str) -> bool {
     META.contains(&word) || Cli::command().get_subcommands().any(|c| c.get_name() == word)
 }
 
+const DEFAULT_BIN: &str = "adinverse-studio-cli";
+
+fn is_version_flag(word: &str) -> bool {
+    word == "--version" || word == "-V"
+}
+
+/// `{bin} {app}` lalu baris engine; `herdr` None bila binary tidak ditemukan.
+pub fn version_text(bin: &str, app: &str, herdr: Option<&str>) -> String {
+    match herdr {
+        Some(v) => format!("{bin} {app}\nengine: herdr {v}"),
+        None => format!("{bin} {app}\nengine: herdr tidak ditemukan"),
+    }
+}
+
+fn bin_name(argv: &[OsString]) -> String {
+    argv.first()
+        .map(std::path::Path::new)
+        .and_then(|p| p.file_stem())
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(DEFAULT_BIN)
+        .to_string()
+}
+
+fn print_version(argv: &[OsString]) -> ! {
+    let herdr = crate::herdr::herdr_version();
+    println!("{}", version_text(&bin_name(argv), env!("CARGO_PKG_VERSION"), herdr.as_deref()));
+    std::process::exit(0)
+}
+
 /// `None` bila argv[1] bukan subperintah atau help/version (GUI). Help dan version dicetak
 /// clap lalu proses keluar dengan 0; salah parse keluar dengan 2.
 pub fn parse_cli(argv: &[OsString]) -> Option<Cmd> {
-    if !is_cli_word(argv.get(1)?.to_str()?) {
+    let first = argv.get(1)?.to_str()?;
+    if !is_cli_word(first) {
         return None;
+    }
+    if is_version_flag(first) {
+        print_version(argv);
     }
     Some(Cli::parse_from(argv).cmd)
 }
 
 /// Untuk binary konsol: selalu CLI, tanpa argumen clap menampilkan error/usage dan keluar.
 pub fn parse_cli_or_exit(argv: &[OsString]) -> Cmd {
+    if argv.get(1).and_then(|a| a.to_str()).is_some_and(is_version_flag) {
+        print_version(argv);
+    }
     Cli::parse_from(argv).cmd
 }
 
@@ -112,9 +149,30 @@ mod tests {
     }
 
     #[test]
+    fn version_text_with_herdr() {
+        assert_eq!(
+            version_text("adinverse-studio-cli", "0.4.0-alpha.1", Some("0.8.0")),
+            "adinverse-studio-cli 0.4.0-alpha.1\nengine: herdr 0.8.0"
+        );
+    }
+
+    #[test]
+    fn version_text_without_herdr() {
+        let t = version_text("adinverse-studio-cli", "0.4.0-alpha.1", None);
+        assert_eq!(t.lines().nth(1), Some("engine: herdr tidak ditemukan"));
+    }
+
+    #[test]
+    fn bin_name_uses_file_stem_with_fallback() {
+        assert_eq!(bin_name(&argv(&["/usr/bin/adinverse-studio-cli"])), "adinverse-studio-cli");
+        assert_eq!(bin_name(&argv(&["C:/x/adinverse-studio.exe"])), "adinverse-studio");
+        assert_eq!(bin_name(&[]), "adinverse-studio-cli");
+    }
+
+    #[test]
     fn gui_when_no_subcommand() {
-        assert!(parse_cli(&argv(&["herdr-shell"])).is_none());
-        assert!(parse_cli(&argv(&["herdr-shell", "--minimized"])).is_none());
+        assert!(parse_cli(&argv(&["adinverse-studio"])).is_none());
+        assert!(parse_cli(&argv(&["adinverse-studio", "--minimized"])).is_none());
     }
 
     #[test]
@@ -136,7 +194,7 @@ mod tests {
     fn non_utf8_paths_survive_parsing() {
         use std::os::unix::ffi::OsStringExt;
         let bad = OsString::from_vec(b"/tmp/\xff\xfe.xlsx".to_vec());
-        let mut a = argv(&["herdr-shell", "table-convert", "--in"]);
+        let mut a = argv(&["adinverse-studio", "table-convert", "--in"]);
         a.push(bad.clone());
         a.extend(argv(&["--sheet", "names", "--out", "/tmp/o"]));
         match parse_cli(&a) {
@@ -144,19 +202,19 @@ mod tests {
             _ => panic!(),
         }
         // a non-UTF-8 first argument is not a subcommand: the GUI starts instead of a panic
-        assert!(parse_cli(&[OsString::from("herdr-shell"), bad]).is_none());
+        assert!(parse_cli(&[OsString::from("adinverse-studio"), bad]).is_none());
     }
 
     #[test]
     fn remind_and_heavy_parse() {
-        match parse_cli(&argv(&["herdr-shell", "remind", "--at", "+30m", "cek build"])) {
+        match parse_cli(&argv(&["adinverse-studio", "remind", "--at", "+30m", "cek build"])) {
             Some(Cmd::Remind(a)) => {
                 assert_eq!(a.at.as_deref(), Some("+30m"));
                 assert_eq!(a.message.as_deref(), Some("cek build"));
             }
             _ => panic!(),
         }
-        match parse_cli(&argv(&["herdr-shell", "heavy", "--expect", "3000", "--", "pnpm", "test", "--run"])) {
+        match parse_cli(&argv(&["adinverse-studio", "heavy", "--expect", "3000", "--", "pnpm", "test", "--run"])) {
             Some(Cmd::Heavy(h)) => {
                 assert_eq!(h.expect, Some(3000));
                 assert_eq!(h.cmd, ["pnpm", "test", "--run"]);
@@ -164,10 +222,10 @@ mod tests {
             _ => panic!(),
         }
         assert!(matches!(
-            parse_cli(&argv(&["herdr-shell", "queue", "cancel", "t1"])),
+            parse_cli(&argv(&["adinverse-studio", "queue", "cancel", "t1"])),
             Some(Cmd::Queue(QueueCmd::Cancel { .. }))
         ));
-        match parse_cli(&argv(&["herdr-shell", "table-convert", "--in", "a.xlsx", "--sheet", "2", "--out", "/tmp/o"])) {
+        match parse_cli(&argv(&["adinverse-studio", "table-convert", "--in", "a.xlsx", "--sheet", "2", "--out", "/tmp/o"])) {
             Some(Cmd::TableConvert(t)) => {
                 assert_eq!(t.sheet, crate::fs::table::convert::SheetSel::Index(2));
                 assert_eq!(t.max_mem, None);

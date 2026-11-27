@@ -1,4 +1,4 @@
-//! GUI-side gate: leases heavy slots to `herdr-shell heavy` clients and keeps waiters.
+//! GUI-side gate: leases heavy slots to `adinverse-studio heavy` clients and keeps waiters.
 //!
 //! Event driven: waiters are re-evaluated (`pump`) on every new memory sample, limit change,
 //! lease release, state change and user answer; there is no polling loop. Waiters are served

@@ -1,5 +1,5 @@
-use herdr_shell_lib::app::{AgentNotice, Emitter, Notifier, Registry};
-use herdr_shell_lib::herdr::{HerdrBin, ensure_running, resolve_bin};
+use adinverse_studio_lib::app::{AgentNotice, Emitter, Notifier, Registry};
+use adinverse_studio_lib::herdr::{HerdrBin, ensure_running, resolve_bin};
 use serde_json::Value;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};

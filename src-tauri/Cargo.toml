@@ -1,11 +1,11 @@
 [package]
-name = "herdr-shell"
-version = "0.3.0-alpha.5"
-description = "Desktop GUI for the herdr terminal workspace server"
+name = "adinverse-studio"
+version = "0.4.0-alpha.1"
+description = "Desktop GUI on top of the herdr terminal workspace server"
 authors = ["Adin"]
 edition = "2024"
 rust-version = "1.89"
-default-run = "herdr-shell"
+default-run = "adinverse-studio"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -13,13 +13,18 @@ default-run = "herdr-shell"
 # The `_lib` suffix may seem redundant but it is necessary
 # to make the lib name unique and wouldn't conflict with the bin name.
 # This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
-name = "herdr_shell_lib"
+name = "adinverse_studio_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [[bin]]
-name = "herdr-shell"
+name = "adinverse-studio"
 path = "src/main.rs"
 
+[[bin]]
+name = "adinverse-studio-cli"
+path = "src/bin/adinverse-studio-cli.rs"
+
+# Old CLI name; prints a notice and runs the same CLI. Removed in the next release.
 [[bin]]
 name = "herdr-shell-cli"
 path = "src/bin/herdr-shell-cli.rs"

@@ -1,4 +1,4 @@
-use herdr_shell_lib::herdr::{HerdrBin, SessionStatus, call, ensure_running, list_sessions, resolve_bin};
+use adinverse_studio_lib::herdr::{HerdrBin, SessionStatus, call, ensure_running, list_sessions, resolve_bin};
 use portable_pty::{PtySize, native_pty_system};
 use serde_json::json;
 use std::time::Duration;

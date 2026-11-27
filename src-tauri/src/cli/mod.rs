@@ -16,6 +16,17 @@ pub fn run(cmd: Cmd) -> i32 {
     if let Cmd::TableConvert(args) = cmd {
         return run_table_convert(&args);
     }
+    match crate::migrate::prepare_default() {
+        Some(Ok(crate::migrate::Startup::LegacyRunning)) => {
+            eprintln!("Herdr Shell lama masih berjalan. Keluar lewat menu tray Herdr Shell (Keluar), lalu ulangi perintah ini.");
+            return 1;
+        }
+        Some(Err(e)) => {
+            eprintln!("migrasi data gagal: {e}");
+            return 1;
+        }
+        _ => {}
+    }
     let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
         Ok(rt) => rt,
         Err(e) => {
@@ -152,7 +163,7 @@ pub async fn run_remind(args: &RemindArgs, ctx: &CliCtx) -> Result<String, Strin
         };
     }
     let (Some(at), Some(message)) = (&args.at, &args.message) else {
-        return Err("Pakai: herdr-shell remind --at <waktu> <pesan>  atau  remind --cancel <id>".into());
+        return Err("Pakai: adinverse-studio remind --at <waktu> <pesan>  atau  remind --cancel <id>".into());
     };
     let at = when::parse_when(at, ctx.now)?;
     let origin = store::origin_from_env(&ctx.env);

@@ -7,7 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 VERSION=$(jq -r .version src-tauri/tauri.conf.json)
 TAG="v$VERSION"
-REPO=${REPO:-Adin-bima/herdr-shell}
+REPO=${REPO:-Adin-bima/adinverse-studio}
 HEAVY=${HEAVY:-}   # optional wrapper that queues heavy commands (e.g. a memory guard)
 export PATH="$HOME/.cargo/bin:$PATH" CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-2}
 
@@ -25,5 +25,5 @@ mapfile -t FILES < <(ls "$BUNDLE"/deb/*"_${VERSION}_"*.deb "$BUNDLE"/appimage/*"
 NOTES=$(awk -v v="$VERSION" '$0 ~ "^## \\["v"\\]" {f=1; next} /^## \[/ {f=0} f' CHANGELOG.md)
 PRE=""; [[ "$VERSION" == *-* ]] && PRE="--prerelease"
 git push origin "$TAG"
-gh release create "$TAG" --repo "$REPO" --title "Herdr Shell $VERSION" --notes "$NOTES" $PRE "${FILES[@]}"
+gh release create "$TAG" --repo "$REPO" --title "Adinverse Studio $VERSION" --notes "$NOTES" $PRE "${FILES[@]}"
 echo "rilis: https://github.com/$REPO/releases/tag/$TAG"

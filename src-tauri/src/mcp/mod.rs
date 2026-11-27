@@ -52,7 +52,7 @@ where
             Ok(Some(l)) => l,
             Ok(None) => break,
             Err(e) => {
-                eprintln!("herdr-shell mcp: {e}");
+                eprintln!("adinverse-studio mcp: {e}");
                 if e.get_ref().is_some_and(|i| i.is::<crate::control::LineTooLong>()) {
                     discard_line(&mut reader).await;
                 }
@@ -76,7 +76,7 @@ where
                 if let Some(reply) = handle_line(&line, &ctx).await
                     && let Err(e) = send(&mut *writer.lock().await, &reply).await
                 {
-                    eprintln!("herdr-shell mcp: {e}");
+                    eprintln!("adinverse-studio mcp: {e}");
                 }
                 drop(permit);
             });
@@ -153,7 +153,7 @@ async fn handle_line(line: &str, ctx: &McpCtx) -> Option<Value> {
                 json!({
                     "protocolVersion": version,
                     "capabilities": { "tools": { "listChanged": false } },
-                    "serverInfo": { "name": "herdr-shell", "version": env!("CARGO_PKG_VERSION") },
+                    "serverInfo": { "name": "adinverse-studio", "version": env!("CARGO_PKG_VERSION") },
                 }),
             )
         }
@@ -183,10 +183,10 @@ pub struct McpCommand {
 }
 
 fn cli_name(windows: bool) -> &'static str {
-    if windows { "herdr-shell-cli.exe" } else { "herdr-shell-cli" }
+    if windows { "adinverse-studio-cli.exe" } else { "adinverse-studio-cli" }
 }
 
-/// Chooses the executable to register: the console binary `herdr-shell-cli` next to the GUI
+/// Chooses the executable to register: the console binary `adinverse-studio-cli` next to the GUI
 /// (Linux `/usr/bin` or the GUI's folder, macOS `Contents/MacOS`, Windows the install
 /// folder). AppImage: `current_exe()` is a temporary mount, so only a CLI next to
 /// `$APPIMAGE` counts, else the AppImage itself. Without the CLI, Linux and macOS fall back to
@@ -232,7 +232,7 @@ pub fn claude_add_command(exe: &std::path::Path) -> String {
 }
 
 fn claude_add_command_for(exe: &std::path::Path, windows: bool) -> String {
-    format!("claude mcp add --scope user herdr-shell -- {} mcp", agents::quote_path(exe, windows))
+    format!("claude mcp add --scope user adinverse-studio -- {} mcp", agents::quote_path(exe, windows))
 }
 
 /// What the install dialog shows: the command each agent gets, and every agent's state.
@@ -242,7 +242,7 @@ pub struct McpAgents {
     pub command: String,
     /// The command is the heavier GUI binary, or why nothing can be installed.
     pub note: Option<String>,
-    /// Set when no usable command exists (Windows without `herdr-shell-cli.exe`).
+    /// Set when no usable command exists (Windows without `adinverse-studio-cli.exe`).
     pub blocked: bool,
     pub agents: Vec<agents::AgentState>,
 }
@@ -274,6 +274,40 @@ pub fn apply_agents(changes: &[agents::Change]) -> Result<Vec<agents::ChangeResu
     let runner = agents::SystemRunner::new(home.clone());
     let ctx = agents::Ctx::new(home, &runner, cmd, std::time::Instant::now() + agents::APPLY_TIMEOUT);
     Ok(agents::apply_all_or_block(&ctx, changes, blocked.then(|| note.unwrap_or_default())))
+}
+
+/// Moves the legacy `herdr-shell` entries to `adinverse-studio` in every agent that has one.
+/// Blocking. Errors when no usable command path exists (nothing is touched then).
+pub fn migrate_legacy_entries() -> Result<Vec<agents::ChangeResult>, String> {
+    let home = dirs::home_dir().ok_or("folder home tidak ditemukan")?;
+    let (cmd, note, blocked) = command_for_agents()?;
+    if blocked {
+        return Err(note.unwrap_or_default());
+    }
+    let runner = agents::SystemRunner::new(home.clone());
+    let ctx = agents::Ctx::new(home, &runner, cmd, std::time::Instant::now() + agents::APPLY_TIMEOUT);
+    let legacy = ctx.for_server(agents::LEGACY_SERVER);
+    Ok(agents::migrate_legacy(&ctx, &legacy))
+}
+
+/// Whether the MCP migration is final: a failure that may pass on a retry (timeout, spawn
+/// error) leaves it open for the next start; definite failures are reported once and closed.
+pub fn migration_final(results: &[agents::ChangeResult]) -> bool {
+    !results.iter().any(|r| !r.ok && r.transient)
+}
+
+/// The notification after the MCP migration: `(title, body)`, or `None` when nothing happened.
+pub fn migration_notice(results: &[agents::ChangeResult]) -> Option<(String, String)> {
+    let label = |id: &str| agents::agent(id).map_or(id.to_string(), |a| a.label.to_string());
+    let moved: Vec<String> = results.iter().filter(|r| r.ok).map(|r| label(&r.id)).collect();
+    let mut lines = Vec::new();
+    if !moved.is_empty() {
+        lines.push(format!("Data dan MCP ({}) sudah dipindah. Herdr Shell lama boleh di-uninstall bila masih terpasang.", moved.join(", ")));
+    }
+    for r in results.iter().filter(|r| !r.ok) {
+        lines.push(format!("Gagal: {} \u{2014} {}", label(&r.id), r.message));
+    }
+    (!lines.is_empty()).then(|| ("Pindah dari Herdr Shell".to_string(), lines.join("\n")))
 }
 
 #[cfg(test)]
@@ -310,41 +344,41 @@ mod tests {
         };
         let cli = |p: &str| McpCommand { path: PathBuf::from(p), note: None };
 
-        // Linux package: /usr/bin/herdr-shell-cli next to the GUI.
-        let deb = files(&["/usr/bin/herdr-shell", "/usr/bin/herdr-shell-cli"]);
-        assert_eq!(pick("/usr/bin/herdr-shell", None, false, &deb).unwrap(), cli("/usr/bin/herdr-shell-cli"));
+        // Linux package: /usr/bin/adinverse-studio-cli next to the GUI.
+        let deb = files(&["/usr/bin/adinverse-studio", "/usr/bin/adinverse-studio-cli"]);
+        assert_eq!(pick("/usr/bin/adinverse-studio", None, false, &deb).unwrap(), cli("/usr/bin/adinverse-studio-cli"));
         // macOS bundle.
-        let mac = files(&["/Applications/H.app/Contents/MacOS/herdr-shell-cli"]);
+        let mac = files(&["/Applications/H.app/Contents/MacOS/adinverse-studio-cli"]);
         assert_eq!(
-            pick("/Applications/H.app/Contents/MacOS/herdr-shell", None, false, &mac).unwrap(),
-            cli("/Applications/H.app/Contents/MacOS/herdr-shell-cli")
+            pick("/Applications/H.app/Contents/MacOS/adinverse-studio", None, false, &mac).unwrap(),
+            cli("/Applications/H.app/Contents/MacOS/adinverse-studio-cli")
         );
         // Windows install folder.
-        let win = files(&["C:/app/herdr-shell-cli.exe"]);
-        assert_eq!(pick("C:/app/herdr-shell.exe", None, true, &win).unwrap(), cli("C:/app/herdr-shell-cli.exe"));
-        let e = pick("C:/app/herdr-shell.exe", None, true, &files(&[])).unwrap_err();
-        assert!(e.contains("Jalankan manual: claude mcp add") && e.contains("herdr-shell-cli.exe"), "{e}");
+        let win = files(&["C:/app/adinverse-studio-cli.exe"]);
+        assert_eq!(pick("C:/app/adinverse-studio.exe", None, true, &win).unwrap(), cli("C:/app/adinverse-studio-cli.exe"));
+        let e = pick("C:/app/adinverse-studio.exe", None, true, &files(&[])).unwrap_err();
+        assert!(e.contains("Jalankan manual: claude mcp add") && e.contains("adinverse-studio-cli.exe"), "{e}");
 
         // Linux/macOS without the CLI: the GUI binary, with a note.
-        let gui = pick("/opt/h/herdr-shell", None, false, &files(&[])).unwrap();
-        assert_eq!(gui.path, Path::new("/opt/h/herdr-shell"));
+        let gui = pick("/opt/h/adinverse-studio", None, false, &files(&[])).unwrap();
+        assert_eq!(gui.path, Path::new("/opt/h/adinverse-studio"));
         assert!(gui.note.unwrap().contains("lebih berat"));
 
         // AppImage: the CLI next to $APPIMAGE, never the one inside the temporary mount.
-        let mount = "/tmp/.mount_abc/usr/bin/herdr-shell";
+        let mount = "/tmp/.mount_abc/usr/bin/adinverse-studio";
         let img = "/home/u/Apps/Herdr.AppImage";
-        let both = files(&[img, "/home/u/Apps/herdr-shell-cli", "/tmp/.mount_abc/usr/bin/herdr-shell-cli"]);
-        assert_eq!(pick(mount, Some(img), false, &both).unwrap(), cli("/home/u/Apps/herdr-shell-cli"));
-        let only_img = files(&[img, "/tmp/.mount_abc/usr/bin/herdr-shell-cli"]);
+        let both = files(&[img, "/home/u/Apps/adinverse-studio-cli", "/tmp/.mount_abc/usr/bin/adinverse-studio-cli"]);
+        assert_eq!(pick(mount, Some(img), false, &both).unwrap(), cli("/home/u/Apps/adinverse-studio-cli"));
+        let only_img = files(&[img, "/tmp/.mount_abc/usr/bin/adinverse-studio-cli"]);
         let r = pick(mount, Some(img), false, &only_img).unwrap();
         assert_eq!(r.path, Path::new(img));
-        assert!(r.note.unwrap().contains("/home/u/Apps/herdr-shell-cli"));
+        assert!(r.note.unwrap().contains("/home/u/Apps/adinverse-studio-cli"));
         // $APPIMAGE unset, empty or missing: an ordinary install.
-        let plain = files(&["/tmp/.mount_abc/usr/bin/herdr-shell-cli"]);
-        assert_eq!(pick(mount, Some("/nonexistent/H.AppImage"), false, &plain).unwrap(), cli("/tmp/.mount_abc/usr/bin/herdr-shell-cli"));
-        assert_eq!(pick(mount, Some(""), false, &plain).unwrap(), cli("/tmp/.mount_abc/usr/bin/herdr-shell-cli"));
+        let plain = files(&["/tmp/.mount_abc/usr/bin/adinverse-studio-cli"]);
+        assert_eq!(pick(mount, Some("/nonexistent/H.AppImage"), false, &plain).unwrap(), cli("/tmp/.mount_abc/usr/bin/adinverse-studio-cli"));
+        assert_eq!(pick(mount, Some(""), false, &plain).unwrap(), cli("/tmp/.mount_abc/usr/bin/adinverse-studio-cli"));
         // Windows ignores $APPIMAGE.
-        assert_eq!(pick("C:/app/herdr-shell.exe", Some(img), true, &win).unwrap(), cli("C:/app/herdr-shell-cli.exe"));
+        assert_eq!(pick("C:/app/adinverse-studio.exe", Some(img), true, &win).unwrap(), cli("C:/app/adinverse-studio-cli.exe"));
     }
 
     #[tokio::test]
@@ -428,8 +462,8 @@ mod tests {
 
     #[test]
     fn add_command_quotes_path() {
-        let c = claude_add_command(std::path::Path::new("/opt/my app/herdr-shell"));
-        assert_eq!(c, "claude mcp add --scope user herdr-shell -- '/opt/my app/herdr-shell' mcp");
+        let c = claude_add_command(std::path::Path::new("/opt/my app/adinverse-studio"));
+        assert_eq!(c, "claude mcp add --scope user adinverse-studio -- '/opt/my app/adinverse-studio' mcp");
         assert!(claude_add_command(std::path::Path::new("/usr/bin/h")).ends_with("-- /usr/bin/h mcp"));
     }
 
@@ -447,7 +481,7 @@ mod tests {
             + "\n";
         let out = run(&input, dir.path()).await;
         assert_eq!(out.len(), 4, "{out:?}");
-        assert_eq!(out[0]["result"]["serverInfo"]["name"], "herdr-shell");
+        assert_eq!(out[0]["result"]["serverInfo"]["name"], "adinverse-studio");
         assert_eq!(out[0]["result"]["protocolVersion"], "2025-06-18");
         let names: Vec<_> = out[1]["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
         assert_eq!(
@@ -474,5 +508,36 @@ mod tests {
         assert!(serde_json::from_str::<Value>(text).unwrap()["id"].as_str().unwrap().starts_with('r'));
         assert_eq!(out[1]["result"]["isError"], true);
         assert!(!out[1]["result"]["content"][0]["text"].as_str().unwrap().is_empty());
+    }
+
+    #[test]
+    fn migration_notice_lists_moved_and_failed() {
+        use agents::ChangeResult as R;
+        let r = |id: &str, ok, m: &str| R { id: id.into(), ok, message: m.into(), transient: false };
+        assert_eq!(migration_notice(&[]), None);
+        let (t, b) = migration_notice(&[r("claude", true, "Berhasil"), r("cursor", true, "Berhasil"), r("gemini", false, "boom")]).unwrap();
+        assert_eq!(t, "Pindah dari Herdr Shell");
+        assert_eq!(
+            b,
+            "Data dan MCP (Claude Code, Cursor) sudah dipindah. Herdr Shell lama boleh di-uninstall bila masih terpasang.\nGagal: Gemini CLI \u{2014} boom"
+        );
+        let (_, b) = migration_notice(&[r("codex", false, "x")]).unwrap();
+        assert_eq!(b, "Gagal: Codex CLI \u{2014} x");
+    }
+
+    #[test]
+    fn transient_failure_not_marked_done() {
+        use agents::ChangeResult as R;
+        let t = R { id: "claude".into(), ok: false, message: "claude tidak menjawab dalam 4 detik".into(), transient: true };
+        let ok = R { id: "cursor".into(), ok: true, message: "Berhasil".into(), transient: false };
+        assert!(!migration_final(&[ok, t]));
+    }
+
+    #[test]
+    fn definite_failure_marked_done() {
+        use agents::ChangeResult as R;
+        let d = R { id: "gemini".into(), ok: false, message: agents::UNREADABLE.into(), transient: false };
+        assert!(migration_final(&[d]));
+        assert!(migration_final(&[]));
     }
 }
