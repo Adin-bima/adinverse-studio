@@ -25,7 +25,7 @@ Layar kosong, berkedip, atau jendela tidak menggambar di beberapa GPU/driver ada
 | Render CPU | `WEBKIT_SKIA_ENABLE_CPU_RENDERING=1` |
 | Matikan compositing | `WEBKIT_DISABLE_COMPOSITING_MODE=1` |
 
-Pilihan disimpan di `state.json` (`renderMode`) dan dipasang saat start. Variabel yang sudah kamu set sendiri di lingkungan tidak pernah ditimpa, jadi bisa juga dijalankan manual: `WEBKIT_DISABLE_DMABUF_RENDERER=1 herdr-shell`. Mode ini diabaikan di macOS dan Windows.
+Pilihan disimpan di `state.json` (`renderMode`) dan dipasang saat start. Variabel yang sudah kamu set sendiri di lingkungan tidak pernah ditimpa, jadi bisa juga dijalankan manual: `WEBKIT_DISABLE_DMABUF_RENDERER=1 adinverse-studio`. Mode ini diabaikan di macOS dan Windows.
 
 Mengetik terasa tertunda? Di Linux terminal memakai renderer DOM secara default karena WebGL di WebKitGTK menunda frame. Ubah lewat **Renderer terminal** di Pengaturan (Otomatis, WebGL, atau DOM); berlaku langsung tanpa mulai ulang. Pilihan disimpan di `state.json` (`terminalRenderer`).
 
