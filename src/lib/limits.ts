@@ -18,6 +18,8 @@ export type Limits = {
 	tightMb: number;
 	lowMb: number;
 	heavySlots: number;
+	browserSlots: number;
+	gateSlots: Record<string, number>;
 	heavyMarginMb: number;
 	queueMaxActive: number;
 	queueMinAvailMb: number;
@@ -80,6 +82,7 @@ export type LimitsForm = {
 	queueGapS: string;
 	heavyMargin: string;
 	heavySlots: string;
+	browserSlots: string;
 };
 
 const gbText = (mb: number) => (Math.round((mb / 1024) * 10) / 10).toString().replace('.', ',');
@@ -90,7 +93,8 @@ export function toLimitsForm(l: Limits): LimitsForm {
 		queueMinAvail: gbText(l.queueMinAvailMb),
 		queueGapS: String(l.queueGapS),
 		heavyMargin: gbText(l.heavyMarginMb),
-		heavySlots: String(l.heavySlots)
+		heavySlots: String(l.heavySlots),
+		browserSlots: String(l.browserSlots)
 	};
 }
 
@@ -108,9 +112,12 @@ export function fromLimitsForm(base: Limits, f: LimitsForm): FormResult {
 	const gap = num(f.queueGapS);
 	const margin = num(f.heavyMargin);
 	const slots = num(f.heavySlots);
+	const browser = num(f.browserSlots);
 	if (!Number.isInteger(active) || active < 1 || active > 16)
 		return { ok: false, error: 'Maks task aktif harus 1 sampai 16' };
 	if (!Number.isInteger(slots) || slots < 1 || slots > 8) return { ok: false, error: 'Slot heavy harus 1 sampai 8' };
+	if (!Number.isInteger(browser) || browser < 1 || browser > 8)
+		return { ok: false, error: 'Slot browser harus 1 sampai 8' };
 	if (!Number.isInteger(gap) || gap > 3600)
 		return { ok: false, error: 'Jarak peluncuran harus 0 sampai 3600 detik' };
 	if (!Number.isFinite(minAvail) || minAvail < 1) return { ok: false, error: 'Min RAM tersedia minimal 1 GB' };
@@ -123,7 +130,8 @@ export function fromLimitsForm(base: Limits, f: LimitsForm): FormResult {
 			queueMinAvailMb: Math.round(minAvail * 1024),
 			queueGapS: gap,
 			heavyMarginMb: Math.round(margin * 1024),
-			heavySlots: slots
+			heavySlots: slots,
+			browserSlots: browser
 		}
 	};
 }

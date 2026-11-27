@@ -66,6 +66,8 @@ describe('limits form', () => {
 		tightMb: 6144,
 		lowMb: 4096,
 		heavySlots: 2,
+		browserSlots: 4,
+		gateSlots: { docker: 2 },
 		heavyMarginMb: 4096,
 		queueMaxActive: 2,
 		queueMinAvailMb: 6144,
@@ -76,6 +78,17 @@ describe('limits form', () => {
 		expect(f.queueMinAvail).toBe('6');
 		expect(f.heavyMargin).toBe('4');
 		expect(fromLimitsForm(l, f)).toEqual({ ok: true, limits: l });
+	});
+	test('browser slots in form, gateSlots kept from base', () => {
+		const f = toLimitsForm(l);
+		expect(f.browserSlots).toBe('4');
+		const r = fromLimitsForm(l, { ...f, browserSlots: '6' });
+		expect(r.ok && r.limits.browserSlots).toBe(6);
+		expect(r.ok && r.limits.gateSlots).toEqual({ docker: 2 });
+		expect(fromLimitsForm(l, { ...f, browserSlots: '9' })).toEqual({
+			ok: false,
+			error: 'Slot browser harus 1 sampai 8'
+		});
 	});
 	test('rejects bad numbers', () => {
 		const f = { ...toLimitsForm(l), queueMinAvail: 'abc' };
@@ -117,12 +130,14 @@ describe('override target and view', () => {
 
 describe('form bounds', () => {
 	const base: Limits = {
-		okMb: 8192, tightMb: 6144, lowMb: 4096, heavySlots: 2, heavyMarginMb: 4096,
+		okMb: 8192, tightMb: 6144, lowMb: 4096, heavySlots: 2, browserSlots: 4, gateSlots: {}, heavyMarginMb: 4096,
 		queueMaxActive: 2, queueMinAvailMb: 6144, queueGapS: 120
 	};
 	test.each([
 		['heavySlots', '9'],
 		['heavySlots', '0'],
+		['browserSlots', '0'],
+		['browserSlots', '9'],
 		['queueMaxActive', '17'],
 		['queueGapS', '3601'],
 		['queueMinAvail', '0,5'],

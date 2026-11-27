@@ -44,6 +44,7 @@
 		<label><span>Jarak peluncuran (detik)</span><input bind:value={f.queueGapS} inputmode="numeric" autocomplete="off" /></label>
 		<label><span>Margin heavy (GB)</span><input bind:value={f.heavyMargin} inputmode="decimal" autocomplete="off" /></label>
 		<label><span>Slot heavy</span><input bind:value={f.heavySlots} inputmode="numeric" autocomplete="off" /></label>
+		<label><span>Slot browser</span><input bind:value={f.browserSlots} inputmode="numeric" autocomplete="off" /></label>
 	{/if}
 	{#if error || saveError}<p class="error" role="alert">{error || saveError}</p>{/if}
 	<div class="actions">

@@ -2,10 +2,15 @@
 
 use crate::datafile::read_json;
 use serde::{Deserialize, Serialize};
+use crate::gate::GateName;
+use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
 
 pub const LIMITS_FILE: &str = "limits.json";
+
+/// Slots for a gate that has no entry in `gate_slots`.
+pub const DEFAULT_GATE_SLOTS: u8 = 1;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -16,6 +21,9 @@ pub struct Limits {
     pub tight_mb: u64,
     pub low_mb: u64,
     pub heavy_slots: u8,
+    pub browser_slots: u8,
+    /// Slots per project or assistant gate; `heavy` and `browser` have their own fields.
+    pub gate_slots: BTreeMap<String, u8>,
     /// A heavy job with `--expect` needs `expect + heavy_margin_mb` available.
     pub heavy_margin_mb: u64,
     pub queue_max_active: u8,
@@ -31,6 +39,8 @@ impl Default for Limits {
             tight_mb: 6144,
             low_mb: 4096,
             heavy_slots: 2,
+            browser_slots: 4,
+            gate_slots: BTreeMap::new(),
             heavy_margin_mb: 4096,
             queue_max_active: 2,
             queue_min_avail_mb: 6144,
@@ -40,10 +50,29 @@ impl Default for Limits {
 }
 
 impl Limits {
+    pub fn slots_for(&self, g: &GateName) -> u8 {
+        match g.as_str() {
+            "heavy" => self.heavy_slots,
+            "browser" => self.browser_slots,
+            k => self.gate_slots.get(k).copied().unwrap_or(DEFAULT_GATE_SLOTS),
+        }
+    }
+
     /// Bounds a user may set. `total_mb` (physical RAM, when known) caps every MB value.
     pub fn validate(&self, total_mb: Option<u64>) -> Result<(), String> {
         if !(1..=8).contains(&self.heavy_slots) {
             return Err("Slot heavy harus 1 sampai 8".into());
+        }
+        if !(1..=8).contains(&self.browser_slots) {
+            return Err("Slot browser harus 1 sampai 8".into());
+        }
+        for (k, v) in &self.gate_slots {
+            if k == "heavy" || k == "browser" || GateName::parse(k).is_err() {
+                return Err(format!("Gate {k} tidak valid di gateSlots"));
+            }
+            if *v > 10 {
+                return Err(format!("Slot gate {k} harus 0 sampai 10"));
+            }
         }
         if !(1..=16).contains(&self.queue_max_active) {
             return Err("Maks task aktif harus 1 sampai 16".into());
@@ -225,5 +254,44 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join(LIMITS_FILE), br#"{"heavySlots":0}"#).unwrap();
         assert_eq!(Limits::load(dir.path()), Limits::default());
+    }
+
+    #[test]
+    fn old_file_gets_gate_defaults() {
+        let l: Limits = serde_json::from_str(r#"{"version":1,"okMb":9000,"heavySlots":3}"#).unwrap();
+        assert_eq!(l.browser_slots, 4);
+        assert!(l.gate_slots.is_empty());
+        assert_eq!(l.ok_mb, 9000);
+        assert_eq!(l.heavy_slots, 3);
+    }
+
+    #[test]
+    fn slots_for_each_gate() {
+        use crate::gate::GateName;
+        let d = Limits::default();
+        let g = |s: &str| GateName::parse(s).unwrap();
+        assert_eq!(d.slots_for(&GateName::heavy()), 2);
+        assert_eq!(d.slots_for(&GateName::browser()), 4);
+        assert_eq!(d.slots_for(&g("docker")), 1);
+        assert_eq!(d.slots_for(&g("assistant:fe")), 1);
+        let l = Limits {
+            gate_slots: [("assistant:fe".to_string(), 10), ("docker".to_string(), 0)].into(),
+            ..d
+        };
+        assert_eq!(l.slots_for(&g("assistant:fe")), 10);
+        assert_eq!(l.slots_for(&g("docker")), 0);
+    }
+
+    #[test]
+    fn gate_slot_bounds() {
+        let d = Limits::default();
+        let with = |k: &str, v: u8| Limits { gate_slots: [(k.to_string(), v)].into(), ..d.clone() };
+        assert!(Limits { browser_slots: 0, ..d.clone() }.validate(None).is_err());
+        assert!(Limits { browser_slots: 9, ..d.clone() }.validate(None).is_err());
+        assert!(with("docker", 11).validate(None).is_err());
+        assert!(with("heavy", 1).validate(None).is_err());
+        assert!(with("browser", 1).validate(None).is_err());
+        assert!(with("Bad", 1).validate(None).is_err());
+        assert!(with("docker", 0).validate(None).is_ok());
     }
 }
