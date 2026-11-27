@@ -10,6 +10,10 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 pub const SERVER: &str = "adinverse-studio";
+/// The server name of the app this one replaces.
+pub const LEGACY_SERVER: &str = "herdr-shell";
+/// Placeholder for the server name in [`CliSpec`] words.
+const SERVER_SLOT: &str = "{server}";
 /// Whole detection, login shell included.
 pub const DETECT_BUDGET: Duration = Duration::from_secs(8);
 /// One detection probe.
@@ -89,11 +93,11 @@ pub static AGENTS: &[Agent] = &[
         bin: "claude",
         dirs: &[".claude"],
         cli: Some(CliSpec {
-            get: &["mcp", "get", SERVER],
-            add: &["mcp", "add", "--scope", "user", SERVER, "--"],
-            remove: &["mcp", "remove", "--scope", "user", SERVER],
+            get: &["mcp", "get", SERVER_SLOT],
+            add: &["mcp", "add", "--scope", "user", SERVER_SLOT, "--"],
+            remove: &["mcp", "remove", "--scope", "user", SERVER_SLOT],
             parse_get: parse_claude_get,
-            remove_scoped: &["mcp", "remove", "--scope", "{scope}", SERVER],
+            remove_scoped: &["mcp", "remove", "--scope", "{scope}", SERVER_SLOT],
             scope_of: Some(claude_scope),
         }),
         file: None,
@@ -104,9 +108,9 @@ pub static AGENTS: &[Agent] = &[
         bin: "codex",
         dirs: &[".codex"],
         cli: Some(CliSpec {
-            get: &["mcp", "get", SERVER, "--json"],
-            add: &["mcp", "add", SERVER, "--"],
-            remove: &["mcp", "remove", SERVER],
+            get: &["mcp", "get", SERVER_SLOT, "--json"],
+            add: &["mcp", "add", SERVER_SLOT, "--"],
+            remove: &["mcp", "remove", SERVER_SLOT],
             parse_get: parse_codex_get,
             remove_scoped: &[],
             scope_of: None,
@@ -209,11 +213,18 @@ pub struct Ctx<'a> {
     /// The executable registered as the MCP server.
     pub cmd: PathBuf,
     pub deadline: Instant,
+    /// The server name this run detects, installs or removes.
+    pub server: &'a str,
 }
 
 impl<'a> Ctx<'a> {
     pub fn new(home: PathBuf, runner: &'a dyn Runner, cmd: PathBuf, deadline: Instant) -> Self {
-        Self { home, runner, cmd, deadline }
+        Self { home, runner, cmd, deadline, server: SERVER }
+    }
+
+    /// The same context for another server name.
+    pub fn for_server(&self, server: &'a str) -> Ctx<'a> {
+        Ctx { home: self.home.clone(), runner: self.runner, cmd: self.cmd.clone(), deadline: self.deadline, server }
     }
 
     fn probe_timeout(&self) -> Duration {
@@ -270,14 +281,14 @@ pub fn snippet(a: &Agent, cmd: &Path) -> String {
         let mut s = String::from(a.bin);
         for w in cli.add {
             s.push(' ');
-            s.push_str(w);
+            s.push_str(if *w == SERVER_SLOT { SERVER } else { w });
         }
         return format!("{s} {} mcp", quote(cmd));
     }
     match a.file.as_ref().map(|f| f.format) {
         Some(Format::CodexToml) => {
             let mut doc = toml_edit::DocumentMut::new();
-            set_toml_entry(&mut doc, cmd).expect("fresh document");
+            set_toml_entry(&mut doc, SERVER, cmd).expect("fresh document");
             doc.to_string()
         }
         Some(Format::Opencode) => pretty(&json!({ "mcp": { SERVER: opencode_entry(&c) } })),
@@ -349,8 +360,8 @@ fn command_error(o: &Output) -> String {
     }
 }
 
-fn args(words: &[&str]) -> Vec<OsString> {
-    words.iter().map(OsString::from).collect()
+fn args(words: &[&str], server: &str) -> Vec<OsString> {
+    words.iter().map(|w| OsString::from(if *w == SERVER_SLOT { server } else { w })).collect()
 }
 
 /// Detects one agent.
@@ -379,8 +390,8 @@ pub fn detect_one(a: &Agent, ctx: &Ctx) -> AgentState {
         Method::Cli(bin) => {
             st.via = Via::Cli;
             let cli = a.cli.as_ref().expect("cli method");
-            st.detail = format!("{} {}", bin.display(), cli.get.join(" "));
-            let probe = match ctx.runner.run(&bin, &args(cli.get), ctx.probe_timeout()) {
+            st.detail = format!("{} {}", bin.display(), args(cli.get, ctx.server).iter().map(|w| w.to_string_lossy()).collect::<Vec<_>>().join(" "));
+            let probe = match ctx.runner.run(&bin, &args(cli.get, ctx.server), ctx.probe_timeout()) {
                 Ok(o) => (cli.parse_get)(&o),
                 Err(e) => Probe::Failed(e),
             };
@@ -401,7 +412,7 @@ pub fn detect_one(a: &Agent, ctx: &Ctx) -> AgentState {
             let format = a.file.as_ref().expect("file method").format;
             match read_config(&ctx.home, &path) {
                 Ok(None) => {}
-                Ok(Some(text)) => match has_entry(format, &text) {
+                Ok(Some(text)) => match has_entry_for(ctx.server, format, &text) {
                     Ok(true) => st.status = Status::Installed,
                     Ok(false) => {}
                     Err(e) => st.error = Some(e),
@@ -441,13 +452,13 @@ pub fn apply_one(a: &Agent, ctx: &Ctx, install: bool) -> Result<(), String> {
         Method::Cli(bin) => {
             let cli = a.cli.as_ref().expect("cli method");
             // Reinstall replaces a stale registration; the removal result does not matter.
-            let removed = ctx.runner.run(&bin, &args(cli.remove), APPLY_TIMEOUT);
+            let removed = ctx.runner.run(&bin, &args(cli.remove, ctx.server), APPLY_TIMEOUT);
             if !install {
                 let o = removed?;
                 if o.code == Some(0) {
                     return Ok(());
                 }
-                let Ok(g) = ctx.runner.run(&bin, &args(cli.get), PROBE_TIMEOUT) else { return Err(command_error(&o)) };
+                let Ok(g) = ctx.runner.run(&bin, &args(cli.get, ctx.server), PROBE_TIMEOUT) else { return Err(command_error(&o)) };
                 // Already gone counts as removed.
                 if (cli.parse_get)(&g) == Probe::Absent {
                     return Ok(());
@@ -455,14 +466,14 @@ pub fn apply_one(a: &Agent, ctx: &Ctx, install: bool) -> Result<(), String> {
                 // Registered in another scope (local / project): remove it there.
                 let Some(scope) = cli.scope_of.and_then(|f| f(&g)) else { return Err(command_error(&o)) };
                 let argv: Vec<OsString> =
-                    cli.remove_scoped.iter().map(|w| OsString::from(if *w == "{scope}" { scope } else { w })).collect();
+                    args(cli.remove_scoped, ctx.server).into_iter().map(|w| if w == "{scope}" { OsString::from(scope) } else { w }).collect();
                 if argv.is_empty() {
                     return Err(command_error(&o));
                 }
                 let o2 = ctx.runner.run(&bin, &argv, APPLY_TIMEOUT)?;
                 return if o2.code == Some(0) { Ok(()) } else { Err(command_error(&o2)) };
             }
-            let mut argv = args(cli.add);
+            let mut argv = args(cli.add, ctx.server);
             argv.push(ctx.cmd.clone().into_os_string());
             argv.push("mcp".into());
             let o = ctx.runner.run(&bin, &argv, APPLY_TIMEOUT)?;
@@ -506,6 +517,32 @@ pub fn apply_all(ctx: &Ctx, changes: &[Change]) -> Vec<ChangeResult> {
             }
         })
         .collect()
+}
+
+/// Moves our entry from the legacy server name to the current one, per agent. Only agents
+/// whose legacy entry is installed take part; the legacy entry goes only after the new one
+/// was written. `ctx_legacy` is the same context with `server` set to [`LEGACY_SERVER`].
+pub fn migrate_legacy(ctx_new: &Ctx, ctx_legacy: &Ctx) -> Vec<ChangeResult> {
+    let mut out = Vec::new();
+    for a in AGENTS {
+        let st = detect_one(a, ctx_legacy);
+        let fail = |message: String| ChangeResult { id: a.id.into(), ok: false, message };
+        if st.status != Status::Installed {
+            if let Some(e) = st.error {
+                out.push(fail(e));
+            }
+            continue;
+        }
+        if let Err(e) = apply_one(a, ctx_new, true) {
+            out.push(fail(e));
+            continue;
+        }
+        out.push(match apply_one(a, ctx_legacy, false) {
+            Ok(()) => ChangeResult { id: a.id.into(), ok: true, message: "Berhasil".into() },
+            Err(e) => fail(format!("Entri lama tidak terhapus: {e}")),
+        });
+    }
+    out
 }
 
 // ---- config files ----
@@ -571,15 +608,19 @@ fn container(format: Format) -> &'static str {
 }
 
 pub fn has_entry(format: Format, text: &str) -> Result<bool, String> {
-    if let Format::CodexToml = format {
-        let doc: toml_edit::DocumentMut = text.parse().map_err(|_| UNREADABLE.to_string())?;
-        return Ok(doc.get(container(format)).and_then(|t| t.get(SERVER)).is_some());
-    }
-    let m = parse_json(text)?;
-    Ok(m.get(container(format)).and_then(|c| c.get(SERVER)).is_some())
+    has_entry_for(SERVER, format, text)
 }
 
-fn set_toml_entry(doc: &mut toml_edit::DocumentMut, cmd: &Path) -> Result<(), String> {
+pub fn has_entry_for(server: &str, format: Format, text: &str) -> Result<bool, String> {
+    if let Format::CodexToml = format {
+        let doc: toml_edit::DocumentMut = text.parse().map_err(|_| UNREADABLE.to_string())?;
+        return Ok(doc.get(container(format)).and_then(|t| t.get(server)).is_some());
+    }
+    let m = parse_json(text)?;
+    Ok(m.get(container(format)).and_then(|c| c.get(server)).is_some())
+}
+
+fn set_toml_entry(doc: &mut toml_edit::DocumentMut, server: &str, cmd: &Path) -> Result<(), String> {
     use toml_edit::{Array, Item, Table, value};
     let servers = doc.entry(container(Format::CodexToml)).or_insert_with(|| {
         let mut t = Table::new();
@@ -595,20 +636,30 @@ fn set_toml_entry(doc: &mut toml_edit::DocumentMut, cmd: &Path) -> Result<(), St
     let mut a = Array::new();
     a.push("mcp");
     entry["args"] = value(a);
-    servers.insert(SERVER, Item::Table(entry));
+    servers.insert(server, Item::Table(entry));
     Ok(())
 }
 
 /// The new file text, or `None` when nothing changes.
 pub fn edited_text(format: Format, text: &str, cmd: &Path, install: bool) -> Result<Option<String>, String> {
+    edited_text_for(SERVER, format, text, cmd, install)
+}
+
+pub fn edited_text_for(
+    server: &str,
+    format: Format,
+    text: &str,
+    cmd: &Path,
+    install: bool,
+) -> Result<Option<String>, String> {
     if let Format::CodexToml = format {
         let mut doc: toml_edit::DocumentMut = text.parse().map_err(|_| UNREADABLE.to_string())?;
         if install {
-            set_toml_entry(&mut doc, cmd)?;
+            set_toml_entry(&mut doc, server, cmd)?;
         } else {
             let Some(servers) = doc.get_mut(container(format)) else { return Ok(None) };
             let servers = servers.as_table_like_mut().ok_or_else(|| UNREADABLE.to_string())?;
-            if servers.remove(SERVER).is_none() {
+            if servers.remove(server).is_none() {
                 return Ok(None);
             }
         }
@@ -623,11 +674,11 @@ pub fn edited_text(format: Format, text: &str, cmd: &Path, install: bool) -> Res
             _ => json!({ "command": c, "args": ["mcp"] }),
         };
         let servers = root.entry(key).or_insert_with(|| Value::Object(Map::new()));
-        servers.as_object_mut().ok_or_else(|| UNREADABLE.to_string())?.insert(SERVER.into(), entry);
+        servers.as_object_mut().ok_or_else(|| UNREADABLE.to_string())?.insert(server.into(), entry);
     } else {
         let Some(servers) = root.get_mut(key) else { return Ok(None) };
         let servers = servers.as_object_mut().ok_or_else(|| UNREADABLE.to_string())?;
-        if servers.shift_remove(SERVER).is_none() {
+        if servers.shift_remove(server).is_none() {
             return Ok(None);
         }
     }
@@ -639,7 +690,7 @@ pub fn edited_text(format: Format, text: &str, cmd: &Path, install: bool) -> Res
 fn edit_config(ctx: &Ctx, path: &Path, format: Format, install: bool) -> Result<(), String> {
     let real = resolve_in_home(&ctx.home, path)?;
     let old = read_config(&ctx.home, path)?;
-    let Some(new) = edited_text(format, old.as_deref().unwrap_or(""), &ctx.cmd, install)? else {
+    let Some(new) = edited_text_for(ctx.server, format, old.as_deref().unwrap_or(""), &ctx.cmd, install)? else {
         return Ok(());
     };
     if old.is_some() {

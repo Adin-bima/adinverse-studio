@@ -276,6 +276,34 @@ pub fn apply_agents(changes: &[agents::Change]) -> Result<Vec<agents::ChangeResu
     Ok(agents::apply_all_or_block(&ctx, changes, blocked.then(|| note.unwrap_or_default())))
 }
 
+/// Moves the legacy `herdr-shell` entries to `adinverse-studio` in every agent that has one.
+/// Blocking. Errors when no usable command path exists (nothing is touched then).
+pub fn migrate_legacy_entries() -> Result<Vec<agents::ChangeResult>, String> {
+    let home = dirs::home_dir().ok_or("folder home tidak ditemukan")?;
+    let (cmd, note, blocked) = command_for_agents()?;
+    if blocked {
+        return Err(note.unwrap_or_default());
+    }
+    let runner = agents::SystemRunner::new(home.clone());
+    let ctx = agents::Ctx::new(home, &runner, cmd, std::time::Instant::now() + agents::APPLY_TIMEOUT);
+    let legacy = ctx.for_server(agents::LEGACY_SERVER);
+    Ok(agents::migrate_legacy(&ctx, &legacy))
+}
+
+/// The notification after the MCP migration: `(title, body)`, or `None` when nothing happened.
+pub fn migration_notice(results: &[agents::ChangeResult]) -> Option<(String, String)> {
+    let label = |id: &str| agents::agent(id).map_or(id.to_string(), |a| a.label.to_string());
+    let moved: Vec<String> = results.iter().filter(|r| r.ok).map(|r| label(&r.id)).collect();
+    let mut lines = Vec::new();
+    if !moved.is_empty() {
+        lines.push(format!("Data dan MCP ({}) sudah dipindah. Herdr Shell lama boleh di-uninstall.", moved.join(", ")));
+    }
+    for r in results.iter().filter(|r| !r.ok) {
+        lines.push(format!("Gagal: {} \u{2014} {}", label(&r.id), r.message));
+    }
+    (!lines.is_empty()).then(|| ("Pindah dari Herdr Shell".to_string(), lines.join("\n")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -474,5 +502,20 @@ mod tests {
         assert!(serde_json::from_str::<Value>(text).unwrap()["id"].as_str().unwrap().starts_with('r'));
         assert_eq!(out[1]["result"]["isError"], true);
         assert!(!out[1]["result"]["content"][0]["text"].as_str().unwrap().is_empty());
+    }
+
+    #[test]
+    fn migration_notice_lists_moved_and_failed() {
+        use agents::ChangeResult as R;
+        let r = |id: &str, ok, m: &str| R { id: id.into(), ok, message: m.into() };
+        assert_eq!(migration_notice(&[]), None);
+        let (t, b) = migration_notice(&[r("claude", true, "Berhasil"), r("cursor", true, "Berhasil"), r("gemini", false, "boom")]).unwrap();
+        assert_eq!(t, "Pindah dari Herdr Shell");
+        assert_eq!(
+            b,
+            "Data dan MCP (Claude Code, Cursor) sudah dipindah. Herdr Shell lama boleh di-uninstall.\nGagal: Gemini CLI \u{2014} boom"
+        );
+        let (_, b) = migration_notice(&[r("codex", false, "x")]).unwrap();
+        assert_eq!(b, "Gagal: Codex CLI \u{2014} x");
     }
 }

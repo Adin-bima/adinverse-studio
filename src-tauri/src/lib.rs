@@ -23,14 +23,38 @@ use std::sync::Arc;
 use tauri::{Manager, WindowEvent};
 
 fn notify_desktop(body: &str) {
+    notify_desktop_titled("Adinverse Studio", body);
+}
+
+fn notify_desktop_titled(title: &str, body: &str) {
     #[cfg(target_os = "linux")]
-    let _ = notify_rust::Notification::new()
-        .appname("adinverse-studio")
-        .summary("Adinverse Studio")
-        .body(body)
-        .show();
+    let _ = notify_rust::Notification::new().appname("adinverse-studio").summary(title).body(body).show();
     #[cfg(not(target_os = "linux"))]
-    let _ = body;
+    eprintln!("{title}: {body}");
+}
+
+/// Once, in the background: moves the legacy `herdr-shell` MCP entries over, then marks it
+/// done (partial failures included; they are in the notice).
+fn spawn_mcp_migration(data_dir: std::path::PathBuf) {
+    if migrate::mcp_done(&data_dir) {
+        return;
+    }
+    std::thread::spawn(move || {
+        let results = match mcp::migrate_legacy_entries() {
+            Ok(r) => r,
+            Err(e) => {
+                // Nothing was touched; try again at the next start.
+                eprintln!("migrasi MCP ditunda: {e}");
+                return;
+            }
+        };
+        if let Some((title, body)) = mcp::migration_notice(&results) {
+            notify_desktop_titled(&title, &body);
+        }
+        if let Err(e) = migrate::mark_mcp_done(&data_dir) {
+            eprintln!("penanda migrasi MCP gagal ditulis: {e}");
+        }
+    });
 }
 
 fn startup_migration() {
@@ -73,6 +97,7 @@ pub fn run() {
             let handle = app.handle().clone();
             let data_dir = app.path().app_data_dir()?;
             control::ensure_private_dir(&data_dir)?;
+            spawn_mcp_migration(data_dir.clone());
             let inbox = inbox::Inbox::new(&data_dir, Arc::new(handle.clone()));
             app.manage(inbox.clone());
             let notifier = Arc::new(DesktopNotifier { app: handle.clone(), inbox: inbox.clone() });

@@ -540,3 +540,89 @@ fn runner_bounds_lingering_jobs_and_timeouts() {
     assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
     assert!(e.contains("tidak menjawab"), "{e}");
 }
+
+// ---- legacy migration ----
+
+fn legacy_ctx<'a>(home: &Path, r: &'a Fake) -> Ctx<'a> {
+    ctx(home, r).for_server(LEGACY_SERVER)
+}
+
+fn migrate(home: &Path, r: &Fake) -> Vec<ChangeResult> {
+    migrate_legacy(&ctx(home, r), &legacy_ctx(home, r))
+}
+
+const CLAUDE_LEGACY: &str = "herdr-shell:\n  Scope: User config (available in all your projects)\n  Type: stdio\n  Command: /old/herdr-shell-cli\n  Args: mcp\n";
+const CLAUDE_LEGACY_NONE: &str = "No MCP server named \"herdr-shell\". Configured servers: a";
+
+fn claude_legacy_replies() -> Fake {
+    Fake::with_bins(&["claude"])
+        .reply("claude mcp get herdr-shell", 0, CLAUDE_LEGACY, "")
+        .reply("claude mcp add --scope user adinverse-studio -- /opt/herdr/adinverse-studio-cli mcp", 0, "", "")
+        .reply("claude mcp remove --scope user herdr-shell", 0, "", "")
+}
+
+fn mutating(r: &Fake) -> Vec<String> {
+    r.calls().into_iter().filter(|c| c.contains(" add ") || c.contains(" remove ")).collect()
+}
+
+#[test]
+fn migrates_claude_entry() {
+    let home = tempfile::tempdir().unwrap();
+    let r = claude_legacy_replies();
+    let res = migrate(home.path(), &r);
+    assert_eq!(res, vec![ChangeResult { id: "claude".into(), ok: true, message: "Berhasil".into() }]);
+    let calls = mutating(&r);
+    let add = calls.iter().position(|c| c == &format!("claude mcp add --scope user adinverse-studio -- {CMD} mcp")).unwrap();
+    let rm = calls.iter().position(|c| c == "claude mcp remove --scope user herdr-shell").unwrap();
+    assert!(add < rm, "{calls:?}");
+}
+
+#[test]
+fn migrates_cursor_file() {
+    let home = tempfile::tempdir().unwrap();
+    std::fs::create_dir(home.path().join(".cursor")).unwrap();
+    let f = home.path().join(".cursor/mcp.json");
+    let before = r#"{"mcpServers":{"herdr-shell":{"command":"/old","args":["mcp"]},"other":{"command":"x"}}}"#;
+    std::fs::write(&f, before).unwrap();
+    let res = migrate(home.path(), &Fake::default());
+    assert_eq!(res.len(), 1);
+    assert_eq!((res[0].id.as_str(), res[0].ok), ("cursor", true));
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap();
+    let servers = v["mcpServers"].as_object().unwrap();
+    assert!(servers.contains_key("adinverse-studio") && servers.contains_key("other"));
+    assert!(!servers.contains_key("herdr-shell"));
+    assert_eq!(servers["adinverse-studio"]["command"], CMD);
+    // The backup holds the file as it was before the first change, written once.
+    assert_eq!(std::fs::read_to_string(backup_path(&f)).unwrap(), before);
+}
+
+#[test]
+fn keeps_old_when_new_fails() {
+    let home = tempfile::tempdir().unwrap();
+    let r = Fake::with_bins(&["claude"])
+        .reply("claude mcp get herdr-shell", 0, CLAUDE_LEGACY, "")
+        .reply("claude mcp add --scope user adinverse-studio -- /opt/herdr/adinverse-studio-cli mcp", 1, "", "add boom");
+    let res = migrate(home.path(), &r);
+    assert_eq!(res, vec![ChangeResult { id: "claude".into(), ok: false, message: "add boom".into() }]);
+    assert!(!r.calls().iter().any(|c| c.contains("remove --scope user herdr-shell")), "{:?}", r.calls());
+}
+
+#[test]
+fn skips_agent_without_legacy() {
+    let home = tempfile::tempdir().unwrap();
+    let r = Fake::with_bins(&["claude"]).reply("claude mcp get herdr-shell", 1, "", CLAUDE_LEGACY_NONE);
+    assert!(migrate(home.path(), &r).is_empty());
+    assert!(mutating(&r).is_empty(), "{:?}", mutating(&r));
+}
+
+#[test]
+fn unreadable_config_reported() {
+    let home = tempfile::tempdir().unwrap();
+    std::fs::create_dir(home.path().join(".gemini")).unwrap();
+    std::fs::write(home.path().join(".gemini/settings.json"), "{ not json").unwrap();
+    let r = claude_legacy_replies();
+    let res = migrate(home.path(), &r);
+    let gemini = res.iter().find(|c| c.id == "gemini").unwrap();
+    assert_eq!((gemini.ok, gemini.message.as_str()), (false, UNREADABLE));
+    assert!(res.iter().any(|c| c.id == "claude" && c.ok));
+}
