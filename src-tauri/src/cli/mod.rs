@@ -1,7 +1,8 @@
 pub mod args;
 pub mod heavy;
+pub mod lease;
 
-pub use args::{Cmd, HeavyArgs, QueueCmd, RemindArgs, TableConvertArgs, parse_cli, parse_cli_or_exit};
+pub use args::{Cmd, HeavyArgs, LeaseCmd, QueueCmd, RemindArgs, TableConvertArgs, parse_cli, parse_cli_or_exit};
 
 use crate::control::{self, Reply, Request};
 use crate::queue;
@@ -104,6 +105,7 @@ async fn dispatch(cmd: Cmd) -> i32 {
     };
     let result = match cmd {
         Cmd::Heavy(args) => return heavy::run_heavy(args, &ctx.data_dir, &ctx.control).await,
+        Cmd::Lease(cmd) => return lease::run_lease(cmd, &ctx.control, &ctx.env).await,
         Cmd::Remind(args) => run_remind(&args, &ctx).await,
         Cmd::Reminders => run_reminders(&ctx).await,
         Cmd::Queue(q) => run_queue(q, &ctx).await,

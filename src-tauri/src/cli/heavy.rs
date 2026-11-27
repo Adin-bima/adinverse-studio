@@ -180,7 +180,7 @@ fn record_holder(dir: &Path, gate: &GateName, n: u8, label: &str) {
 }
 
 /// The pane this command runs in, from `HERDR_SESSION` and `HERDR_PANE_ID`; `None` unless both are set.
-fn holder_from_env(env: &HashMap<String, String>) -> Option<LeaseHolder> {
+pub(super) fn holder_from_env(env: &HashMap<String, String>) -> Option<LeaseHolder> {
     let get = |k: &str| env.get(k).filter(|v| !v.is_empty()).cloned();
     Some(LeaseHolder { session: get("HERDR_SESSION")?, pane: get("HERDR_PANE_ID")? })
 }

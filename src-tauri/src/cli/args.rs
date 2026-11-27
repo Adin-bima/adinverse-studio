@@ -13,6 +13,9 @@ pub enum Cmd {
     /// Antrean tugas agent
     #[command(subcommand)]
     Queue(QueueCmd),
+    /// Pinjam slot gate atau akun; lepas dengan `lease release`
+    #[command(subcommand)]
+    Lease(LeaseCmd),
     /// Server MCP lewat stdio
     Mcp,
     /// Internal: parse a spreadsheet into CSV inside the sandbox (started by the app)
@@ -77,6 +80,36 @@ pub enum QueueCmd {
     Cancel {
         id: String,
     },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum LeaseCmd {
+    /// Pinjam satu slot gate; mencetak id lease
+    Acquire {
+        /// Gate: heavy, browser, atau gate project
+        #[arg(long)]
+        gate: String,
+        /// Perkiraan memori (MB)
+        #[arg(long)]
+        expect: Option<u64>,
+        /// Batas tunggu (detik)
+        #[arg(long, default_value_t = 120)]
+        timeout: u64,
+    },
+    /// Pinjam satu akun dari tiap pool (semua atau tidak sama sekali)
+    Account {
+        #[arg(long = "pool", required = true)]
+        pools: Vec<String>,
+        /// Batas tunggu (detik)
+        #[arg(long, default_value_t = 120)]
+        timeout: u64,
+    },
+    /// Lepas lease (id berawalan s atau a)
+    Release { id: String },
+    /// Perpanjang umur lease
+    Renew { id: String },
+    /// Daftar lease aktif
+    List,
 }
 
 #[derive(Debug, Parser)]
@@ -180,7 +213,7 @@ mod tests {
 
     #[test]
     fn subcommand_names_come_from_clap() {
-        for w in ["remind", "reminders", "heavy", "queue", "mcp", "--help", "help", "--version", "-V"] {
+        for w in ["remind", "reminders", "heavy", "queue", "lease", "mcp", "--help", "help", "--version", "-V"] {
             assert!(is_cli_word(w), "{w}");
         }
         assert!(!is_cli_word("--minimized"));
@@ -190,6 +223,26 @@ mod tests {
     fn help_and_version_are_cli() {
         // parse_cli_or_exit/parse_cli would exit the process for these; only check routing.
         assert!(is_cli_word("--help") && is_cli_word("--version"));
+    }
+
+    #[test]
+    fn lease_subcommands_parse() {
+        match parse_cli(&argv(&["adinverse-studio", "lease", "acquire", "--gate", "browser"])) {
+            Some(Cmd::Lease(LeaseCmd::Acquire { gate, timeout, expect })) => {
+                assert_eq!(gate, "browser");
+                assert_eq!(timeout, 120);
+                assert_eq!(expect, None);
+            }
+            _ => panic!(),
+        }
+        match parse_cli(&argv(&["adinverse-studio", "lease", "account", "--pool", "admin", "--pool", "bo"])) {
+            Some(Cmd::Lease(LeaseCmd::Account { pools, timeout })) => {
+                assert_eq!(pools, ["admin", "bo"]);
+                assert_eq!(timeout, 120);
+            }
+            _ => panic!(),
+        }
+        assert!(is_cli_word("lease"));
     }
 
     #[cfg(unix)]
