@@ -13,7 +13,6 @@
 	import * as api from '../lib/api';
 	import { sortSessionsForPanel, toggleFavoriteSession } from '../lib/favorites';
 	import {
-		active,
 		openTab,
 		openTabs,
 		panelOpen,
@@ -56,15 +55,13 @@
 	});
 
 	onMount(async () => {
-		const activeDir = $sessions.find((s) => s.name === $active)?.dir;
 		try {
 			await refreshSessions();
 		} catch (e) {
 			listError = api.errorText(e);
 		}
 		loading = false;
-		folder = $sessions.find((s) => s.name === $active)?.dir ?? activeDir ?? '';
-		if (!folder) folder = await homeDir().catch(() => '');
+		folder = await homeDir().catch(() => '');
 		nameInput?.focus();
 	});
 
