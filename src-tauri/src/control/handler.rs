@@ -7,6 +7,7 @@ use crate::reminders::{self, scheduler::ReminderService};
 use crate::gate::lease::LeaseHolder;
 use crate::studio::state::StudioSettings;
 use crate::studio::team_config::CallerInfo;
+use crate::team::service::TeamService;
 use std::sync::Arc;
 
 /// GUI-side handler. Reminders go through the `ReminderService`, so its scheduler wakes
@@ -23,6 +24,8 @@ pub struct AppControl {
     pub studio: Option<Arc<StudioSettings>>,
     /// Resolves who a pane is; `None` until persona teams exist.
     pub caller_lookup: Option<CallerLookup>,
+    /// Persona teams; `None` in CLI-side tests.
+    pub teams: Option<Arc<TeamService>>,
 }
 
 pub type CallerLookup = Arc<dyn Fn(&LeaseHolder) -> Option<CallerInfo> + Send + Sync>;
@@ -92,7 +95,8 @@ fn handle_sync(svc: &ReminderService, memory: Option<&MemoryWatch>, queue: Optio
         | Request::LeaseRenew { .. }
         | Request::LeaseReleaseHolder { .. }
         | Request::LeaseList
-        | Request::TeamConfig { .. } => {
+        | Request::TeamConfig { .. }
+        | Request::Team { .. } => {
             Reply::Error { message: "belum tersedia".into() }
         }
     }
@@ -155,6 +159,7 @@ impl ControlHandler for AppControl {
         let queue = self.queue.clone();
         let studio = self.studio.clone();
         let lookup = self.caller_lookup.clone();
+        let teams = self.teams.clone();
         Box::pin(async move {
             // Waiting requests run on the async side: they hold the lease until hang-up.
             match (req, gate) {
@@ -181,6 +186,16 @@ impl ControlHandler for AppControl {
                     let reply = tokio::task::spawn_blocking(move || team_config_reply(studio.as_deref(), lookup.as_ref(), &cwd, holder.as_ref()))
                         .await
                         .unwrap_or_else(|e| Reply::Error { message: e.to_string() });
+                    out.send(reply).await;
+                }
+                (Request::Team { holder, op }, _) => {
+                    let reply = match teams {
+                        None => Reply::Error { message: "tim belum berjalan".into() },
+                        Some(t) => match t.handle(holder, op, &out).await {
+                            Ok(v) => Reply::Json(v),
+                            Err(message) => Reply::Error { message },
+                        },
+                    };
                     out.send(reply).await;
                 }
                 (req, _) => {
@@ -233,7 +248,7 @@ mod tests {
         );
         let _srv = spawn_server(
             name.clone(),
-            Arc::new(AppControl { reminders: ReminderService::headless(dir.path()), memory: None, gate: Some(gate.clone()), queue: None, studio: None, caller_lookup: None }),
+            Arc::new(AppControl { reminders: ReminderService::headless(dir.path()), memory: None, gate: Some(gate.clone()), queue: None, studio: None, caller_lookup: None, teams: None }),
         );
         let mut conn = connect(&name).await.unwrap();
         let req = Request::HeavyAcquire { expect_mb: None, label: "x".into(), gate: Some(GateName::parse("assistant:fe").unwrap()), holder: None };
@@ -255,7 +270,7 @@ mod tests {
         );
         let srv = spawn_server(
             name.clone(),
-            Arc::new(AppControl { reminders: ReminderService::headless(dir.path()), memory: None, gate: Some(gate.clone()), queue: None, studio: None, caller_lookup: None }),
+            Arc::new(AppControl { reminders: ReminderService::headless(dir.path()), memory: None, gate: Some(gate.clone()), queue: None, studio: None, caller_lookup: None, teams: None }),
         );
         let conn = connect(&name).await.unwrap();
         (dir, gate, conn, srv)
@@ -342,7 +357,7 @@ mod tests {
         let name = control_name(dir.path(), &dir.path().file_name().unwrap().to_string_lossy().replace('.', ""));
         let _srv = spawn_server(
             name.clone(),
-            Arc::new(AppControl { reminders: ReminderService::headless(dir.path()), memory: None, gate: None, queue: None, studio: None, caller_lookup: None }),
+            Arc::new(AppControl { reminders: ReminderService::headless(dir.path()), memory: None, gate: None, queue: None, studio: None, caller_lookup: None, teams: None }),
         );
         let mut conn = connect(&name).await.unwrap();
         let reply = request(&mut conn, &Request::LeaseList).await.unwrap();

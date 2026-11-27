@@ -66,7 +66,7 @@ async fn ask_queue(ctx: &McpCtx, req: Request) -> Option<Result<Reply, String>> 
     }
 }
 
-fn unexpected(reply: Reply) -> String {
+pub(super) fn unexpected(reply: Reply) -> String {
     match reply {
         Reply::Error { message } | Reply::Denied { reason: message } => message,
         other => format!("balasan tidak terduga: {other:?}"),
@@ -671,6 +671,17 @@ pub fn tool_list() -> Value {
             }
         },
         {
+            "name": "spawn_senior",
+            "description": "Orchestrator: tambahkan senior ke tim ini (mis. senior-designer).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "persona": { "type": "string", "description": "Id persona senior, mis. senior-designer" }
+                },
+                "required": ["persona"]
+            }
+        },
+        {
             "name": "team_config",
             "description": "Konfigurasi tim untuk folder ini: persona aktif, batas asisten, slot gate, dan lapisan project (aturan, skill, perintah berat). Panggil saat mulai.",
             "inputSchema": { "type": "object", "properties": {} }
@@ -735,6 +746,14 @@ pub async fn call(name: &str, args: Value, ctx: &McpCtx) -> Result<Value, String
         }
         "memory_status" => memory_status(ctx).await,
         "team_config" => team_config(ctx).await,
+        "spawn_senior" => {
+            #[derive(Deserialize)]
+            struct PersonaArg {
+                persona: String,
+            }
+            let a = parse::<PersonaArg>(args)?;
+            super::team_tools::team_call(ctx, crate::team::ops::TeamOp::SpawnSenior { persona: a.persona }).await
+        }
         "queue_task" => queue_task(parse(args)?, ctx).await,
         "list_queue" => list_queue(ctx).await,
         "cancel_task" => cancel_task(parse::<IdArg>(args)?.id, ctx).await,
@@ -874,7 +893,7 @@ mod tests {
         let names: Vec<_> = tool_list().as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
         assert_eq!(
             names,
-            ["acquire_slot", "cancel_reminder", "cancel_task", "lease_account", "list_leases", "list_queue", "list_reminders", "memory_status", "notify", "queue_task", "release_account", "release_by_holder", "release_slot", "remind", "renew_lease", "team_config", "wait_for_capacity"]
+            ["acquire_slot", "cancel_reminder", "cancel_task", "lease_account", "list_leases", "list_queue", "list_reminders", "memory_status", "notify", "queue_task", "release_account", "release_by_holder", "release_slot", "remind", "renew_lease", "spawn_senior", "team_config", "wait_for_capacity"]
         );
     }
 
@@ -919,6 +938,7 @@ mod tests {
                 queue: None,
                 studio: None,
                 caller_lookup: None,
+                teams: None,
             }),
         );
         // The local fake says plenty: the answer must come from the GUI.
@@ -1000,6 +1020,7 @@ mod tests {
                 queue: None,
                 studio: None,
                 caller_lookup: None,
+                teams: None,
             }),
         );
         std::mem::forget(tx);

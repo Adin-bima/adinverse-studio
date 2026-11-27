@@ -181,7 +181,11 @@ pub fn run() {
                         gate: Some(gate),
                         queue: Some(queue),
                         studio: Some(studio),
-                        caller_lookup: None,
+                        caller_lookup: Some({
+                            let teams = teams.clone();
+                            Arc::new(move |h: &gate::lease::LeaseHolder| teams.caller(h))
+                        }),
+                        teams: Some(teams),
                     }),
                 );
                 reminders.spawn();

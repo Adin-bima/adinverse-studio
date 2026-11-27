@@ -619,6 +619,7 @@ mod tests {
                 queue: None,
                 studio: None,
                 caller_lookup: None,
+                teams: None,
             }),
         );
         let marker = dir.path().join("running");
@@ -722,6 +723,7 @@ mod tests {
                 queue: None,
                 studio: None,
                 caller_lookup: None,
+                teams: None,
             }),
         );
         let marker = dir.path().join("running");

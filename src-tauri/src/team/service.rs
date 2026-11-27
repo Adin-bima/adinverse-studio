@@ -13,6 +13,7 @@ use crate::queue::scheduler::PaneSource;
 use crate::studio::layer::{config_dir_for, repo_key};
 use crate::studio::personas::{Role, persona};
 use crate::studio::state::StudioSettings;
+use crate::studio::team_config::CallerInfo;
 use serde::Deserialize;
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -32,19 +33,19 @@ pub struct NewTeam {
 
 pub struct TeamService {
     path: PathBuf,
-    data_dir: PathBuf,
-    gate: Arc<GateService>,
-    api: Arc<dyn HerdrApi>,
+    pub(super) data_dir: PathBuf,
+    pub(super) gate: Arc<GateService>,
+    pub(super) api: Arc<dyn HerdrApi>,
     // Read by the report cycle and pane watch (later tasks).
     #[allow(dead_code)]
     panes: Arc<dyn PaneSource>,
-    studio: Arc<StudioSettings>,
+    pub(super) studio: Arc<StudioSettings>,
     emitter: Arc<dyn Emitter>,
     notifier: Arc<dyn MemoryNotifier>,
-    clock: Clock,
+    pub(super) clock: Clock,
     file: Mutex<TeamsFile>,
     /// One create at a time: the name and limit checks and the insert must not interleave.
-    create_lock: tokio::sync::Mutex<()>,
+    pub(super) create_lock: tokio::sync::Mutex<()>,
 }
 
 impl TeamService {
@@ -97,7 +98,7 @@ impl TeamService {
         })
     }
 
-    fn lock(&self) -> MutexGuard<'_, TeamsFile> {
+    pub(super) fn lock(&self) -> MutexGuard<'_, TeamsFile> {
         self.file.lock().unwrap_or_else(|p| p.into_inner())
     }
 
@@ -107,8 +108,35 @@ impl TeamService {
         TeamsFile { version: f.version, teams: f.live().cloned().collect() }
     }
 
+    /// Who a pane is, for `team_config` and the team tools; `None` for a pane outside any live team.
+    pub fn caller(&self, h: &LeaseHolder) -> Option<CallerInfo> {
+        let f = self.lock();
+        let (team, m) = f.member(&h.session, &h.pane)?;
+        let results_dir = match (&m.role, &m.task_id) {
+            (Role::Assistant, Some(task)) => Path::new(&team.results_dir).join("tasks").join(task).to_string_lossy().into_owned(),
+            _ => team.results_dir.clone(),
+        };
+        Some(CallerInfo {
+            persona: m.persona.clone(),
+            team: team.name.clone(),
+            kind: match team.kind {
+                TeamKind::Epic => "epic",
+                TeamKind::Bugfix => "bugfix",
+            }
+            .to_string(),
+            results_dir,
+            task_id: m.task_id.clone(),
+            senior_pane: m.parent.clone(),
+            orchestrator_pane: team
+                .members
+                .iter()
+                .find(|o| o.role == Role::Orchestrator && o.state != MemberState::Retired)
+                .map(|o| o.pane.clone()),
+        })
+    }
+
     /// Applies `f` to the teams, writes `teams.json` and emits `teams-changed`.
-    fn mutate<R>(&self, f: impl FnOnce(&mut TeamsFile) -> R) -> Result<R, String> {
+    pub(super) fn mutate<R>(&self, f: impl FnOnce(&mut TeamsFile) -> R) -> Result<R, String> {
         let (out, snapshot) = {
             let mut g = self.lock();
             let out = f(&mut g);
@@ -320,7 +348,7 @@ fn path_part(s: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use serde_json::Value;
     use crate::control::ReplySink;
@@ -334,7 +362,7 @@ mod tests {
     use tokio::sync::watch;
 
     #[derive(Default)]
-    struct Events(Mutex<Vec<(String, Value)>>);
+    pub(crate) struct Events(Mutex<Vec<(String, Value)>>);
     impl Emitter for Events {
         fn emit(&self, event: &str, payload: Value) {
             self.0.lock().unwrap().push((event.into(), payload));
@@ -342,7 +370,7 @@ mod tests {
     }
 
     #[derive(Default)]
-    struct Alerts(Mutex<Vec<(String, String)>>);
+    pub(crate) struct Alerts(Mutex<Vec<(String, String)>>);
     impl MemoryNotifier for Alerts {
         fn alert(&self, title: &str, body: &str) {
             self.0.lock().unwrap().push((title.into(), body.into()));
@@ -359,16 +387,16 @@ mod tests {
         }
     }
 
-    struct Fx {
-        svc: Arc<TeamService>,
-        api: Arc<FakeApi>,
-        gate: Arc<GateService>,
-        events: Arc<Events>,
-        alerts: Arc<Alerts>,
-        studio: Arc<StudioSettings>,
-        data: tempfile::TempDir,
-        repo: tempfile::TempDir,
-        cfg: tempfile::TempDir,
+    pub(crate) struct Fx {
+        pub(crate) svc: Arc<TeamService>,
+        pub(crate) api: Arc<FakeApi>,
+        pub(crate) gate: Arc<GateService>,
+        pub(crate) events: Arc<Events>,
+        pub(crate) alerts: Arc<Alerts>,
+        pub(crate) studio: Arc<StudioSettings>,
+        pub(crate) data: tempfile::TempDir,
+        pub(crate) repo: tempfile::TempDir,
+        pub(crate) cfg: tempfile::TempDir,
         _tx: watch::Sender<Sample>,
     }
 
@@ -379,7 +407,7 @@ mod tests {
         }
     }
 
-    fn fx() -> Fx {
+    pub(crate) fn fx() -> Fx {
         let data = tempfile::tempdir().unwrap();
         let repo = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(repo.path().join(".git")).unwrap();
@@ -413,7 +441,7 @@ mod tests {
         Fx { svc, api, gate, events, alerts, studio, data, repo, cfg, _tx: tx }
     }
 
-    fn req(f: &Fx, seniors: &[&str]) -> NewTeam {
+    pub(crate) fn req(f: &Fx, seniors: &[&str]) -> NewTeam {
         NewTeam {
             kind: TeamKind::Epic,
             epic_key: Some("toko".into()),
@@ -423,7 +451,7 @@ mod tests {
         }
     }
 
-    fn set(f: &Fx, edit: impl FnOnce(&mut TeamSettings)) {
+    pub(crate) fn set(f: &Fx, edit: impl FnOnce(&mut TeamSettings)) {
         let mut s = f.studio.get();
         edit(&mut s);
         f.studio.save(s).unwrap();
@@ -582,6 +610,45 @@ mod tests {
         assert!(on_disk.teams[0].members.iter().all(|m| m.state == MemberState::Retired));
         assert!(std::path::Path::new(&t.results_dir).is_dir());
         assert_eq!(f.svc.close_team("kerja", "epic-toko").await.unwrap_err(), "Tim epic-toko tidak ditemukan");
+    }
+
+    #[tokio::test]
+    async fn caller_info() {
+        let f = fx();
+        let t = f.svc.create_team(req(&f, &["senior-fe"])).await.unwrap();
+        let orch = f.svc.caller(&LeaseHolder { session: "kerja".into(), pane: "w1:p1".into() }).unwrap();
+        assert_eq!(orch.persona, "orchestrator");
+        assert_eq!(orch.team, "epic-toko");
+        assert_eq!(orch.kind, "epic");
+        assert_eq!(orch.task_id, None);
+        assert_eq!(orch.results_dir, t.results_dir);
+        assert_eq!(orch.orchestrator_pane.as_deref(), Some("w1:p1"));
+        let asst = Member {
+            pane: "w9:p1".into(),
+            workspace_id: "w9".into(),
+            persona: "fe-assistant".into(),
+            role: Role::Assistant,
+            field: Some("fe".into()),
+            parent: Some("w1:p2".into()),
+            task_id: Some("fe-1".into()),
+            title: None,
+            cwd: t.cwd.clone(),
+            branch: None,
+            state: MemberState::Working,
+            lease_ids: vec![],
+            created_ms: 1000,
+            reported_ms: None,
+            report_path: None,
+        };
+        f.svc.mutate(|file| file.teams[0].members.push(asst)).unwrap();
+        let c = f.svc.caller(&LeaseHolder { session: "kerja".into(), pane: "w9:p1".into() }).unwrap();
+        assert_eq!(c.persona, "fe-assistant");
+        assert_eq!(c.senior_pane.as_deref(), Some("w1:p2"));
+        assert_eq!(c.task_id.as_deref(), Some("fe-1"));
+        assert!(c.results_dir.ends_with("tasks/fe-1"), "{}", c.results_dir);
+        assert_eq!(c.orchestrator_pane.as_deref(), Some("w1:p1"));
+        assert!(f.svc.caller(&LeaseHolder { session: "kerja".into(), pane: "w7:p7".into() }).is_none());
+        assert!(f.svc.caller(&LeaseHolder { session: "lain".into(), pane: "w1:p1".into() }).is_none());
     }
 
     #[tokio::test]

@@ -201,6 +201,7 @@ mod tests {
                 queue: None,
                 studio: None,
                 caller_lookup: None,
+                teams: None,
             }),
         );
         (name, gate, srv)

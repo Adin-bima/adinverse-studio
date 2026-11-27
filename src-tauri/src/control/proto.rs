@@ -73,6 +73,8 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         holder: Option<LeaseHolder>,
     },
+    /// Operasi tim dari pane `holder`: nol atau lebih `Waiting`, lalu `Json` atau `Error`.
+    Team { holder: LeaseHolder, op: crate::team::ops::TeamOp },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -185,6 +187,15 @@ mod tests {
     }
 
     #[test]
+    fn team_request_wire_format() {
+        let r = Request::Team { holder: holder(), op: crate::team::ops::TeamOp::SpawnSenior { persona: "senior-be".into() } };
+        assert_eq!(
+            serde_json::to_string(&r).unwrap(),
+            r#"{"cmd":"team","holder":{"session":"s","pane":"p"},"op":{"op":"spawnSenior","persona":"senior-be"}}"#
+        );
+    }
+
+    #[test]
     fn every_variant_roundtrips() {
         let reqs = vec![
             Request::Ping,
@@ -207,6 +218,7 @@ mod tests {
             Request::QueueCancel { id: "q".into() },
             Request::TeamConfig { cwd: "/x".into(), holder: None },
             Request::TeamConfig { cwd: "/x".into(), holder: Some(holder()) },
+            Request::Team { holder: holder(), op: crate::team::ops::TeamOp::SpawnSenior { persona: "senior-be".into() } },
         ];
         for req in reqs {
             let f = RequestFrame { id: 1, req };
