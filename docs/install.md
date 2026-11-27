@@ -41,4 +41,8 @@ pnpm install && pnpm tauri build
 
 ## Pindah dari Herdr Shell
 
-Adinverse Studio adalah Herdr Shell dengan nama baru. Tutup Herdr Shell sebelum membuka Adinverse Studio: di Linux app baru menunggu sampai yang lama tertutup (dengan notifikasi), di Windows dan macOS data langsung dipindahkan. Session, antrean, dan pengingat lama ikut pindah, dan entri MCP `herdr-shell` diganti otomatis dengan `adinverse-studio`. Paket `.deb` baru menggantikan `herdr-shell`, dan `herdr-shell-cli` tetap ada satu rilis sebagai shim.
+Adinverse Studio adalah Herdr Shell dengan nama baru. Keluar dari Herdr Shell sebelum membuka Adinverse Studio: menutup jendela saja tidak cukup karena app tetap berjalan di tray, jadi pilih Keluar di menu tray Herdr Shell. Session, antrean, dan pengingat lama ikut pindah, dan entri MCP `herdr-shell` diganti otomatis dengan `adinverse-studio`. Paket `.deb` baru menggantikan `herdr-shell`, dan `herdr-shell-cli` tetap ada satu rilis sebagai shim.
+
+- **Linux:** kalau Herdr Shell masih berjalan, Adinverse Studio menunggu (dengan notifikasi) dan terbuka sendiri setelah Herdr Shell keluar.
+- **Windows dan macOS:** app baru tidak menunggu. Data langsung dipindahkan saat dibuka, jadi keluarkan Herdr Shell dulu supaya perubahan terakhirnya ikut terbawa.
+- **Jalankan saat login** tidak ikut pindah. Nyalakan lagi di Pengaturan Adinverse Studio. Di AppImage, Windows, dan macOS, matikan dulu opsi itu di Herdr Shell (atau uninstall Herdr Shell) supaya app lama tidak ikut jalan saat login.

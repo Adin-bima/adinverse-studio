@@ -9,7 +9,7 @@ Semua perubahan penting pada Adinverse Studio dicatat di sini. Format mengikuti 
 - Paket `.deb` `adinverse-studio` menggantikan paket `herdr-shell` (`Conflicts`/`Replaces`), jadi pemasangan di atas versi lama langsung menggantikannya.
 
 ### Ditambahkan
-- Migrasi data otomatis: session, antrean, pengingat, dan pengaturan dari Herdr Shell dipindahkan ke Adinverse Studio saat pertama dibuka. Di Linux, app baru menunggu sampai Herdr Shell lama ditutup dan menampilkan notifikasi; di Windows dan macOS migrasi langsung jalan.
+- Migrasi data otomatis: session, antrean, pengingat, dan pengaturan dari Herdr Shell dipindahkan ke Adinverse Studio saat pertama dibuka. Di Linux, app baru menunggu sampai Herdr Shell lama keluar (lewat menu tray, Keluar) dan menampilkan notifikasi; di Windows dan macOS app baru tidak menunggu, jadi keluarkan Herdr Shell dulu. "Jalankan saat login" tidak ikut pindah: nyalakan lagi di Pengaturan, dan di AppImage, Windows, dan macOS matikan dulu di Herdr Shell (atau uninstall Herdr Shell).
 - Migrasi entri MCP: entri baru `adinverse-studio` dipasang lebih dulu di tiap agent, entri lama `herdr-shell` dihapus sesudahnya. Kegagalan sementara dicoba lagi saat app dibuka berikutnya.
 - Kredit herdr: baris di README, bagian "Tentang" di Pengaturan, dan `adinverse-studio-cli --version` mencetak `engine: herdr X`.
 - Shim `herdr-shell-cli` tetap ada selama satu rilis supaya konfigurasi MCP lama masih jalan; akan dihapus di rilis berikutnya.
