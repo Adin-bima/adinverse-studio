@@ -111,6 +111,7 @@ Status bar dan panel antrean yang ada ditambah: pemakaian per gate (`heavy 1/2`,
 - Jenis tim:
   - **Epic**: satu tim untuk satu epic fitur baru. Lingkupnya kunci epic. Komposisi default: semua senior yang aktif.
   - **Bugfix**: satu tim untuk antrean bug di fitur yang sudah ada, tidak terikat epic. Komposisi default ramping: senior FE + QA + BE, tanpa product dan designer.
+- **Triage di tim bugfix:** sebelum membagi tugas, orchestrator menentukan ranah bug: FE, BE, atau keduanya. Caranya: minta Senior BE mem-probe endpoint terkait (respons sesuai kontrak atau tidak) dan Senior FE mengecek apakah FE mengirim/menampilkan data dengan benar, lalu putuskan dari bukti itu. Hasil triage (ranah + bukti singkat) dicatat di folder hasil tugas. Ranah BE pada project yang BE-nya dikerjakan tim lain → Senior BE membuat packet evidence, bukan perbaikan. Tim epic tidak perlu triage karena ranah sudah jelas dari tiket.
 - Biasanya berjalan 2 tim (1 epic + 1 bugfix). Epic tambahan = tim tambahan, sejauh preset mengizinkan.
 - Komposisi bisa diubah saat membuat tim. Senior yang belum dibuat bisa ditambahkan belakangan oleh orchestrator lewat `spawn_senior(persona)` (orchestrator tidak membuat senior di tim lain).
 - Batas asisten, gate, dan pool akun **global lintas tim**: semua tim berbagi kuota yang sama.
