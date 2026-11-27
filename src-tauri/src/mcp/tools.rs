@@ -671,6 +671,19 @@ pub fn tool_list() -> Value {
             }
         },
         {
+            "name": "send_message",
+            "description": "Kirim pesan ke anggota tim ini (id pane, atau id persona bila hanya satu). Studio membungkusnya dalam amplop `[studio from=<pane> persona=<id> task=<id tugas|->] <isi>`; pengirim selalu pane pemanggil. Isi maks 2000 karakter dan tidak boleh memuat `[studio `; teks panjang tulis ke file dan kirim path-nya. Pesan ditunda sampai penerima idle (tidak masuk di tengah giliran atau dialog izin): {delivered:true} bila langsung terkirim, {queued:true, position} bila menunggu.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "to": { "type": "string", "description": "Id pane anggota tim, atau id persona yang hanya punya satu anggota hidup, mis. senior-fe" },
+                    "text": { "type": "string", "description": "Isi pesan (maks 2000 karakter)" },
+                    "task": { "type": "string", "description": "Id tugas untuk amplop; bawaan id tugas pengirim" }
+                },
+                "required": ["to", "text"]
+            }
+        },
+        {
             "name": "spawn_assistant",
             "description": "Senior: buat asisten untuk satu tugas, hanya untuk bidang senior pemanggil. Menunggu slot assistant:<bidang> (dan total); bila waktu habis atau batas project tercapai, jawabannya {spawned:false, reason}. Bila berhasil: {spawned:true, pane, task_id, results_dir}.",
             "inputSchema": {
@@ -785,6 +798,16 @@ pub async fn call(name: &str, args: Value, ctx: &McpCtx) -> Result<Value, String
                 timeout_s: a.timeout_s.unwrap_or(300).clamp(1, 600),
             };
             super::team_tools::team_call(ctx, op).await
+        }
+        "send_message" => {
+            #[derive(Deserialize)]
+            struct SendMessageArg {
+                to: String,
+                text: String,
+                task: Option<String>,
+            }
+            let a = parse::<SendMessageArg>(args)?;
+            super::team_tools::team_call(ctx, crate::team::ops::TeamOp::SendMessage { to: a.to, text: a.text, task: a.task }).await
         }
         "spawn_senior" => {
             #[derive(Deserialize)]
@@ -933,7 +956,7 @@ mod tests {
         let names: Vec<_> = tool_list().as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
         assert_eq!(
             names,
-            ["acquire_slot", "cancel_reminder", "cancel_task", "lease_account", "list_leases", "list_queue", "list_reminders", "memory_status", "notify", "queue_task", "release_account", "release_by_holder", "release_slot", "remind", "renew_lease", "spawn_assistant", "spawn_senior", "team_config", "wait_for_capacity"]
+            ["acquire_slot", "cancel_reminder", "cancel_task", "lease_account", "list_leases", "list_queue", "list_reminders", "memory_status", "notify", "queue_task", "release_account", "release_by_holder", "release_slot", "remind", "renew_lease", "send_message", "spawn_assistant", "spawn_senior", "team_config", "wait_for_capacity"]
         );
     }
 

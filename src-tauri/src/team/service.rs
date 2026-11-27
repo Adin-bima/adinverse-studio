@@ -36,16 +36,18 @@ pub struct TeamService {
     pub(super) data_dir: PathBuf,
     pub(super) gate: Arc<GateService>,
     pub(super) api: Arc<dyn HerdrApi>,
-    // Read by the report cycle and pane watch (later tasks).
-    #[allow(dead_code)]
-    panes: Arc<dyn PaneSource>,
+    pub(super) panes: Arc<dyn PaneSource>,
     pub(super) studio: Arc<StudioSettings>,
-    emitter: Arc<dyn Emitter>,
+    pub(super) emitter: Arc<dyn Emitter>,
     notifier: Arc<dyn MemoryNotifier>,
     pub(super) clock: Clock,
     file: Mutex<TeamsFile>,
     /// One create at a time: the name and limit checks and the insert must not interleave.
     pub(super) create_lock: tokio::sync::Mutex<()>,
+    /// Messages waiting for an idle recipient.
+    pub(super) outbox: Mutex<super::messages::Outbox>,
+    /// One delivery decision at a time: the check of a recipient's status and the send must not interleave.
+    pub(super) outbox_lock: tokio::sync::Mutex<()>,
 }
 
 impl TeamService {
@@ -95,6 +97,8 @@ impl TeamService {
             clock,
             file: Mutex::new(file),
             create_lock: tokio::sync::Mutex::new(()),
+            outbox: Mutex::default(),
+            outbox_lock: tokio::sync::Mutex::new(()),
         })
     }
 
@@ -356,13 +360,14 @@ pub(crate) mod tests {
     use crate::memory::limits::Limits;
     use crate::memory::sampler::Sample;
     use crate::queue::launch::tests::FakeApi;
+    use crate::model::AgentStatus;
     use crate::queue::scheduler::PaneList;
     use crate::studio::personas::{PERSONAS, render_agent_file};
     use crate::studio::settings::TeamSettings;
     use tokio::sync::watch;
 
     #[derive(Default)]
-    pub(crate) struct Events(Mutex<Vec<(String, Value)>>);
+    pub(crate) struct Events(pub(crate) Mutex<Vec<(String, Value)>>);
     impl Emitter for Events {
         fn emit(&self, event: &str, payload: Value) {
             self.0.lock().unwrap().push((event.into(), payload));
@@ -377,13 +382,29 @@ pub(crate) mod tests {
         }
     }
 
-    struct NoPanes(watch::Sender<u64>);
-    impl PaneSource for NoPanes {
-        fn panes(&self, _: &str) -> Option<PaneList> {
-            None
+    /// Pane statuses the test sets by hand; a session never set is not attached.
+    pub(crate) struct FakePanes {
+        lists: Mutex<std::collections::HashMap<String, PaneList>>,
+        tx: watch::Sender<u64>,
+    }
+    impl FakePanes {
+        fn new() -> Self {
+            Self { lists: Mutex::default(), tx: watch::Sender::new(0) }
+        }
+
+        /// Replaces the pane list of `session` and signals a change.
+        pub(crate) fn set(&self, session: &str, list: &[(&str, AgentStatus)]) {
+            let list = list.iter().map(|(p, s)| (p.to_string(), *s)).collect();
+            self.lists.lock().unwrap().insert(session.into(), list);
+            self.tx.send_modify(|n| *n += 1);
+        }
+    }
+    impl PaneSource for FakePanes {
+        fn panes(&self, session: &str) -> Option<PaneList> {
+            self.lists.lock().unwrap().get(session).cloned()
         }
         fn changes(&self) -> watch::Receiver<u64> {
-            self.0.subscribe()
+            self.tx.subscribe()
         }
     }
 
@@ -391,6 +412,7 @@ pub(crate) mod tests {
         pub(crate) svc: Arc<TeamService>,
         pub(crate) api: Arc<FakeApi>,
         pub(crate) gate: Arc<GateService>,
+        pub(crate) panes: Arc<FakePanes>,
         pub(crate) events: Arc<Events>,
         pub(crate) alerts: Arc<Alerts>,
         pub(crate) studio: Arc<StudioSettings>,
@@ -432,17 +454,18 @@ pub(crate) mod tests {
             api.reply("pane.split", Ok(json!({"type": "pane_info", "pane": {"pane_id": id}})));
         }
         let alerts = Arc::new(Alerts::default());
+        let panes = Arc::new(FakePanes::new());
         let svc = TeamService::with_clock(
             data.path(),
             gate.clone(),
             api.clone(),
-            Arc::new(NoPanes(watch::Sender::new(0))),
+            panes.clone(),
             studio.clone(),
             events.clone(),
             alerts.clone(),
             Arc::new(|| 1000),
         );
-        Fx { svc, api, gate, events, alerts, studio, data, repo, cfg, _tx: tx }
+        Fx { svc, api, gate, panes, events, alerts, studio, data, repo, cfg, _tx: tx }
     }
 
     pub(crate) fn req(f: &Fx, seniors: &[&str]) -> NewTeam {
@@ -663,7 +686,7 @@ pub(crate) mod tests {
             f.data.path(),
             f.gate.clone(),
             f.api.clone(),
-            Arc::new(NoPanes(watch::Sender::new(0))),
+            Arc::new(FakePanes::new()),
             f.studio.clone(),
             f.events.clone(),
             f.alerts.clone(),

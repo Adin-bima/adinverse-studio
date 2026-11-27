@@ -31,6 +31,7 @@ pub enum TeamOp {
         branch: Option<String>,
         timeout_s: u64,
     },
+    SendMessage { to: String, text: String, task: Option<String> },
 }
 
 const MAX_TASK_CHARS: usize = 4000;
@@ -68,6 +69,7 @@ impl TeamService {
             TeamOp::SpawnAssistant { field, kind, title, task, cwd, branch, timeout_s } => {
                 self.spawn_assistant(&holder, AssistantReq { field, kind, title, task, cwd, branch }, timeout_s, out).await
             }
+            TeamOp::SendMessage { to, text, task } => self.send_message(&holder, &to, &text, task).await,
         }
     }
 
@@ -630,5 +632,133 @@ mod tests {
         let m = f.svc.view().teams[0].members.iter().find(|m| m.pane == "w8:p1").cloned().unwrap();
         assert_eq!(m.branch.as_deref(), Some("fe-1-perbaikan"));
         assert_eq!(m.title.as_deref(), Some("Judul"));
+    }
+
+    use crate::model::AgentStatus;
+    use crate::team::model::EV_TEAM_MESSAGE;
+
+    fn say(to: &str, text: &str) -> TeamOp {
+        TeamOp::SendMessage { to: to.into(), text: text.into(), task: None }
+    }
+
+    fn prompts(f: &crate::team::service::tests::Fx) -> Vec<String> {
+        f.api.calls.lock().unwrap().iter().filter(|c| c.1 == "agent.prompt").map(|c| c.2["text"].as_str().unwrap().to_string()).collect()
+    }
+
+    fn statuses(f: &crate::team::service::tests::Fx, s: AgentStatus) {
+        f.panes.set("kerja", &[("w1:p1", AgentStatus::Idle), ("w1:p2", s)]);
+    }
+
+    #[tokio::test]
+    async fn delivers_now_when_idle() {
+        let f = fx();
+        fe_team(&f).await;
+        statuses(&f, AgentStatus::Idle);
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        let v = f.svc.handle(holder("w1:p1"), say("w1:p2", "mulai"), &out).await.unwrap();
+        assert_eq!(v, json!({"delivered": true}));
+        assert_eq!(prompts(&f), ["[studio from=w1:p1 persona=orchestrator task=-] mulai"]);
+        let calls = f.api.calls.lock().unwrap().clone();
+        let p = calls.iter().find(|c| c.1 == "agent.prompt").unwrap();
+        assert_eq!(p.2["target"], "w1:p2");
+        let events = f.events.0.lock().unwrap().clone();
+        let ev = events.iter().find(|(e, _)| e == EV_TEAM_MESSAGE).expect("team-message event");
+        assert_eq!(
+            ev.1,
+            json!({"session": "kerja", "team": "epic-toko", "from": "w1:p1", "to": "w1:p2", "direction": "tugas", "task": null, "atMs": 1000})
+        );
+    }
+
+    #[tokio::test]
+    async fn waits_for_idle_and_keeps_order() {
+        let f = fx();
+        fe_team(&f).await;
+        statuses(&f, AgentStatus::Working);
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        let a = f.svc.handle(holder("w1:p1"), say("w1:p2", "satu"), &out).await.unwrap();
+        let b = f.svc.handle(holder("w1:p1"), say("w1:p2", "dua"), &out).await.unwrap();
+        assert_eq!(a, json!({"queued": true, "position": 1}));
+        assert_eq!(b, json!({"queued": true, "position": 2}));
+        assert!(prompts(&f).is_empty());
+        statuses(&f, AgentStatus::Idle);
+        f.svc.deliver_ready().await;
+        assert_eq!(prompts(&f), ["[studio from=w1:p1 persona=orchestrator task=-] satu"]);
+        // Still idle in the next reading: the agent has not picked the message up yet.
+        f.svc.deliver_ready().await;
+        assert_eq!(prompts(&f).len(), 1);
+        statuses(&f, AgentStatus::Working);
+        f.svc.deliver_ready().await;
+        assert_eq!(prompts(&f).len(), 1);
+        statuses(&f, AgentStatus::Done);
+        f.svc.deliver_ready().await;
+        assert_eq!(prompts(&f), ["[studio from=w1:p1 persona=orchestrator task=-] satu", "[studio from=w1:p1 persona=orchestrator task=-] dua"]);
+        let sent = f.events.0.lock().unwrap().iter().filter(|(e, _)| e == EV_TEAM_MESSAGE).count();
+        assert_eq!(sent, 2);
+    }
+
+    #[tokio::test]
+    async fn blocked_recipient_never_receives() {
+        let f = fx();
+        fe_team(&f).await;
+        statuses(&f, AgentStatus::Blocked);
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        let v = f.svc.handle(holder("w1:p1"), say("w1:p2", "catatan"), &out).await.unwrap();
+        assert_eq!(v, json!({"queued": true, "position": 1}));
+        for s in [AgentStatus::Blocked, AgentStatus::Unknown, AgentStatus::Blocked, AgentStatus::Working, AgentStatus::Blocked] {
+            statuses(&f, s);
+            f.svc.deliver_ready().await;
+            assert!(prompts(&f).is_empty(), "{s:?}");
+        }
+        statuses(&f, AgentStatus::Idle);
+        f.svc.deliver_ready().await;
+        f.svc.deliver_ready().await;
+        assert_eq!(prompts(&f), ["[studio from=w1:p1 persona=orchestrator task=-] catatan"]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rejection_moves_review_to_revision() {
+        let f = fx_with(limits(1, 2));
+        fe_team(&f).await;
+        pane_reply(&f, "w9", "w9:p1");
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        f.svc.handle(holder("w1:p2"), spawn_op("satu", 5), &out).await.unwrap();
+        f.svc.mutate(|file| {
+            let m = file.teams[0].members.iter_mut().find(|m| m.pane == "w9:p1").unwrap();
+            m.state = MemberState::Review;
+            m.reported_ms = Some(500);
+        }).unwrap();
+        f.panes.set("kerja", &[("w9:p1", AgentStatus::Idle)]);
+        // Someone else's note does not count as a rejection.
+        f.svc.handle(holder("w1:p1"), say("w9:p1", "fyi"), &out).await.unwrap();
+        let m = f.svc.view().teams[0].members.iter().find(|m| m.pane == "w9:p1").cloned().unwrap();
+        assert_eq!((m.state, m.reported_ms), (MemberState::Review, Some(500)));
+        let v = f.svc.handle(holder("w1:p2"), say("w9:p1", "ganti warnanya"), &out).await.unwrap();
+        assert_eq!(v["queued"], true, "the first message is still waiting for the idle change: {v}");
+        let m = f.svc.view().teams[0].members.iter().find(|m| m.pane == "w9:p1").cloned().unwrap();
+        assert_eq!((m.state, m.reported_ms), (MemberState::Revision, None));
+    }
+
+    #[tokio::test]
+    async fn gone_recipient_drops_queue_and_tells_sender() {
+        let f = fx();
+        fe_team(&f).await;
+        f.panes.set("kerja", &[("w1:p1", AgentStatus::Idle), ("w1:p2", AgentStatus::Working)]);
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        f.svc.handle(holder("w1:p1"), say("w1:p2", "satu"), &out).await.unwrap();
+        f.svc.handle(holder("w1:p1"), say("w1:p2", "dua"), &out).await.unwrap();
+        f.svc.mutate(|file| file.teams[0].members[1].state = MemberState::Retired).unwrap();
+        f.svc.deliver_ready().await;
+        assert_eq!(
+            prompts(&f),
+            ["[studio from=studio persona=studio task=-] Pesan ke w1:p2 tidak terkirim: penerima sudah tidak ada"]
+        );
+        let calls = f.api.calls.lock().unwrap().clone();
+        assert_eq!(calls.iter().find(|c| c.1 == "agent.prompt").unwrap().2["target"], "w1:p1");
+        // The queue is empty: nothing more comes, ever.
+        f.panes.set("kerja", &[("w1:p1", AgentStatus::Idle), ("w1:p2", AgentStatus::Idle)]);
+        f.svc.deliver_ready().await;
+        assert_eq!(prompts(&f).len(), 1);
+        let events = f.events.0.lock().unwrap().iter().filter(|(e, _)| e == EV_TEAM_MESSAGE).count();
+        assert_eq!(events, 1, "only the Studio notice was delivered");
     }
 }
