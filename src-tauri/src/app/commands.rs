@@ -732,6 +732,23 @@ pub async fn studio_check(studio: Studio<'_>, repo: String, path: Option<String>
         .map_err(|e| e.to_string())?
 }
 
+type Teams<'a> = State<'a, Arc<crate::team::service::TeamService>>;
+
+#[tauri::command]
+pub fn teams_list(t: Teams<'_>) -> crate::team::model::TeamsFile {
+    t.view()
+}
+
+#[tauri::command]
+pub async fn team_create(t: Teams<'_>, req: crate::team::service::NewTeam) -> Result<crate::team::model::Team, String> {
+    t.inner().clone().create_team(req).await
+}
+
+#[tauri::command]
+pub async fn team_close(t: Teams<'_>, session: String, name: String) -> Result<(), String> {
+    t.inner().clone().close_team(&session, &name).await
+}
+
 type Queue<'a> = State<'a, Arc<crate::queue::scheduler::QueueService>>;
 
 /// Off the async runtime: the queue file is locked while it is read or written.

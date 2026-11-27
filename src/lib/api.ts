@@ -264,6 +264,55 @@ export type InstallItem = {
 export type InstallReport = { items: InstallItem[] };
 export type StudioCheck = { path: string | null; errors: string[]; warnings: string[] };
 
+export type TeamKind = 'epic' | 'bugfix';
+export type MemberState = 'starting' | 'working' | 'review' | 'revision' | 'failed' | 'retired';
+export type Member = {
+	pane: string;
+	workspaceId: string;
+	persona: string;
+	role: 'orchestrator' | 'senior' | 'assistant';
+	field: string | null;
+	parent: string | null;
+	taskId: string | null;
+	title: string | null;
+	cwd: string;
+	branch: string | null;
+	state: MemberState;
+	leaseIds: string[];
+	createdMs: number;
+	reportedMs: number | null;
+	reportPath: string | null;
+};
+export type Team = {
+	name: string;
+	kind: TeamKind;
+	mode: 'manual';
+	session: string;
+	workspaceId: string;
+	cwd: string;
+	repo: string | null;
+	configDir: string | null;
+	resultsDir: string;
+	createdMs: number;
+	nextTask: number;
+	closed: boolean;
+	members: Member[];
+};
+export type TeamsFile = { version: number; teams: Team[] };
+export type NewTeam = {
+	kind: TeamKind;
+	epicKey: string | null;
+	seniors: string[];
+	session: string;
+	cwd: string;
+};
+
+export const teamsList = () => invoke<TeamsFile>('teams_list');
+export const teamCreate = (req: NewTeam) => invoke<Team>('team_create', { req });
+export const teamClose = (session: string, name: string) => invoke<null>('team_close', { session, name });
+export const onTeams = (cb: (v: { teams: Team[] }) => void): Promise<UnlistenFn> =>
+	listen<{ teams: Team[] }>('teams-changed', (e) => cb(e.payload));
+
 export const teamSettingsGet = () => invoke<TeamSettingsView>('team_settings_get');
 export const teamSettingsSave = (settings: TeamSettings, heavySlots: number, browserSlots: number) =>
 	invoke<InstallReport>('team_settings_save', { settings, heavySlots, browserSlots });

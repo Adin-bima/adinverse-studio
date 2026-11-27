@@ -1,0 +1,602 @@
+//! The teams of the GUI: `teams.json` in memory, created and closed here. Panes come from
+//! herdr (`workspace.create`, `pane.split`, `agent.start`); assistants' slots live in the gate.
+
+use super::launch::{ensure_installed, new_pane_id, start_persona};
+use super::model::*;
+use crate::app::Emitter;
+use crate::datafile::{read_json, update_json};
+use crate::gate::GateService;
+use crate::gate::lease::LeaseHolder;
+use crate::memory::MemoryNotifier;
+use crate::queue::launch::{HerdrApi, created_ids};
+use crate::queue::scheduler::PaneSource;
+use crate::studio::layer::{config_dir_for, repo_key};
+use crate::studio::personas::{Role, persona};
+use crate::studio::state::StudioSettings;
+use serde::Deserialize;
+use serde_json::json;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+pub type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewTeam {
+    pub kind: TeamKind,
+    pub epic_key: Option<String>,
+    pub seniors: Vec<String>,
+    pub session: String,
+    pub cwd: String,
+}
+
+pub struct TeamService {
+    path: PathBuf,
+    data_dir: PathBuf,
+    gate: Arc<GateService>,
+    api: Arc<dyn HerdrApi>,
+    // Read by the report cycle and pane watch (later tasks).
+    #[allow(dead_code)]
+    panes: Arc<dyn PaneSource>,
+    studio: Arc<StudioSettings>,
+    emitter: Arc<dyn Emitter>,
+    notifier: Arc<dyn MemoryNotifier>,
+    clock: Clock,
+    file: Mutex<TeamsFile>,
+    /// One create at a time: the name and limit checks and the insert must not interleave.
+    create_lock: tokio::sync::Mutex<()>,
+}
+
+impl TeamService {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        data_dir: &Path,
+        gate: Arc<GateService>,
+        api: Arc<dyn HerdrApi>,
+        panes: Arc<dyn PaneSource>,
+        studio: Arc<StudioSettings>,
+        emitter: Arc<dyn Emitter>,
+        notifier: Arc<dyn MemoryNotifier>,
+    ) -> Arc<Self> {
+        let now: Clock = Arc::new(|| {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64)
+        });
+        Self::with_clock(data_dir, gate, api, panes, studio, emitter, notifier, now)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn with_clock(
+        data_dir: &Path,
+        gate: Arc<GateService>,
+        api: Arc<dyn HerdrApi>,
+        panes: Arc<dyn PaneSource>,
+        studio: Arc<StudioSettings>,
+        emitter: Arc<dyn Emitter>,
+        notifier: Arc<dyn MemoryNotifier>,
+        clock: Clock,
+    ) -> Arc<Self> {
+        let path = data_dir.join(TEAMS_FILE);
+        let file = read_json::<TeamsFile>(&path).unwrap_or_else(|e| {
+            eprintln!("{TEAMS_FILE}: {e}; mulai kosong");
+            TeamsFile::default()
+        });
+        Arc::new(Self {
+            path,
+            data_dir: data_dir.to_path_buf(),
+            gate,
+            api,
+            panes,
+            studio,
+            emitter,
+            notifier,
+            clock,
+            file: Mutex::new(file),
+            create_lock: tokio::sync::Mutex::new(()),
+        })
+    }
+
+    fn lock(&self) -> MutexGuard<'_, TeamsFile> {
+        self.file.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Live teams only.
+    pub fn view(&self) -> TeamsFile {
+        let f = self.lock();
+        TeamsFile { version: f.version, teams: f.live().cloned().collect() }
+    }
+
+    /// Applies `f` to the teams, writes `teams.json` and emits `teams-changed`.
+    fn mutate<R>(&self, f: impl FnOnce(&mut TeamsFile) -> R) -> Result<R, String> {
+        let (out, snapshot) = {
+            let mut g = self.lock();
+            let out = f(&mut g);
+            (out, g.clone())
+        };
+        update_json(&self.path, |v: &mut TeamsFile| *v = snapshot)
+            .map_err(|e| format!("Gagal menyimpan {TEAMS_FILE}: {e}"))?;
+        self.emitter.emit(EV_TEAMS, json!({ "teams": self.view().teams }));
+        Ok(out)
+    }
+
+    /// Checks, then one space for the team: orchestrator left, seniors stacked on the right.
+    /// The team is saved with its members `Starting` before any persona starts; a persona
+    /// that fails to start is `Failed` and the team stays.
+    pub async fn create_team(self: &Arc<Self>, req: NewTeam) -> Result<Team, String> {
+        let _one_at_a_time = self.create_lock.lock().await;
+        let settings = self.studio.get();
+        if !settings.enabled {
+            return Err("Fitur tim belum aktif di Pengaturan".into());
+        }
+        if !settings.persona_on("orchestrator") {
+            return Err("Orchestrator dimatikan di Pengaturan".into());
+        }
+        let mut seniors = Vec::new();
+        for id in &req.seniors {
+            let def = persona(id).filter(|p| p.role == Role::Senior).ok_or_else(|| format!("Persona {id} bukan senior"))?;
+            if !seniors.iter().any(|p: &&crate::studio::personas::PersonaDef| p.id == def.id) {
+                seniors.push(def);
+            }
+        }
+        if let Some(off) = seniors.iter().find(|p| !settings.persona_on(p.id)) {
+            return Err(format!("{} dimatikan di Pengaturan", off.label));
+        }
+        let name = {
+            let f = self.lock();
+            let taken: Vec<&str> = f.live().filter(|t| t.session == req.session).map(|t| t.name.as_str()).collect();
+            let live = f.live_count();
+            let limit = settings.team_limit as usize;
+            if live >= limit {
+                return Err(format!("Batas tim tercapai ({live}/{limit})"));
+            }
+            team_name(req.kind, req.epic_key.as_deref(), &taken)?
+        };
+        let cwd = Path::new(&req.cwd);
+        let project_dir = config_dir_for(cwd, &settings);
+        let install_dir = project_dir.clone().or_else(|| dirs::home_dir().map(|h| h.join(".claude")));
+        if let Some(dir) = &install_dir {
+            let orchestrator = persona("orchestrator").expect("orchestrator persona");
+            for p in std::iter::once(orchestrator).chain(seniors.iter().copied()) {
+                ensure_installed(dir, p.id)?;
+            }
+        }
+        let config_dir = project_dir.map(|d| d.to_string_lossy().into_owned());
+        let env = config_dir.as_ref().map(|d| json!({ "CLAUDE_CONFIG_DIR": d }));
+        let results = self.data_dir.join("teams").join(path_part(&req.session)).join(&name);
+        std::fs::create_dir_all(&results).map_err(|e| format!("Gagal membuat folder hasil tim: {e}"))?;
+        let results_dir = results.to_string_lossy().into_owned();
+
+        let session = req.session.as_str();
+        let mut params = json!({ "cwd": req.cwd, "label": name, "focus": true });
+        if let Some(e) = &env {
+            params["env"] = e.clone();
+        }
+        let created = self.api.call(session, "workspace.create", params).await.map_err(|e| format!("Gagal membuat space tim: {e}"))?;
+        let (ws, first) = created_ids(&created).ok_or("pane awal space tim tidak ditemukan")?;
+        let mut panes = vec![first.clone()];
+        let mut target = first;
+        for i in 0..seniors.len() {
+            let direction = if i == 0 { "right" } else { "down" };
+            let mut params = json!({ "target_pane_id": target, "direction": direction });
+            if let Some(e) = &env {
+                params["env"] = e.clone();
+            }
+            let made = match self.api.call(session, "pane.split", params).await.and_then(|v| new_pane_id(&v)) {
+                Ok(id) => id,
+                Err(e) => {
+                    // A half-built space helps nobody; the team is not created.
+                    let _ = self.api.call(session, "workspace.close", json!({ "workspace_id": ws })).await;
+                    return Err(format!("Gagal membagi pane tim: {e}"));
+                }
+            };
+            panes.push(made.clone());
+            target = made;
+        }
+
+        let now = (self.clock)();
+        let orchestrator = persona("orchestrator").expect("orchestrator persona");
+        let members: Vec<Member> = std::iter::once(orchestrator)
+            .chain(seniors.iter().copied())
+            .zip(&panes)
+            .map(|(p, pane)| Member {
+                pane: pane.clone(),
+                workspace_id: ws.clone(),
+                persona: p.id.to_string(),
+                role: p.role,
+                field: p.field.map(str::to_string),
+                parent: None,
+                task_id: None,
+                title: None,
+                cwd: req.cwd.clone(),
+                branch: None,
+                state: MemberState::Starting,
+                lease_ids: Vec::new(),
+                created_ms: now,
+                reported_ms: None,
+                report_path: None,
+            })
+            .collect();
+        let team = Team {
+            name: name.clone(),
+            kind: req.kind,
+            mode: TeamMode::Manual,
+            session: req.session.clone(),
+            workspace_id: ws,
+            cwd: req.cwd.clone(),
+            repo: repo_key(cwd),
+            config_dir,
+            results_dir: results_dir.clone(),
+            created_ms: now,
+            next_task: 1,
+            closed: false,
+            members,
+        };
+        self.mutate(|f| f.teams.push(team.clone()))?;
+
+        let kind_word = match req.kind {
+            TeamKind::Epic => "epic",
+            TeamKind::Bugfix => "bugfix",
+        };
+        let mut set = tokio::task::JoinSet::new();
+        for m in &team.members {
+            let def = persona(&m.persona).expect("persona of member");
+            let tail = if m.role == Role::Orchestrator { "tunggu tugas dari user." } else { "tunggu tugas." };
+            let prompt = envelope(
+                "studio",
+                "studio",
+                None,
+                &format!("Kamu {} tim {name} ({kind_word}). Panggil team_config() lalu {tail}", def.label),
+            );
+            let (api, session, pane, results_dir) = (self.api.clone(), req.session.clone(), m.pane.clone(), results_dir.clone());
+            let label = format!("{} · {name}", def.label);
+            let persona_id = m.persona.clone();
+            set.spawn(async move {
+                // `CLAUDE_CONFIG_DIR` already went in through `env` when the pane was made.
+                let r = start_persona(api.as_ref(), &session, &pane, &persona_id, &label, &results_dir, None, &prompt).await;
+                (pane, def.label, r)
+            });
+        }
+        let mut outcome = Vec::new();
+        while let Some(done) = set.join_next().await {
+            match done {
+                Ok(o) => outcome.push(o),
+                Err(e) => eprintln!("peluncuran persona: {e}"),
+            }
+        }
+        let errors: Vec<String> = outcome
+            .iter()
+            .filter_map(|(_, label, r)| r.as_ref().err().map(|e| format!("{label}: {e}")))
+            .collect();
+        let saved = self.mutate(|f| {
+            let t = f.teams.iter_mut().find(|t| t.session == req.session && t.name == name)?;
+            for (pane, _, r) in &outcome {
+                if let Some(m) = t.members.iter_mut().find(|m| m.pane == *pane) {
+                    m.state = if r.is_ok() { MemberState::Working } else { MemberState::Failed };
+                }
+            }
+            Some(t.clone())
+        })?;
+        if !errors.is_empty() {
+            self.notifier.alert(&format!("Tim {name} dibuat"), &format!("{} pane gagal: {}", errors.len(), errors.join("; ")));
+        }
+        saved.ok_or_else(|| format!("Tim {name} hilang saat dibuat"))
+    }
+
+    /// Releases every lease of the live members (assistant slots too), closes the team's
+    /// space and each assistant's space (a failing close is ignored), retires everyone and
+    /// marks the team closed. The results folder stays.
+    pub async fn close_team(self: &Arc<Self>, session: &str, name: &str) -> Result<(), String> {
+        let team = self
+            .lock()
+            .live()
+            .find(|t| t.session == session && t.name == name)
+            .cloned()
+            .ok_or_else(|| format!("Tim {name} tidak ditemukan"))?;
+        let mut spaces = vec![team.workspace_id.clone()];
+        for m in team.members.iter().filter(|m| m.state != MemberState::Retired) {
+            self.gate.release_holder(&LeaseHolder { session: session.to_string(), pane: m.pane.clone() }, true);
+            if m.role == Role::Assistant && !spaces.contains(&m.workspace_id) {
+                spaces.push(m.workspace_id.clone());
+            }
+        }
+        for ws in spaces {
+            let _ = self.api.call(session, "workspace.close", json!({ "workspace_id": ws })).await;
+        }
+        self.mutate(|f| {
+            if let Some(t) = f.teams.iter_mut().find(|t| !t.closed && t.session == session && t.name == name) {
+                t.closed = true;
+                for m in &mut t.members {
+                    m.state = MemberState::Retired;
+                }
+            }
+        })
+    }
+}
+
+/// A session name as one folder name.
+fn path_part(s: &str) -> String {
+    s.chars().map(|c| if c.is_alphanumeric() || matches!(c, '-' | '_' | '.') { c } else { '_' }).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::Value;
+    use crate::control::ReplySink;
+    use crate::gate::GateName;
+    use crate::memory::limits::Limits;
+    use crate::memory::sampler::Sample;
+    use crate::queue::launch::tests::FakeApi;
+    use crate::queue::scheduler::PaneList;
+    use crate::studio::personas::{PERSONAS, render_agent_file};
+    use crate::studio::settings::TeamSettings;
+    use tokio::sync::watch;
+
+    #[derive(Default)]
+    struct Events(Mutex<Vec<(String, Value)>>);
+    impl Emitter for Events {
+        fn emit(&self, event: &str, payload: Value) {
+            self.0.lock().unwrap().push((event.into(), payload));
+        }
+    }
+
+    #[derive(Default)]
+    struct Alerts(Mutex<Vec<(String, String)>>);
+    impl MemoryNotifier for Alerts {
+        fn alert(&self, title: &str, body: &str) {
+            self.0.lock().unwrap().push((title.into(), body.into()));
+        }
+    }
+
+    struct NoPanes(watch::Sender<u64>);
+    impl PaneSource for NoPanes {
+        fn panes(&self, _: &str) -> Option<PaneList> {
+            None
+        }
+        fn changes(&self) -> watch::Receiver<u64> {
+            self.0.subscribe()
+        }
+    }
+
+    struct Fx {
+        svc: Arc<TeamService>,
+        api: Arc<FakeApi>,
+        gate: Arc<GateService>,
+        events: Arc<Events>,
+        alerts: Arc<Alerts>,
+        studio: Arc<StudioSettings>,
+        data: tempfile::TempDir,
+        repo: tempfile::TempDir,
+        cfg: tempfile::TempDir,
+        _tx: watch::Sender<Sample>,
+    }
+
+    fn install_all(cfg: &Path) {
+        std::fs::create_dir_all(cfg.join("agents")).unwrap();
+        for p in PERSONAS {
+            std::fs::write(cfg.join("agents").join(format!("studio-{}.md", p.id)), render_agent_file(p, "inherit")).unwrap();
+        }
+    }
+
+    fn fx() -> Fx {
+        let data = tempfile::tempdir().unwrap();
+        let repo = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(repo.path().join(".git")).unwrap();
+        let cfg = tempfile::tempdir().unwrap();
+        install_all(cfg.path());
+        let studio = StudioSettings::new(data.path().to_path_buf(), None);
+        let mut s = studio.get();
+        s.enabled = true;
+        s.team_limit = 2;
+        s.project_config_dirs.insert(repo_key(repo.path()).unwrap(), cfg.path().to_string_lossy().into_owned());
+        studio.save(s).unwrap();
+        let (tx, rx) = watch::channel(Sample { at_ms: 1, avail_mb: 20000, total_mb: 32768, ..Sample::default() });
+        let events = Arc::new(Events::default());
+        let gate = GateService::with_limits(rx, events.clone(), data.path().to_path_buf(), Limits::default());
+        let api = Arc::new(FakeApi::default());
+        api.set("workspace.create", Ok(json!({"workspace": {"workspace_id": "w1"}, "root_pane": {"pane_id": "w1:p1"}})));
+        for id in ["w1:p2", "w1:p3"] {
+            api.reply("pane.split", Ok(json!({"type": "pane_info", "pane": {"pane_id": id}})));
+        }
+        let alerts = Arc::new(Alerts::default());
+        let svc = TeamService::with_clock(
+            data.path(),
+            gate.clone(),
+            api.clone(),
+            Arc::new(NoPanes(watch::Sender::new(0))),
+            studio.clone(),
+            events.clone(),
+            alerts.clone(),
+            Arc::new(|| 1000),
+        );
+        Fx { svc, api, gate, events, alerts, studio, data, repo, cfg, _tx: tx }
+    }
+
+    fn req(f: &Fx, seniors: &[&str]) -> NewTeam {
+        NewTeam {
+            kind: TeamKind::Epic,
+            epic_key: Some("toko".into()),
+            seniors: seniors.iter().map(|s| s.to_string()).collect(),
+            session: "kerja".into(),
+            cwd: f.repo.path().to_string_lossy().into_owned(),
+        }
+    }
+
+    fn set(f: &Fx, edit: impl FnOnce(&mut TeamSettings)) {
+        let mut s = f.studio.get();
+        edit(&mut s);
+        f.studio.save(s).unwrap();
+    }
+
+    fn non_prompt(api: &FakeApi) -> Vec<String> {
+        api.methods().into_iter().filter(|m| m != "agent.prompt").collect()
+    }
+
+    #[tokio::test]
+    async fn creates_epic_with_layout() {
+        let f = fx();
+        let t = f.svc.create_team(req(&f, &["senior-fe", "senior-qa"])).await.unwrap();
+        assert_eq!(t.name, "epic-toko");
+        assert_eq!(
+            non_prompt(&f.api),
+            ["workspace.create", "pane.split", "pane.split", "agent.start", "agent.start", "agent.start"]
+        );
+        let calls = f.api.calls.lock().unwrap().clone();
+        let cfg = f.cfg.path().to_string_lossy().into_owned();
+        assert_eq!(calls[0].2["label"], "epic-toko");
+        assert_eq!(calls[0].2["focus"], true);
+        assert_eq!(calls[0].2["env"], json!({"CLAUDE_CONFIG_DIR": cfg}));
+        assert_eq!(calls[1].2["target_pane_id"], "w1:p1");
+        assert_eq!(calls[1].2["direction"], "right");
+        assert_eq!(calls[1].2["env"], json!({"CLAUDE_CONFIG_DIR": cfg}));
+        assert_eq!(calls[2].2["target_pane_id"], "w1:p2");
+        assert_eq!(calls[2].2["direction"], "down");
+        // The config dir goes through `env`, never typed into the shell.
+        assert_eq!(f.api.count("pane.send_text"), 0);
+        let starts: Vec<_> = calls.iter().filter(|c| c.1 == "agent.start").map(|c| c.2["pane_id"].as_str().unwrap().to_string()).collect();
+        assert_eq!(starts.len(), 3);
+        for p in ["w1:p1", "w1:p2", "w1:p3"] {
+            assert!(starts.iter().any(|s| s == p), "{p}");
+        }
+        let prompts: Vec<_> = calls.iter().filter(|c| c.1 == "agent.prompt").map(|c| c.2["text"].as_str().unwrap().to_string()).collect();
+        assert!(prompts.contains(&"[studio from=studio persona=studio task=-] Kamu Senior FE tim epic-toko (epic). Panggil team_config() lalu tunggu tugas.".to_string()), "{prompts:?}");
+        assert!(prompts.iter().any(|p| p.contains("Kamu Orchestrator tim epic-toko (epic). Panggil team_config() lalu tunggu tugas dari user.")));
+        assert_eq!(t.members.len(), 3);
+        assert_eq!(t.members[0].role, Role::Orchestrator);
+        assert!(t.members.iter().all(|m| m.state == MemberState::Working));
+        let on_disk: TeamsFile = read_json(&f.data.path().join(TEAMS_FILE)).unwrap();
+        assert_eq!(on_disk.teams.len(), 1);
+        assert_eq!(on_disk.teams[0].members.len(), 3);
+        assert!(on_disk.teams[0].members.iter().all(|m| m.state == MemberState::Working));
+        assert!(f.events.0.lock().unwrap().iter().any(|(e, p)| e == EV_TEAMS && p["teams"][0]["name"] == "epic-toko"));
+        assert!(std::path::Path::new(&t.results_dir).is_dir());
+        assert!(t.results_dir.ends_with("teams/kerja/epic-toko"), "{}", t.results_dir);
+        assert_eq!(f.svc.view().teams.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn create_checks_in_order() {
+        let f = fx();
+        set(&f, |s| s.enabled = false);
+        let e = f.svc.create_team(req(&f, &["senior-fe"])).await.unwrap_err();
+        assert_eq!(e, "Fitur tim belum aktif di Pengaturan");
+        set(&f, |s| {
+            s.enabled = true;
+            s.personas.get_mut("orchestrator").unwrap().enabled = false;
+        });
+        assert_eq!(f.svc.create_team(req(&f, &["senior-fe"])).await.unwrap_err(), "Orchestrator dimatikan di Pengaturan");
+        set(&f, |s| s.personas.get_mut("orchestrator").unwrap().enabled = true);
+        assert_eq!(f.svc.create_team(req(&f, &["senior-xx"])).await.unwrap_err(), "Persona senior-xx bukan senior");
+        assert_eq!(f.svc.create_team(req(&f, &["fe-assistant"])).await.unwrap_err(), "Persona fe-assistant bukan senior");
+        set(&f, |s| s.personas.get_mut("senior-fe").unwrap().enabled = false);
+        assert_eq!(f.svc.create_team(req(&f, &["senior-fe"])).await.unwrap_err(), "Senior FE dimatikan di Pengaturan");
+        set(&f, |s| {
+            s.personas.get_mut("senior-fe").unwrap().enabled = true;
+            s.team_limit = 1;
+        });
+        f.svc.create_team(req(&f, &["senior-fe"])).await.unwrap();
+        let calls = f.api.calls.lock().unwrap().len();
+        let mut again = req(&f, &["senior-fe"]);
+        again.epic_key = Some("lain".into());
+        assert_eq!(f.svc.create_team(again).await.unwrap_err(), "Batas tim tercapai (1/1)");
+        assert_eq!(f.api.calls.lock().unwrap().len(), calls);
+    }
+
+    #[tokio::test]
+    async fn refusals_make_no_herdr_call() {
+        let f = fx();
+        set(&f, |s| s.enabled = false);
+        f.svc.create_team(req(&f, &["senior-fe"])).await.unwrap_err();
+        set(&f, |s| s.enabled = true);
+        let mut bad = req(&f, &["senior-fe"]);
+        bad.epic_key = Some("a/b".into());
+        assert_eq!(f.svc.create_team(bad).await.unwrap_err(), "Kunci epic hanya huruf, angka, '-'");
+        assert!(f.api.calls.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn not_installed_is_refused() {
+        let f = fx();
+        std::fs::remove_file(f.cfg.path().join("agents/studio-senior-qa.md")).unwrap();
+        let e = f.svc.create_team(req(&f, &["senior-fe", "senior-qa"])).await.unwrap_err();
+        assert!(e.contains("belum terpasang"), "{e}");
+        assert!(f.api.calls.lock().unwrap().is_empty());
+        assert!(f.svc.view().teams.is_empty());
+    }
+
+    #[tokio::test]
+    async fn failed_senior_keeps_team() {
+        let f = fx();
+        f.api.reply("agent.start", Ok(json!({})));
+        f.api.reply("agent.start", Err("boom".into()));
+        f.api.reply("agent.start", Ok(json!({})));
+        let t = f.svc.create_team(req(&f, &["senior-fe", "senior-qa"])).await.unwrap();
+        let failed: Vec<_> = t.members.iter().filter(|m| m.state == MemberState::Failed).collect();
+        assert_eq!(failed.len(), 1);
+        assert_eq!(t.members.iter().filter(|m| m.state == MemberState::Working).count(), 2);
+        let alerts = f.alerts.0.lock().unwrap();
+        assert_eq!(alerts.len(), 1);
+        assert_eq!(alerts[0].0, "Tim epic-toko dibuat");
+        assert!(alerts[0].1.starts_with("1 pane gagal: "), "{}", alerts[0].1);
+        assert!(alerts[0].1.contains("boom"));
+        drop(alerts);
+        let on_disk: TeamsFile = read_json(&f.data.path().join(TEAMS_FILE)).unwrap();
+        assert_eq!(on_disk.teams[0].members.iter().filter(|m| m.state == MemberState::Failed).count(), 1);
+    }
+
+    #[tokio::test]
+    async fn close_releases_and_closes() {
+        let f = fx();
+        let t = f.svc.create_team(req(&f, &["senior-fe"])).await.unwrap();
+        let holder = LeaseHolder { session: "kerja".into(), pane: "w9:p1".into() };
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        f.gate.lease_slot(GateName::assistant("fe").unwrap(), None, holder.clone(), 5, &out).await.unwrap();
+        let asst = Member {
+            pane: "w9:p1".into(),
+            workspace_id: "w9".into(),
+            persona: "fe-assistant".into(),
+            role: Role::Assistant,
+            field: Some("fe".into()),
+            parent: Some("w1:p2".into()),
+            task_id: Some("fe-1".into()),
+            title: None,
+            cwd: t.cwd.clone(),
+            branch: None,
+            state: MemberState::Working,
+            lease_ids: vec![],
+            created_ms: 1000,
+            reported_ms: None,
+            report_path: None,
+        };
+        f.svc.mutate(|file| file.teams[0].members.push(asst)).unwrap();
+        assert_eq!(f.gate.holder_leases(&holder).len(), 1);
+        f.api.calls.lock().unwrap().clear();
+        f.svc.close_team("kerja", "epic-toko").await.unwrap();
+        let closes: Vec<_> = f.api.calls.lock().unwrap().iter().filter(|c| c.1 == "workspace.close").map(|c| c.2["workspace_id"].as_str().unwrap().to_string()).collect();
+        assert_eq!(closes, ["w1", "w9"]);
+        assert!(f.gate.holder_leases(&holder).is_empty());
+        assert!(f.svc.view().teams.is_empty());
+        let on_disk: TeamsFile = read_json(&f.data.path().join(TEAMS_FILE)).unwrap();
+        assert!(on_disk.teams[0].closed);
+        assert!(on_disk.teams[0].members.iter().all(|m| m.state == MemberState::Retired));
+        assert!(std::path::Path::new(&t.results_dir).is_dir());
+        assert_eq!(f.svc.close_team("kerja", "epic-toko").await.unwrap_err(), "Tim epic-toko tidak ditemukan");
+    }
+
+    #[tokio::test]
+    async fn reloads_from_disk() {
+        let f = fx();
+        f.svc.create_team(req(&f, &["senior-fe"])).await.unwrap();
+        let again = TeamService::new(
+            f.data.path(),
+            f.gate.clone(),
+            f.api.clone(),
+            Arc::new(NoPanes(watch::Sender::new(0))),
+            f.studio.clone(),
+            f.events.clone(),
+            f.alerts.clone(),
+        );
+        assert_eq!(again.view().teams.len(), 1);
+    }
+}

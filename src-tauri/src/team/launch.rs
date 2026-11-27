@@ -4,12 +4,18 @@
 use crate::mcp::agents::quote_path;
 use crate::queue::launch::{HerdrApi, start_in_pane};
 use crate::studio::personas::{agent_name, is_managed, persona};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::path::Path;
 
 /// Arguments that make `claude` run as the persona and write to the team results folder.
 pub fn persona_args(persona: &str, results_dir: &str) -> Vec<String> {
     vec!["--agent".into(), agent_name(persona), "--add-dir".into(), results_dir.into()]
+}
+
+/// Pane id from a `pane.split` result (`pane.pane_id`, or a bare `pane_id`).
+pub fn new_pane_id(v: &Value) -> Result<String, String> {
+    let id = v.pointer("/pane/pane_id").or_else(|| v.get("pane_id")).and_then(Value::as_str).filter(|s| !s.is_empty());
+    id.map(str::to_string).ok_or_else(|| "pane baru tidak ditemukan di balasan herdr".to_string())
 }
 
 /// Points the pane's shell at the project's config dir (`agent.start` takes no env), by
@@ -74,6 +80,14 @@ mod tests {
         let api = FakeApi::default();
         start_persona(&api, "s", "p1", "senior-fe", "Senior FE", "/r", None, "halo").await.unwrap();
         assert_eq!(api.methods(), ["agent.start", "agent.prompt"]);
+    }
+
+    #[test]
+    fn new_pane_id_shapes() {
+        assert_eq!(new_pane_id(&json!({"type": "pane_info", "pane": {"pane_id": "w1:p2"}})).unwrap(), "w1:p2");
+        assert_eq!(new_pane_id(&json!({"pane_id": "w1:p3"})).unwrap(), "w1:p3");
+        assert!(new_pane_id(&json!({})).is_err());
+        assert!(new_pane_id(&json!({"pane": {"pane_id": ""}})).is_err());
     }
 
     #[test]

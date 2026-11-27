@@ -161,6 +161,16 @@ pub fn run() {
                 let total_mb = memory::total_ram_mb();
                 let studio = studio::state::StudioSettings::new(data_dir.clone(), total_mb);
                 app.manage(studio.clone());
+                let teams = team::service::TeamService::new(
+                    &data_dir,
+                    gate.clone(),
+                    reg.clone(),
+                    reg.clone(),
+                    studio.clone(),
+                    Arc::new(handle.clone()),
+                    reminders.clone(),
+                );
+                app.manage(teams.clone());
                 let watch = memory::MemoryWatch { rx, history };
                 app.manage(watch.clone());
                 control::spawn_server(
@@ -263,6 +273,9 @@ pub fn run() {
             commands::team_settings_get,
             commands::team_settings_save,
             commands::studio_check,
+            commands::teams_list,
+            commands::team_create,
+            commands::team_close,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
