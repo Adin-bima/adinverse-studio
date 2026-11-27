@@ -171,10 +171,14 @@ pub fn legacy_alive() -> bool {
 
 /// `prepare` with the real data dirs. `None` when the data dir cannot be resolved.
 pub fn prepare_default() -> Option<io::Result<Startup>> {
+    prepare_default_with(legacy_alive)
+}
+
+pub fn prepare_default_with(alive: impl Fn() -> bool) -> Option<io::Result<Startup>> {
     let new = crate::control::cli_data_dir()?;
     // No legacy dir resolvable: point at a sibling that never exists, which yields Fresh.
     let old = legacy_data_dir().unwrap_or_else(|| new.with_extension("legacy-none"));
-    Some(prepare(&old, &new, legacy_alive))
+    Some(prepare(&old, &new, alive))
 }
 
 pub fn migrate_dir(old: &Path, new: &Path) -> io::Result<Outcome> {

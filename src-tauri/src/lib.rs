@@ -34,8 +34,13 @@ fn notify_desktop(body: &str) {
 }
 
 fn startup_migration() {
+    // Only Linux can show the "close the old app" notification; elsewhere never wait.
+    #[cfg(target_os = "linux")]
+    let prepare = migrate::prepare_default;
+    #[cfg(not(target_os = "linux"))]
+    let prepare = || migrate::prepare_default_with(|| false);
     let result = migrate::wait_for_legacy(
-        || migrate::prepare_default().unwrap_or_else(|| Err(std::io::Error::other("folder data aplikasi tidak ditemukan"))),
+        || prepare().unwrap_or_else(|| Err(std::io::Error::other("folder data aplikasi tidak ditemukan"))),
         || notify_desktop("Herdr Shell lama masih berjalan. Tutup dulu, Adinverse Studio akan terbuka sendiri."),
         std::thread::sleep,
     );
