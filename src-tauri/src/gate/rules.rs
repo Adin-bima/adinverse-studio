@@ -1,6 +1,8 @@
 //! Pure gate rules: no I/O, no clock. Every unsure case holds, never allows.
 
+use super::names::GateName;
 use crate::memory::{Level, Limits, Sample, level};
+use std::collections::BTreeMap;
 
 const MB_PER_GB: f64 = 1024.0;
 /// Swap only counts as a cushion when at least this much is free.
@@ -10,20 +12,25 @@ const SWAP_HEADROOM_MB: u64 = 4096;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Need {
-    Heavy { expect_mb: Option<u64> },
+    Slot { gate: GateName, expect_mb: Option<u64> },
     QueueTask,
     Capacity { expect_mb: u64 },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct GateState {
-    pub heavy_in_use: u8,
+    pub in_use: BTreeMap<GateName, u8>,
     pub queue_active: u8,
     pub last_launch_ms: Option<u64>,
     pub paused: bool,
 }
 
 impl GateState {
+    /// Slots currently held on `g`; 0 when the gate is unknown.
+    pub fn in_use_of(&self, g: &GateName) -> u8 {
+        self.in_use.get(g).copied().unwrap_or(0)
+    }
+
     /// Pulls a launch stamp that lies in the future (clock moved back) down to `now_ms`, so
     /// the gap restarts from now instead of looking stuck until the clock catches up.
     pub fn clamp_clock(&mut self, now_ms: u64) {
@@ -42,8 +49,8 @@ pub enum Decision {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HoldReason {
     Level(Level),
-    /// Heavy slots all taken. `in_use` is clamped to the slot count, so it reads "n/n".
-    Slots { in_use: u8 },
+    /// Every slot of `gate` is taken. `in_use` is clamped to the slot count, so it reads "n/n".
+    Slots { gate: GateName, in_use: u8 },
     MaxActive { active: u8 },
     MinAvail { avail_mb: u64, need_mb: u64 },
     Gap { wait_s: u64 },
@@ -72,12 +79,14 @@ pub fn decide(need: &Need, s: &Sample, g: &GateState, l: &Limits, now_ms: u64) -
         return hold(HoldReason::Level(lvl));
     }
     match need {
-        Need::Heavy { expect_mb } => {
-            if g.heavy_in_use >= l.heavy_slots {
-                return hold(HoldReason::Slots { in_use: l.heavy_slots });
+        Need::Slot { gate, expect_mb } => {
+            let slots = l.slots_for(gate);
+            let used = g.in_use_of(gate);
+            if used >= slots {
+                return hold(HoldReason::Slots { gate: gate.clone(), in_use: slots });
             }
             // Slot 1 on OK/TIGHT, further slots only on OK.
-            let allowed = if g.heavy_in_use == 0 { matches!(lvl, Level::Ok | Level::Tight) } else { lvl == Level::Ok };
+            let allowed = if used == 0 { matches!(lvl, Level::Ok | Level::Tight) } else { lvl == Level::Ok };
             if !allowed {
                 return hold(HoldReason::Level(lvl));
             }
@@ -87,7 +96,7 @@ pub fn decide(need: &Need, s: &Sample, g: &GateState, l: &Limits, now_ms: u64) -
                     return hold(HoldReason::MinAvail { avail_mb: s.avail_mb, need_mb });
                 }
             }
-            Decision::Allow { slot: Some(g.heavy_in_use.saturating_add(1)) }
+            Decision::Allow { slot: Some(used.saturating_add(1)) }
         }
         Need::QueueTask => {
             if g.paused {
@@ -131,8 +140,8 @@ pub struct SwapInfo {
 
 pub fn swap_info(s: &Sample, need: &Need, l: &Limits) -> SwapInfo {
     let need_mb = match need {
-        Need::Heavy { expect_mb: Some(e) } | Need::Capacity { expect_mb: e } => *e,
-        Need::Heavy { expect_mb: None } | Need::QueueTask => l.queue_min_avail_mb,
+        Need::Slot { expect_mb: Some(e), .. } | Need::Capacity { expect_mb: e } => *e,
+        Need::Slot { expect_mb: None, .. } | Need::QueueTask => l.queue_min_avail_mb,
     };
     let fits = s.swap_free_mb >= SWAP_MIN_FREE_MB
         && s.avail_mb.saturating_add(s.swap_free_mb) >= need_mb.saturating_add(SWAP_HEADROOM_MB);
@@ -156,7 +165,7 @@ pub fn gb(mb: u64) -> String {
 pub fn reason_text(r: &HoldReason) -> String {
     match r {
         HoldReason::Level(lv) => format!("memori {}", lv.label()),
-        HoldReason::Slots { in_use } => format!("slot heavy penuh ({in_use}/{in_use})"),
+        HoldReason::Slots { gate, in_use } => format!("slot {gate} penuh ({in_use}/{in_use})"),
         HoldReason::MaxActive { active } => format!("{active} task aktif"),
         HoldReason::MinAvail { avail_mb, need_mb } => {
             format!("tersedia {}, butuh {}", gb(*avail_mb), gb(*need_mb))
@@ -178,10 +187,16 @@ mod tests {
         Sample { at_ms: 1, avail_mb: avail, total_mb: 32768, swap_free_mb: swap, ..Sample::default() }
     }
     fn gs(heavy: u8, q: u8) -> GateState {
-        GateState { heavy_in_use: heavy, queue_active: q, last_launch_ms: None, paused: false }
+        GateState { in_use: [(GateName::heavy(), heavy)].into(), queue_active: q, ..GateState::default() }
     }
     fn heavy(e: Option<u64>) -> Need {
-        Need::Heavy { expect_mb: e }
+        Need::Slot { gate: GateName::heavy(), expect_mb: e }
+    }
+    fn browser(e: Option<u64>) -> Need {
+        Need::Slot { gate: GateName::browser(), expect_mb: e }
+    }
+    fn full(gate: GateName, in_use: u8) -> HoldReason {
+        HoldReason::Slots { gate, in_use }
     }
     fn allow(slot: Option<u8>) -> Decision {
         Decision::Allow { slot }
@@ -233,12 +248,46 @@ mod tests {
         }
         assert_eq!(
             decide(&heavy(None), &sample(9000), &gs(2, 0), &l, 0),
-            hold(HoldReason::Slots { in_use: 2 })
+            hold(full(GateName::heavy(), 2))
         );
         assert_eq!(
             decide(&heavy(None), &sample(9000), &gs(5, 0), &l, 0),
-            hold(HoldReason::Slots { in_use: 2 })
+            hold(full(GateName::heavy(), 2))
         );
+    }
+
+    #[test]
+    fn browser_counts_its_own_slots() {
+        let l = Limits::default();
+        let g = GateState { in_use: [(GateName::heavy(), 2)].into(), ..GateState::default() };
+        assert_eq!(decide(&browser(None), &sample(9000), &g, &l, 0), allow(Some(1)));
+        let g = GateState { in_use: [(GateName::browser(), 4)].into(), ..GateState::default() };
+        let d = decide(&browser(None), &sample(9000), &g, &l, 0);
+        assert_eq!(d, hold(full(GateName::browser(), 4)));
+        let Decision::Hold { reason } = d else { unreachable!() };
+        assert_eq!(reason_text(&reason), "slot browser penuh (4/4)");
+    }
+
+    #[test]
+    fn zero_slot_gate_always_holds() {
+        let l = Limits { gate_slots: [("docker".to_string(), 0)].into(), ..Limits::default() };
+        let docker = GateName::parse("docker").unwrap();
+        let need = Need::Slot { gate: docker.clone(), expect_mb: None };
+        for avail in [9000, 20000] {
+            assert_eq!(decide(&need, &sample(avail), &GateState::default(), &l, 0), hold(full(docker.clone(), 0)));
+        }
+    }
+
+    #[test]
+    fn level_rule_applies_to_every_gate() {
+        let l = Limits::default();
+        let g = GateState { in_use: [(GateName::browser(), 1)].into(), ..GateState::default() };
+        assert_eq!(decide(&browser(None), &sample(7000), &g, &l, 0), hold(HoldReason::Level(Level::Tight)));
+        assert_eq!(decide(&browser(None), &sample(9000), &g, &l, 0), allow(Some(2)));
+        assert!(matches!(
+            decide(&browser(Some(6000)), &sample(9000), &GateState::default(), &l, 0),
+            Decision::Hold { reason: HoldReason::MinAvail { .. } }
+        ));
     }
 
     #[test]
@@ -309,7 +358,7 @@ mod tests {
     #[test]
     fn queue_gap_and_max_active() {
         let l = Limits::default();
-        let g = GateState { heavy_in_use: 0, queue_active: 1, last_launch_ms: Some(0), paused: false };
+        let g = GateState { queue_active: 1, last_launch_ms: Some(0), ..GateState::default() };
         let q = Need::QueueTask;
         assert_eq!(decide(&q, &sample(10000), &g, &l, 60_000), hold(HoldReason::Gap { wait_s: 60 }));
         assert_eq!(decide(&q, &sample(10000), &g, &l, 119_999), hold(HoldReason::Gap { wait_s: 1 }));
@@ -442,7 +491,7 @@ mod tests {
     #[test]
     fn reason_text_indonesian() {
         assert_eq!(reason_text(&HoldReason::MaxActive { active: 2 }), "2 task aktif");
-        assert_eq!(reason_text(&HoldReason::Slots { in_use: 2 }), "slot heavy penuh (2/2)");
+        assert_eq!(reason_text(&full(GateName::heavy(), 2)), "slot heavy penuh (2/2)");
         assert_eq!(reason_text(&HoldReason::Level(Level::Critical)), "memori CRITICAL");
         assert_eq!(reason_text(&HoldReason::Paused), "antrian dijeda");
         assert_eq!(reason_text(&HoldReason::NoSample), "memori belum terbaca");

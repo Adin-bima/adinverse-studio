@@ -152,7 +152,7 @@ fn dialog_worthy(need: &Need, r: &HoldReason, waited_ms: u64) -> bool {
     match (need, r) {
         (Need::Capacity { .. }, _) => false,
         (_, HoldReason::Level(_) | HoldReason::MinAvail { .. }) => true,
-        (Need::Heavy { .. }, HoldReason::Slots { .. }) => waited_ms >= SLOT_ASK_AFTER_MS,
+        (Need::Slot { .. }, HoldReason::Slots { .. }) => waited_ms >= SLOT_ASK_AFTER_MS,
         _ => false,
     }
 }
@@ -217,7 +217,7 @@ impl GateService {
         clock: fn() -> u64,
     ) -> Arc<Self> {
         Arc::new(Self {
-            state: Mutex::new(GateState { heavy_in_use: 0, queue_active: 0, last_launch_ms: None, paused: false }),
+            state: Mutex::new(GateState::default()),
             waiters: Mutex::new(Vec::new()),
             limits: RwLock::new(limits),
             sample,
@@ -358,7 +358,7 @@ impl GateService {
             let mut st = lock(&self.state);
             let mut book = lock(&self.slots);
             book.own.remove(&n);
-            st.heavy_in_use = book.in_use();
+            st.in_use.insert(GateName::heavy(), book.in_use());
         }
         // The command tree may still hold the slot file after the client hung up.
         self.refresh_external();
@@ -416,7 +416,7 @@ impl GateService {
             let mut ws = lock(&self.waiters);
             let mut book = lock(&self.slots);
             st.clamp_clock(now);
-            st.heavy_in_use = book.in_use();
+            st.in_use.insert(GateName::heavy(), book.in_use());
             let mut head_heavy: Option<HoldReason> = None;
             let mut head_queue: Option<HoldReason> = None;
             let mut i = 0;
@@ -426,13 +426,13 @@ impl GateService {
                 // Capacity waiters take nothing, so they never wait behind each other.
                 let mut unordered = None;
                 let ahead = match w.need {
-                    Need::Heavy { .. } => &mut head_heavy,
+                    Need::Slot { .. } => &mut head_heavy,
                     Need::QueueTask => &mut head_queue,
                     Need::Capacity { .. } => &mut unordered,
                 };
                 let grant = w.override_once || (matches!(d, Decision::Allow { .. }) && ahead.is_none());
                 if grant {
-                    let heavy = matches!(w.need, Need::Heavy { .. });
+                    let heavy = matches!(w.need, Need::Slot { .. });
                     let mut slot = None;
                     if heavy {
                         // Lowest free number; may lie above the slot count only on override.
@@ -444,11 +444,11 @@ impl GateService {
                         if slots::is_held(&self.data_dir, &GateName::heavy(), n) {
                             // Taken since the last probe: count it and decide this waiter again.
                             book.external.insert(n);
-                            st.heavy_in_use = book.in_use();
+                            st.in_use.insert(GateName::heavy(), book.in_use());
                             continue;
                         }
                         book.own.insert(n);
-                        st.heavy_in_use = book.in_use();
+                        st.in_use.insert(GateName::heavy(), book.in_use());
                         slot = Some(n);
                     }
                     let mut w = ws.remove(i);
@@ -522,7 +522,7 @@ impl GateService {
         deadline: Option<Instant>,
     ) -> Outcome {
         let (tx, mut rx) = oneshot::channel();
-        let heavy = matches!(need, Need::Heavy { .. });
+        let heavy = matches!(need, Need::Slot { .. });
         let id = format!("w{}", self.seq.fetch_add(1, Ordering::Relaxed) + 1);
         {
             let mut ws = lock(&self.waiters);
@@ -580,7 +580,7 @@ impl GateService {
 
     /// Serves `HeavyAcquire`: holds the lease until the client's connection closes.
     pub async fn serve_heavy(self: &Arc<Self>, expect_mb: Option<u64>, label: String, out: ReplySink) {
-        let Some(guard) = self.acquire(Need::Heavy { expect_mb }, label, out.clone()).await else { return };
+        let Some(guard) = self.acquire(Need::Slot { gate: GateName::heavy(), expect_mb }, label, out.clone()).await else { return };
         if out.send(Reply::Granted { slot: guard.slot.unwrap_or(1) }).await {
             out.closed().await;
         }
@@ -643,7 +643,7 @@ mod tests {
     }
 
     fn heavy() -> Need {
-        Need::Heavy { expect_mb: None }
+        Need::Slot { gate: GateName::heavy(), expect_mb: None }
     }
 
     fn waiter_ids(svc: &GateService) -> Vec<String> {
@@ -668,13 +668,13 @@ mod tests {
         let svc = f.svc.clone();
         let b = tokio::spawn(async move { svc.acquire(heavy(), "b".into(), out_b).await });
         assert_eq!(next(&mut rb).await, Reply::Waiting { reason: "memori TIGHT".into(), awaiting_user: true });
-        assert_eq!(f.svc.state().heavy_in_use, 1);
+        assert_eq!(f.svc.state().in_use_of(&GateName::heavy()), 1);
         drop(a);
         let b = b.await.unwrap().unwrap();
         assert_eq!(b.slot, Some(1));
-        assert_eq!(f.svc.state().heavy_in_use, 1);
+        assert_eq!(f.svc.state().in_use_of(&GateName::heavy()), 1);
         drop(b);
-        assert_eq!(f.svc.state().heavy_in_use, 0);
+        assert_eq!(f.svc.state().in_use_of(&GateName::heavy()), 0);
     }
 
     #[tokio::test(start_paused = true)]
@@ -706,7 +706,7 @@ mod tests {
         f.svc.answer(&id, LimitAnswer::OverrideOnce).unwrap();
         let g = h.await.unwrap().unwrap();
         assert_eq!(g.slot, Some(1));
-        assert_eq!(f.svc.state().heavy_in_use, 1);
+        assert_eq!(f.svc.state().in_use_of(&GateName::heavy()), 1);
     }
 
     struct Rec(Mutex<Vec<(String, String)>>);
@@ -782,7 +782,7 @@ mod tests {
         drop(b);
         settle().await;
         let svc = f.svc.clone();
-        let big = tokio::spawn(async move { svc.acquire(Need::Heavy { expect_mb: Some(30_000) }, "big".into(), o5).await });
+        let big = tokio::spawn(async move { svc.acquire(Need::Slot { gate: GateName::heavy(), expect_mb: Some(30_000) }, "big".into(), o5).await });
         settle().await;
         assert_eq!(reached(&f), 3, "MinAvail asks");
         c.abort();
@@ -921,7 +921,7 @@ mod tests {
         let f = fx(sample(7000));
         let (out, mut rx, _c) = ReplySink::test_pair(1);
         let svc = f.svc.clone();
-        let h = tokio::spawn(async move { svc.acquire(Need::Heavy { expect_mb: Some(4000) }, "x".into(), out).await });
+        let h = tokio::spawn(async move { svc.acquire(Need::Slot { gate: GateName::heavy(), expect_mb: Some(4000) }, "x".into(), out).await });
         assert!(matches!(next(&mut rx).await, Reply::Waiting { .. }));
         let l = Limits { heavy_margin_mb: 1000, ..Limits::default() };
         f.svc.answer(&waiter_ids(&f.svc)[0], LimitAnswer::RaiseLimits(l.clone())).unwrap();
@@ -961,11 +961,11 @@ mod tests {
         let h = tokio::spawn(async move { svc.serve_heavy(None, "x".into(), out).await });
         assert_eq!(next(&mut rx).await, Reply::Granted { slot: 1 });
         settle().await;
-        assert_eq!(f.svc.state().heavy_in_use, 1);
+        assert_eq!(f.svc.state().in_use_of(&GateName::heavy()), 1);
         assert!(!h.is_finished(), "lease held while connected");
         closed.send(true).unwrap();
         h.await.unwrap();
-        assert_eq!(f.svc.state().heavy_in_use, 0);
+        assert_eq!(f.svc.state().in_use_of(&GateName::heavy()), 0);
     }
 
     #[tokio::test(start_paused = true)]
@@ -976,7 +976,7 @@ mod tests {
         // Head needs 8000 + 4096: held; a small job behind it must not jump ahead.
         let (o1, mut r1, _c1) = ReplySink::test_pair(1);
         let svc = f.svc.clone();
-        let big = tokio::spawn(async move { svc.acquire(Need::Heavy { expect_mb: Some(8000) }, "big".into(), o1).await });
+        let big = tokio::spawn(async move { svc.acquire(Need::Slot { gate: GateName::heavy(), expect_mb: Some(8000) }, "big".into(), o1).await });
         assert!(matches!(next(&mut r1).await, Reply::Waiting { .. }));
         let (o2, mut r2, _c2) = ReplySink::test_pair(2);
         let svc = f.svc.clone();
@@ -992,9 +992,9 @@ mod tests {
         drop(a);
         let small = small.await.unwrap().unwrap();
         assert_eq!(small.slot, Some(1), "lowest free slot");
-        assert_eq!(f.svc.state().heavy_in_use, 2);
+        assert_eq!(f.svc.state().in_use_of(&GateName::heavy()), 2);
         drop((big, small));
-        assert_eq!(f.svc.state().heavy_in_use, 0);
+        assert_eq!(f.svc.state().in_use_of(&GateName::heavy()), 0);
     }
 
     #[tokio::test(start_paused = true)]
@@ -1026,7 +1026,7 @@ mod tests {
         let (out, mut rx, _c) = ReplySink::test_pair(3);
         f.svc.serve_capacity(2000, 5, out).await;
         assert_eq!(next(&mut rx).await, Reply::Granted { slot: 0 });
-        assert_eq!(f.svc.state().heavy_in_use, 0);
+        assert_eq!(f.svc.state().in_use_of(&GateName::heavy()), 0);
     }
 
     #[tokio::test(start_paused = true)]
@@ -1055,7 +1055,7 @@ mod tests {
         assert_eq!(next(&mut rx).await, Reply::Waiting { reason: "antrian dijeda".into(), awaiting_user: false });
         f.svc.update_state(|g| g.paused = false);
         assert_eq!(h.await.unwrap().unwrap().slot, None);
-        assert_eq!(f.svc.state().heavy_in_use, 0);
+        assert_eq!(f.svc.state().in_use_of(&GateName::heavy()), 0);
     }
 
     #[tokio::test(start_paused = true)]
@@ -1067,7 +1067,7 @@ mod tests {
         let (o1, _r1, _c1) = ReplySink::test_pair(1);
         let a = f.svc.acquire(heavy(), "a".into(), o1).await.unwrap();
         assert_eq!(a.slot, Some(2));
-        assert_eq!(f.svc.state().heavy_in_use, 2);
+        assert_eq!(f.svc.state().in_use_of(&GateName::heavy()), 2);
         let (o2, mut r2, _c2) = ReplySink::test_pair(2);
         let svc = f.svc.clone();
         let b = tokio::spawn(async move { svc.acquire(heavy(), "b".into(), o2).await });
@@ -1093,7 +1093,7 @@ mod tests {
         let h7 = slots::try_lock_slot(f._dir.path(), &GateName::heavy(), 7).unwrap().unwrap();
         f.svc.refresh_external();
         f.svc.pump();
-        assert_eq!(f.svc.state().heavy_in_use, 3);
+        assert_eq!(f.svc.state().in_use_of(&GateName::heavy()), 3);
         drop((held, h7, a));
     }
 

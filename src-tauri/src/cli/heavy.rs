@@ -203,7 +203,7 @@ async fn local_acquire(
     sampler: &mut LocalSampler,
     printer: &mut Printer,
 ) -> io::Result<(u8, File)> {
-    let need = Need::Heavy { expect_mb };
+    let need = Need::Slot { gate: GateName::heavy(), expect_mb };
     let mut cache = LimitsCache::default();
     loop {
         let limits = cache.get(dir);
@@ -218,10 +218,8 @@ async fn local_acquire(
             }
         }
         let g = GateState {
-            heavy_in_use: u8::try_from(held.len()).unwrap_or(u8::MAX),
-            queue_active: 0,
-            last_launch_ms: None,
-            paused: false,
+            in_use: [(GateName::heavy(), u8::try_from(held.len()).unwrap_or(u8::MAX))].into(),
+            ..GateState::default()
         };
         let s = sampler.sample(&limits);
         match decide(&need, &s, &g, &limits, s.at_ms) {
@@ -627,7 +625,7 @@ mod tests {
             assert!(t.elapsed() < Duration::from_secs(5));
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        assert_eq!(gate.state().heavy_in_use, 1);
+        assert_eq!(gate.state().in_use_of(&GateName::heavy()), 1);
         // The CLI holds the granted slot's file, so a local gate (GUI quit) sees it too.
         assert!(try_lock_slot(dir.path(), &GateName::heavy(), 1).unwrap().is_none());
         assert!(slots::is_held(dir.path(), &GateName::heavy(), 1));
@@ -638,7 +636,7 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         let t = std::time::Instant::now();
-        while gate.state().heavy_in_use != 0 {
+        while gate.state().in_use_of(&GateName::heavy()) != 0 {
             assert!(t.elapsed() < Duration::from_secs(5), "lease not released");
             tokio::time::sleep(Duration::from_millis(10)).await;
         }

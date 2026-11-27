@@ -273,7 +273,7 @@ pub async fn wait_for_capacity(expect_mb: u64, timeout_s: u64, ctx: &McpCtx) -> 
     let mut sampler = LocalSampler::new(ctx.fake_avail_mb);
     let mut cache = LimitsCache::default();
     let need = Need::Capacity { expect_mb };
-    let g = GateState { heavy_in_use: 0, queue_active: 0, last_launch_ms: None, paused: false };
+    let g = GateState::default();
     loop {
         let limits = cache.get(&ctx.data_dir);
         let s = sampler.sample(&limits);

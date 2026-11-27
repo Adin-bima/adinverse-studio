@@ -304,13 +304,13 @@ async fn heavy_lease_released_on_client_disconnect() {
         request(&mut b, &acquire).await.unwrap(),
         Reply::Waiting { reason: "slot heavy penuh (1/1)".into(), awaiting_user: false }
     );
-    assert_eq!(gate.state().heavy_in_use, 1);
+    assert_eq!(gate.state().in_use_of(&crate::gate::GateName::heavy()), 1);
     drop(a);
     assert_eq!(next_reply(&mut b).await.unwrap(), Reply::Granted { slot: 1 });
-    assert_eq!(gate.state().heavy_in_use, 1);
+    assert_eq!(gate.state().in_use_of(&crate::gate::GateName::heavy()), 1);
     drop(b);
     let t = Instant::now();
-    while gate.state().heavy_in_use != 0 {
+    while gate.state().in_use_of(&crate::gate::GateName::heavy()) != 0 {
         assert!(t.elapsed() < Duration::from_secs(5), "lease not released");
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
