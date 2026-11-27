@@ -262,6 +262,9 @@ pub fn run() {
             commands::ui_state,
             commands::mcp_agents_detect,
             commands::mcp_agents_apply,
+            commands::team_settings_get,
+            commands::team_settings_save,
+            commands::studio_check,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

@@ -83,17 +83,21 @@ fn unreadable(path: &Path, reason: &str) -> ProjectLayer {
 }
 
 pub fn load_layer(cwd: &Path, s: &TeamSettings) -> Option<ProjectLayer> {
-    let path = find_studio(cwd, s)?;
-    let size = match std::fs::metadata(&path) {
+    Some(load_file(&find_studio(cwd, s)?))
+}
+
+/// Reads and parses one STUDIO.md; a file that cannot be read becomes a layer with an error.
+pub fn load_file(path: &Path) -> ProjectLayer {
+    let size = match std::fs::metadata(path) {
         Ok(m) => m.len(),
-        Err(e) => return Some(unreadable(&path, &e.to_string())),
+        Err(e) => return unreadable(path, &e.to_string()),
     };
     if size > MAX_STUDIO_BYTES {
-        return Some(unreadable(&path, "ukuran melebihi 256 KB"));
+        return unreadable(path, "ukuran melebihi 256 KB");
     }
-    match std::fs::read_to_string(&path) {
-        Ok(text) => Some(parse_studio(&text, &path)),
-        Err(e) => Some(unreadable(&path, &e.to_string())),
+    match std::fs::read_to_string(path) {
+        Ok(text) => parse_studio(&text, path),
+        Err(e) => unreadable(path, &e.to_string()),
     }
 }
 

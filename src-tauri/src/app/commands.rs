@@ -563,6 +563,173 @@ pub async fn limits_set(gate: Gate<'_>, l: crate::memory::Limits) -> Result<(), 
     gate_blocking(&gate, move |g| g.set_limits(l)).await
 }
 
+/// Gate limits after a team save: heavy/browser slots and the assistant gates; every other
+/// gate key stays as it was.
+pub(crate) fn limits_with_team(
+    mut l: crate::memory::Limits,
+    s: &crate::studio::settings::TeamSettings,
+    heavy: u8,
+    browser: u8,
+) -> crate::memory::Limits {
+    l.heavy_slots = heavy;
+    l.browser_slots = browser;
+    crate::studio::settings::apply_to_limits(s, &mut l);
+    l
+}
+
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonaRow {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub role: crate::studio::personas::Role,
+    pub field: Option<&'static str>,
+    pub senior: Option<&'static str>,
+}
+
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TeamSettingsView {
+    pub settings: crate::studio::settings::TeamSettings,
+    pub heavy_slots: u8,
+    pub browser_slots: u8,
+    pub total_mb: Option<u64>,
+    pub nominal_gb: Option<u64>,
+    pub suggested: crate::studio::settings::Preset,
+    pub presets: std::collections::BTreeMap<String, crate::studio::settings::PresetValues>,
+    pub config_dirs: Vec<crate::studio::config_dirs::ConfigDir>,
+    pub personas: Vec<PersonaRow>,
+}
+
+type Studio<'a> = State<'a, Arc<crate::studio::state::StudioSettings>>;
+
+fn team_view(studio: &crate::studio::state::StudioSettings, limits: &crate::memory::Limits) -> Result<TeamSettingsView, String> {
+    use crate::studio::settings::{Preset, preset_for_ram, preset_values, nominal_gb};
+    let home = dirs::home_dir().ok_or("folder home tidak ditemukan")?;
+    let settings = studio.get();
+    let total_mb = studio.total_mb();
+    let config_dirs = crate::studio::config_dirs::detect_config_dirs(
+        &home,
+        &crate::studio::config_dirs::env_config_dirs(),
+        &settings.config_dirs,
+    );
+    Ok(TeamSettingsView {
+        settings,
+        heavy_slots: limits.heavy_slots,
+        browser_slots: limits.browser_slots,
+        total_mb,
+        nominal_gb: total_mb.map(nominal_gb),
+        suggested: total_mb.map_or(Preset::Sedang, preset_for_ram),
+        presets: [("ringan", Preset::Ringan), ("sedang", Preset::Sedang), ("kuat", Preset::Kuat)]
+            .into_iter()
+            .map(|(k, p)| (k.to_string(), preset_values(p)))
+            .collect(),
+        config_dirs,
+        personas: crate::studio::personas::PERSONAS
+            .iter()
+            .map(|p| PersonaRow { id: p.id, label: p.label, role: p.role, field: p.field, senior: p.senior })
+            .collect(),
+    })
+}
+
+#[tauri::command]
+pub async fn team_settings_get(studio: Studio<'_>, gate: Gate<'_>) -> Result<TeamSettingsView, String> {
+    let (st, limits) = (studio.inner().clone(), gate.limits());
+    // Detecting config dirs reads the login environment (spawns the shell).
+    tokio::task::spawn_blocking(move || team_view(&st, &limits)).await.map_err(|e| e.to_string())?
+}
+
+/// Validates everything first (nothing is written on error), then saves limits and
+/// `team.json` and installs or cleans the selected config dirs.
+#[tauri::command]
+pub async fn team_settings_save(
+    studio: Studio<'_>,
+    gate: Gate<'_>,
+    settings: crate::studio::settings::TeamSettings,
+    heavy_slots: u8,
+    browser_slots: u8,
+) -> Result<crate::studio::apply::InstallReport, String> {
+    let (st, g) = (studio.inner().clone(), gate.inner().clone());
+    tokio::task::spawn_blocking(move || -> Result<_, String> {
+        settings.validate()?;
+        let next = limits_with_team(g.limits(), &settings, heavy_slots, browser_slots);
+        // Bounds are checked again inside `set_limits`; checking here keeps a bad slot count
+        // from leaving team.json half written.
+        next.validate(st.total_mb())?;
+        g.set_limits(next)?;
+        st.save(settings.clone())?;
+        let home = dirs::home_dir().ok_or("folder home tidak ditemukan")?;
+        let dirs = crate::studio::config_dirs::detect_config_dirs(
+            &home,
+            &crate::studio::config_dirs::env_config_dirs(),
+            &settings.config_dirs,
+        );
+        let (cli, mcp_err) = match crate::mcp::mcp_command_path() {
+            Ok(c) => (c.path, None),
+            Err(e) => {
+                let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+                (exe.with_file_name(if cfg!(windows) { "adinverse-studio-cli.exe" } else { "adinverse-studio-cli" }), Some(e))
+            }
+        };
+        let runner = crate::mcp::agents::SystemRunner::new(home.clone());
+        let ctx = crate::mcp::agents::Ctx::new(
+            home.clone(),
+            &runner,
+            cli.clone(),
+            std::time::Instant::now() + crate::mcp::agents::APPLY_TIMEOUT,
+        );
+        let mcp = |dir: &std::path::Path, install: bool| match &mcp_err {
+            Some(e) => Err(e.clone()),
+            None => crate::mcp::agents::apply_claude_in_dir(dir, &ctx, install),
+        };
+        Ok(crate::studio::apply::apply_all(&home, &cli, &settings, &dirs, &mcp))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StudioCheck {
+    pub path: Option<String>,
+    pub errors: Vec<String>,
+    pub warnings: Vec<String>,
+}
+
+/// An empty or missing `path` searches from `repo`; no file found gives `path: None`.
+pub(crate) fn studio_check_for(
+    repo: &std::path::Path,
+    path: Option<&str>,
+    s: &crate::studio::settings::TeamSettings,
+) -> Result<StudioCheck, String> {
+    use crate::studio::layer;
+    let layer = match path.map(str::trim).filter(|p| !p.is_empty()) {
+        Some(p) => {
+            let p = std::path::Path::new(p);
+            if !p.is_absolute() {
+                return Err("Path project harus absolut".into());
+            }
+            if !p.is_file() {
+                return Err(format!("{} bukan file", p.display()));
+            }
+            Some(layer::load_file(p))
+        }
+        None => layer::load_layer(repo, s),
+    };
+    Ok(match layer {
+        Some(l) => StudioCheck { path: Some(l.path.display().to_string()), errors: l.errors, warnings: l.warnings },
+        None => StudioCheck { path: None, errors: Vec::new(), warnings: Vec::new() },
+    })
+}
+
+#[tauri::command]
+pub async fn studio_check(studio: Studio<'_>, repo: String, path: Option<String>) -> Result<StudioCheck, String> {
+    let s = studio.get();
+    tokio::task::spawn_blocking(move || studio_check_for(std::path::Path::new(repo.trim()), path.as_deref(), &s))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 type Queue<'a> = State<'a, Arc<crate::queue::scheduler::QueueService>>;
 
 /// Off the async runtime: the queue file is locked while it is read or written.
@@ -677,4 +844,41 @@ pub fn set_smooth_scroll(app: tauri::AppHandle, enabled: bool) {
 #[tauri::command]
 pub fn tray_render_mode(app: tauri::AppHandle, mode: String) {
     super::tray::set_render_checked(&app, super::render::RenderMode::parse(&mode));
+}
+
+#[cfg(test)]
+mod team_tests {
+    use super::*;
+    use crate::memory::Limits;
+    use crate::studio::settings::TeamSettings;
+
+    #[test]
+    fn limits_with_team_fills_slots_and_keeps_other_gates() {
+        let mut l = Limits::default();
+        l.gate_slots.insert("docker".into(), 1);
+        l.gate_slots.insert("assistant:fe".into(), 9);
+        let mut s = TeamSettings::default_for(None);
+        s.assistant_limits.insert("fe".into(), 4);
+        s.total_assistants = 7;
+        let got = limits_with_team(l, &s, 3, 5);
+        assert_eq!((got.heavy_slots, got.browser_slots), (3, 5));
+        assert_eq!(got.gate_slots["assistant:fe"], 4);
+        assert_eq!(got.gate_slots["assistant:total"], 7);
+        assert_eq!(got.gate_slots["docker"], 1);
+        assert_eq!(got.ok_mb, Limits::default().ok_mb);
+    }
+
+    #[test]
+    fn studio_check_reads_explicit_path_and_reports_missing() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("STUDIO.md");
+        std::fs::write(&f, "---\nversion: 1\n---\n## Definisi selesai\nok\n").unwrap();
+        let s = TeamSettings::default();
+        let r = studio_check_for(d.path(), Some(f.to_str().unwrap()), &s).unwrap();
+        assert_eq!(r.path.as_deref(), Some(f.to_str().unwrap()));
+        assert!(r.errors.is_empty());
+        let miss = d.path().join("nope.md");
+        assert!(studio_check_for(d.path(), Some(miss.to_str().unwrap()), &s).is_err());
+        assert!(studio_check_for(d.path(), Some("relatif/STUDIO.md"), &s).is_err());
+    }
 }

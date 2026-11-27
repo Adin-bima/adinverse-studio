@@ -206,6 +206,70 @@ export const onMcpInstallOpen = (cb: () => void): Promise<UnlistenFn> =>
 	listen('mcp-install-open', () => cb());
 export const mcpAgentsDetect = () => invoke<McpAgents>('mcp_agents_detect');
 export const mcpAgentsApply = (changes: Change[]) => invoke<ChangeResult[]>('mcp_agents_apply', { changes });
+
+export type PersonaSetting = { enabled: boolean; model: string };
+export type ConfigDirSetting = { path: string; selected: boolean };
+export type TeamSettings = {
+	version: number;
+	enabled: boolean;
+	personas: Record<string, PersonaSetting>;
+	assistantLimits: Record<string, number>;
+	totalAssistants: number;
+	teamLimit: number;
+	manualSeniors: boolean;
+	configDirs: ConfigDirSetting[];
+	/** Keyed by main checkout path. */
+	projectFiles: Record<string, string>;
+	projectConfigDirs: Record<string, string>;
+};
+export type ConfigDir = {
+	path: string;
+	label: string;
+	exists: boolean;
+	source: 'default' | 'env' | 'found' | 'saved';
+	selected: boolean;
+};
+export type PresetValues = {
+	teamLimit: number;
+	assistantLimits: Record<string, number>;
+	totalAssistants: number;
+	heavySlots: number;
+	browserSlots: number;
+	manualSeniors: boolean;
+};
+export type PersonaRow = {
+	id: string;
+	label: string;
+	role: 'orchestrator' | 'senior' | 'assistant';
+	field: string | null;
+	senior: string | null;
+};
+export type TeamSettingsView = {
+	settings: TeamSettings;
+	heavySlots: number;
+	browserSlots: number;
+	totalMb: number | null;
+	nominalGb: number | null;
+	suggested: 'ringan' | 'sedang' | 'kuat';
+	presets: Record<string, PresetValues>;
+	configDirs: ConfigDir[];
+	personas: PersonaRow[];
+};
+export type InstallItem = {
+	dir: string;
+	file: string;
+	action: 'written' | 'removed' | 'unchanged' | 'foreign' | 'failed';
+	message: string | null;
+};
+export type InstallReport = { items: InstallItem[] };
+export type StudioCheck = { path: string | null; errors: string[]; warnings: string[] };
+
+export const teamSettingsGet = () => invoke<TeamSettingsView>('team_settings_get');
+export const teamSettingsSave = (settings: TeamSettings, heavySlots: number, browserSlots: number) =>
+	invoke<InstallReport>('team_settings_save', { settings, heavySlots, browserSlots });
+/** An empty `path` searches from `repo`. */
+export const studioCheck = (repo: string, path: string) =>
+	invoke<StudioCheck>('studio_check', { repo, path: path.trim() === '' ? null : path });
 export const onOpenSettings = (cb: () => void): Promise<UnlistenFn> => listen('open-settings', () => cb());
 export const onRenderModePick = (cb: (mode: string) => void): Promise<UnlistenFn> =>
 	listen<string>('render-mode-pick', (e) => cb(e.payload));
