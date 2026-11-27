@@ -73,6 +73,8 @@ export type Persisted = {
 	terminalRenderer: string;
 	/** Linux: WebKit animated wheel scrolling. */
 	smoothScroll: boolean;
+	/** Viewer editor: run the project's Prettier before each save. */
+	formatOnSave: boolean;
 };
 
 export type LiveStatus = 'connecting' | 'running' | 'stopped' | 'error';
@@ -212,6 +214,11 @@ export const fsListDir = (root: string, rel: string, showIgnored: boolean) =>
 	invoke<FsEntry[]>('fs_list_dir', { root, rel, showIgnored });
 export const fsGitStatus = (root: string) => invoke<Record<string, GitMark>>('fs_git_status', { root });
 export const fsRead = (root: string, rel: string) => invoke<FileContent>('fs_read', { root, rel });
+/** `base` is the text the edit started from; a file changed since then comes back as a conflict (unless `force`). */
+export const fsWrite = (root: string, rel: string, text: string, base: string, force = false) =>
+	invoke<{ kind: 'saved' } | { kind: 'conflict'; disk: string }>('fs_write', { root, rel, text, base, force });
+export const prettierAvailable = (root: string, rel: string) => invoke<boolean>('prettier_available', { root, rel });
+export const prettierFormat = (root: string, rel: string, text: string) => invoke<string>('prettier_format', { root, rel, text });
 /** Size and mtime per path, null when not a file inside the root; at most 64 paths. */
 export const fsMeta = (root: string, rels: string[]) =>
 	invoke<({ size: number; mtime: string } | null)[]>('fs_meta', { root, rels });

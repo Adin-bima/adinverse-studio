@@ -1,13 +1,15 @@
 <script lang="ts">
 	import { onDestroy, onMount, tick, untrack } from 'svelte';
 	import { viewerZoom } from '../lib/zoom';
-	import { Compartment, EditorState } from '@codemirror/state';
+	import { Compartment, EditorState, Text } from '@codemirror/state';
 	import { EditorView } from '@codemirror/view';
 	import { get } from 'svelte/store';
-	import { pendingJump } from '../lib/stores';
-	import { errorText, fsRead, onFileChanged } from '../lib/api';
+	import { pendingJump, prefs } from '../lib/stores';
+	import { errorText, fsRead, fsWrite, onFileChanged, prettierAvailable, prettierFormat } from '../lib/api';
+	import { editKey, edits, endEdit, markDirty, stashDraft, takeDraft } from '../lib/edit-session';
+	import { toast } from '../lib/toast';
 	import { coalesced, fileChangeHandler } from '../lib/coalesce';
-	import { loadLanguage, readOnlyExtensions, sentChanged, setSelectedLines } from '../lib/cm-setup';
+	import { loadLanguage, modeExtensions, sentChanged, setSelectedLines, viewerExtensions } from '../lib/cm-setup';
 	import { normalizeEol, textChange } from '../lib/text-diff';
 	import type { FileContent } from '../lib/types';
 	import BinaryInfo from './BinaryInfo.svelte';
@@ -19,7 +21,8 @@
 		scroll,
 		sent,
 		onScroll,
-		onSelect
+		onSelect,
+		onEditInfo
 	}: {
 		root: string;
 		rel: string;
@@ -27,6 +30,8 @@
 		sent: [number, number][];
 		onScroll: (top: number) => void;
 		onSelect: (range: [number, number] | null) => void;
+		/** Whether this file can be edited (whole text) and has a project Prettier. */
+		onEditInfo?: (info: { editable: boolean; prettier: boolean }) => void;
 	} = $props();
 
 	let host: HTMLDivElement | undefined = $state();
@@ -36,6 +41,142 @@
 	let failure = $state('');
 	let sentNow: [number, number][] = [];
 	const lang = new Compartment();
+	const mode = new Compartment();
+	const key = untrack(() => editKey(root, rel));
+	/** Editing while this file is in `edits`; the pane's Edit button puts it there. */
+	const editing = $derived(!!$edits[key]);
+	/** Disk text (LF) the edit is based on: what a save expects to replace. */
+	let base = '';
+	let baseDoc = Text.empty;
+	let dirty = false;
+	/** Disk text (LF) that changed under unsaved edits; the banner asks what to do. */
+	let conflict = $state<string | null>(null);
+	let busy = $state(false);
+	let hasPrettier = $state(false);
+	$effect(() => {
+		const editable = content?.kind === 'text' && !content.truncated;
+		onEditInfo?.({ editable, prettier: editable && hasPrettier });
+	});
+	/** A view restored from a draft: the first load only checks the disk against its base. */
+	let restored = untrack(() => takeDraft(key));
+
+	function setBase(text: string) {
+		base = text;
+		baseDoc = Text.of(text.split('\n'));
+		syncDirty();
+	}
+
+	function syncDirty() {
+		const d = !!view && !view.state.doc.eq(baseDoc);
+		if (d === dirty) return;
+		dirty = d;
+		markDirty(key, d);
+	}
+
+	const editOpts = { onSave: () => void save(), onFormat: () => void format() };
+
+	$effect(() => {
+		const on = editing;
+		untrack(() => {
+			if (!view) return;
+			view.dispatch({ effects: mode.reconfigure(modeExtensions(on ? editOpts : null)) });
+			if (on) {
+				checkEditable();
+				view.focus();
+			} else if (dirty || conflict !== null) {
+				// Leaving edit mode drops unsaved changes (the pane confirms first).
+				conflict = null;
+				replaceDoc(base);
+			}
+		});
+	});
+
+	/** Truncated files cannot be saved whole, so they never enter edit mode. */
+	function checkEditable() {
+		if (content?.kind === 'text' && content.truncated) {
+			toast('File lebih dari 5 MB tidak bisa diedit');
+			endEdit(key);
+			return;
+		}
+		checkPrettier();
+	}
+
+	function checkPrettier() {
+		void prettierAvailable(root, rel).then(
+			(v) => !dead && (hasPrettier = v),
+			() => !dead && (hasPrettier = false)
+		);
+	}
+
+	function replaceDoc(text: string) {
+		if (!view) return;
+		const ch = textChange(view.state.doc.toString(), text);
+		if (ch) view.dispatch({ changes: ch });
+		syncDirty();
+	}
+
+	/** Formats the editor text with the project's Prettier; false when it failed. */
+	export async function format(): Promise<boolean> {
+		if (!view || !editing || busy) return false;
+		const before = view.state.doc.toString();
+		busy = true;
+		try {
+			const out = normalizeEol(await prettierFormat(root, rel, before));
+			if (dead || !view) return false;
+			// Typing during the run wins over the formatted text.
+			if (view.state.doc.toString() !== before) return false;
+			replaceDoc(out);
+			return true;
+		} catch (e) {
+			if (!dead) toast(`Format gagal: ${errorText(e)}`);
+			return false;
+		} finally {
+			busy = false;
+		}
+	}
+
+	export async function save(force = false): Promise<void> {
+		if (!view || !editing || busy) return;
+		if ($prefs.formatOnSave && hasPrettier) await format();
+		if (!view || dead || busy) return;
+		const text = view.state.doc.toString();
+		busy = true;
+		try {
+			const r = await fsWrite(root, rel, text, base, force);
+			if (dead) return;
+			if (r.kind === 'conflict') {
+				conflict = normalizeEol(r.disk);
+				return;
+			}
+			conflict = null;
+			setBase(text);
+			toast('Tersimpan');
+		} catch (e) {
+			if (!dead) toast(`Gagal menyimpan: ${errorText(e)}`);
+		} finally {
+			busy = false;
+		}
+	}
+
+	export function canFormat(): boolean {
+		return hasPrettier;
+	}
+
+	function takeDisk() {
+		if (conflict === null) return;
+		const disk = conflict;
+		conflict = null;
+		setBase(disk);
+		replaceDoc(disk);
+	}
+
+	function keepMine() {
+		if (conflict === null) return;
+		const disk = conflict;
+		conflict = null;
+		setBase(disk);
+		void save();
+	}
 	let unlisten: (() => void) | null = null;
 	let dead = false;
 	let req = 0;
@@ -70,17 +211,28 @@
 		view = new EditorView({
 			parent: host,
 			state: EditorState.create({
-				doc: normalizeEol(text),
+				doc: restored ? restored.text : normalizeEol(text),
 				extensions: [
-					readOnlyExtensions({ onGutterSelect: (r) => onSelect(r), sent: () => sentNow, onTextSelect: (r) => {
+					viewerExtensions({ onGutterSelect: (r) => onSelect(r), sent: () => sentNow, onTextSelect: (r) => {
 							onSelect(r);
 							// A collapsed selection also drops the gutter highlight (not allowed inside an update).
 							if (!r) queueMicrotask(() => view?.dispatch({ effects: setSelectedLines.of(null) }));
 						} }),
-					lang.of([])
+					lang.of([]),
+					mode.of(modeExtensions(editing ? editOpts : null)),
+					EditorView.updateListener.of((u) => {
+						if (u.docChanged) syncDirty();
+					})
 				]
 			})
 		});
+		const disk = normalizeEol(text);
+		setBase(restored ? restored.base : disk);
+		// A restored draft whose file moved on meanwhile: ask before anything is overwritten.
+		if (restored && disk !== restored.base) conflict = disk;
+		restored = null;
+		if (editing) checkEditable();
+		else checkPrettier();
 		// The host is `hidden` until content renders; scroll only once it has layout.
 		tick().then(() => {
 			if (view && !dead) {
@@ -112,8 +264,17 @@
 				ensureView(c.text);
 				return;
 			}
+			const disk = normalizeEol(c.text);
+			if (dirty) {
+				// Unsaved edits: never overwrite them; ask when the disk moved away from their base.
+				if (disk !== base) conflict = disk;
+				return;
+			}
+			if (disk === base && conflict === null) return;
+			conflict = null;
+			setBase(disk);
 			const cur = view.state.doc.toString();
-			const ch = textChange(cur, normalizeEol(c.text));
+			const ch = textChange(cur, disk);
 			if (!ch) return;
 			const top = view.scrollDOM.scrollTop;
 			// Anchor on the top visible line so edits above it do not make the page jump.
@@ -126,6 +287,7 @@
 			const line = doc.line(Math.min(topLine, doc.lines));
 			const after = view.lineBlockAt(line.from);
 			view.scrollDOM.scrollTop = after.top + pad + offset;
+			syncDirty();
 		} catch (e) {
 			if (dead) return;
 			if (mine !== req) return;
@@ -185,6 +347,7 @@
 	onDestroy(() => {
 		dead = true;
 		unlisten?.();
+		if (view && editing && dirty) stashDraft(key, { base, text: view.state.doc.toString() });
 		if (view) onScroll(view.scrollDOM.scrollTop);
 		view?.destroy();
 		view = null;
@@ -203,6 +366,13 @@
 	{/if}
 	{#if removed}
 		<p class="banner warn" role="status">File dihapus dari disk</p>
+	{/if}
+	{#if conflict !== null}
+		<div class="banner warn conflict" role="alert">
+			<span>File berubah di disk sejak mulai diedit.</span>
+			<button onclick={takeDisk}>Pakai versi disk</button>
+			<button onclick={keepMine}>Timpa dengan editanku</button>
+		</div>
 	{/if}
 	{#if content?.kind === 'text' && content.truncated}
 		<p class="banner warn" role="status">File lebih dari 5 MB, hanya 5 MB pertama yang ditampilkan</p>
@@ -242,6 +412,25 @@
 	.banner.warn {
 		background: rgba(224, 176, 74, 0.14);
 		color: var(--warn);
+	}
+	.conflict {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+	}
+	.conflict span {
+		flex: 1;
+	}
+	.conflict button {
+		height: 22px;
+		padding: 0 8px;
+		border: 1px solid var(--line);
+		border-radius: 5px;
+		background: var(--bg);
+		color: var(--text);
+		font: inherit;
+		font-size: 12px;
+		cursor: pointer;
 	}
 	.banner.err {
 		background: rgba(224, 96, 96, 0.14);

@@ -184,6 +184,47 @@ pub async fn fs_read(reg: Reg<'_>, root: String, rel: String) -> Result<crate::f
         .map_err(|e| e.to_string())
 }
 
+/// Result of a save the disk refused because the file changed since the edit began.
+#[derive(serde::Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum WriteOutcome {
+    Saved,
+    Conflict { disk: String },
+}
+
+/// Saves editor text over a file inside an allowed root; see `fs::write::write_file`.
+#[tauri::command]
+pub async fn fs_write(reg: Reg<'_>, root: String, rel: String, text: String, base: String, force: bool) -> Result<WriteOutcome, String> {
+    let root = root_of(&reg, &root)?;
+    let r = tokio::task::spawn_blocking(move || crate::fs::write::write_file(&root, &rel, &text, &base, force))
+        .await
+        .map_err(blocking_err)?;
+    match r {
+        Ok(()) => Ok(WriteOutcome::Saved),
+        Err(crate::fs::write::WriteError::Conflict(disk)) => Ok(WriteOutcome::Conflict { disk }),
+        Err(crate::fs::write::WriteError::Fs(e)) => Err(e.to_string().replace("gagal membaca", "gagal menyimpan")),
+    }
+}
+
+/// Whether the project has its own Prettier for this file.
+#[tauri::command]
+pub async fn prettier_available(reg: Reg<'_>, root: String, rel: String) -> Result<bool, String> {
+    let root = root_of(&reg, &root)?;
+    tokio::task::spawn_blocking(move || crate::fs::prettier::available(&root, &rel)).await.map_err(blocking_err)
+}
+
+/// Formats `text` as file `rel` with the project's Prettier, in the login shell's environment.
+#[tauri::command]
+pub async fn prettier_format(reg: Reg<'_>, root: String, rel: String, text: String) -> Result<String, String> {
+    let root = root_of(&reg, &root)?;
+    tokio::task::spawn_blocking(move || {
+        let env = crate::mcp::agents::login_env();
+        crate::fs::prettier::format(&root, &rel, &text, &env)
+    })
+    .await
+    .map_err(blocking_err)?
+}
+
 /// Size and mtime per path (null when not a file inside the root); at most `MAX_META` paths.
 #[tauri::command]
 pub async fn fs_meta(reg: Reg<'_>, root: String, rels: Vec<String>) -> Result<Vec<Option<crate::fs::read::FileMeta>>, String> {

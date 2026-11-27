@@ -163,6 +163,10 @@
 			<span>Jalankan saat login</span>
 		</label>
 		{#if autostartError}<p class="error" role="alert">{autostartError}</p>{/if}
+		<label class="radio">
+			<input type="checkbox" checked={$prefs.formatOnSave === true} onchange={(e) => updatePrefs({ formatOnSave: e.currentTarget.checked })} />
+			<span>Format saat simpan<small>Jalankan Prettier milik project sebelum file di editor disimpan.</small></span>
+		</label>
 	</section>
 
 	<section aria-labelledby="{uid}-agent">

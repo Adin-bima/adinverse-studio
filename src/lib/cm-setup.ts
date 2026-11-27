@@ -1,8 +1,8 @@
-import { defaultKeymap } from '@codemirror/commands';
-import { LanguageDescription, HighlightStyle, syntaxHighlighting, type LanguageSupport } from '@codemirror/language';
+import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import { bracketMatching, indentOnInput, LanguageDescription, HighlightStyle, syntaxHighlighting, type LanguageSupport } from '@codemirror/language';
 import { languages } from '@codemirror/language-data';
 import { gotoLine, search, searchKeymap } from '@codemirror/search';
-import { EditorState, StateEffect, StateField, type Extension } from '@codemirror/state';
+import { EditorState, Prec, StateEffect, StateField, type Extension } from '@codemirror/state';
 import {
 	Decoration,
 	EditorView,
@@ -16,7 +16,7 @@ import {
 import { tags as t } from '@lezer/highlight';
 import { gutterSelect, textSelectionToLines } from './selection';
 
-export type ReadOnlyOpts = {
+export type ViewerOpts = {
 	onGutterSelect: (range: [number, number]) => void;
 	sent: () => [number, number][];
 	onTextSelect?: (range: [number, number] | null) => void;
@@ -92,14 +92,10 @@ const highlight = HighlightStyle.define([
 	{ tag: t.emphasis, fontStyle: 'italic' }
 ]);
 
-export function readOnlyExtensions(opts: ReadOnlyOpts): Extension[] {
+export function viewerExtensions(opts: ViewerOpts): Extension[] {
 	let prev: [number, number] | null = null;
 	const inSent = (line: number) => opts.sent().some(([a, b]) => line >= a && line <= b);
 	return [
-		EditorState.readOnly.of(true),
-		EditorView.editable.of(false),
-		// Non-editable content gets no tabindex from CodeMirror; without it keys never reach the editor.
-		EditorView.contentAttributes.of({ tabindex: '0' }),
 		lineNumbers({
 			domEventHandlers: {
 				mousedown(view, block, e) {
@@ -137,6 +133,35 @@ export function readOnlyExtensions(opts: ReadOnlyOpts): Extension[] {
 			opts.onTextSelect(textSelectionToLines(a.number, b.number, m.to - b.from));
 		}),
 		theme
+	];
+}
+
+export type EditOpts = { onSave: () => void; onFormat: () => void };
+
+/** The view's mode: read-only (the default viewer) or editing; swap it through a Compartment. */
+export function modeExtensions(edit: EditOpts | null): Extension[] {
+	if (!edit) {
+		return [
+			EditorState.readOnly.of(true),
+			EditorView.editable.of(false),
+			// Non-editable content gets no tabindex from CodeMirror; without it keys never reach the editor.
+			EditorView.contentAttributes.of({ tabindex: '0' })
+		];
+	}
+	const run = (f: () => void) => () => (f(), true);
+	return [
+		history(),
+		indentOnInput(),
+		bracketMatching(),
+		Prec.high(
+			keymap.of([
+				{ key: 'Mod-s', run: run(edit.onSave), preventDefault: true },
+				{ key: 'Shift-Alt-f', run: run(edit.onFormat), preventDefault: true },
+				...historyKeymap,
+				indentWithTab
+			])
+		),
+		EditorView.theme({ '.cm-content': { caretColor: 'var(--text)' }, '.cm-cursor': { borderLeftColor: 'var(--text)' } })
 	];
 }
 

@@ -29,6 +29,7 @@ describe('settings model', () => {
 		const other = settingsModel(false);
 		expect(other.map((s) => s.id)).toEqual(['tampilan', 'umum', 'agent', 'memori']);
 		expect(other[0].rows).toEqual(['ui-zoom', 'viewer-zoom', 'terminal-renderer']);
+		expect(other[1].rows).toEqual(['autostart', 'format-on-save']);
 	});
 
 	it('picks the terminal renderer', () => {

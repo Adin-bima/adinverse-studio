@@ -208,6 +208,9 @@ pub struct Persisted {
     /// Linux WebKitGTK animated wheel scrolling; off by default because it feels like lag.
     #[serde(deserialize_with = "lenient_bool")]
     pub smooth_scroll: bool,
+    /// Viewer editor: run the project's Prettier before each save.
+    #[serde(deserialize_with = "lenient_bool")]
+    pub format_on_save: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -271,6 +274,7 @@ impl Default for Persisted {
             render_mode: "default".into(),
             terminal_renderer: "auto".into(),
             smooth_scroll: false,
+            format_on_save: false,
         }
     }
 }
@@ -516,6 +520,7 @@ mod tests {
             render_mode: "cpu".into(),
             terminal_renderer: "dom".into(),
             smooth_scroll: true,
+            format_on_save: true,
         };
         save(&path, &p).unwrap();
         assert_eq!(load(&path), p);
@@ -640,6 +645,8 @@ mod tests {
         assert!(load_str(r#"{"smoothScroll":true}"#).smooth_scroll);
         assert!(!load_str(r#"{"smoothScroll":"yes"}"#).smooth_scroll);
         assert!(!load_str(r#"{"smoothScroll":null}"#).smooth_scroll);
+        assert!(!load_str("{}").format_on_save);
+        assert!(load_str(r#"{"formatOnSave":true}"#).format_on_save);
     }
 
     fn load_str(s: &str) -> Persisted {
