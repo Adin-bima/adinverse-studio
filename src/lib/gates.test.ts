@@ -24,7 +24,9 @@ const base: GateUsageView = {
 		{ gate: 'docker', inUse: 0, slots: 1 }
 	],
 	holders: [],
-	leases: []
+	leases: [],
+	waiters: [],
+	pools: []
 };
 
 describe('usageItems', () => {
