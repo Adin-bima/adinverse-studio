@@ -2,6 +2,11 @@
 
 Semua perubahan penting pada Herdr Shell dicatat di sini. Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 
+## [0.3.0-alpha.4] - 2026-11-27
+
+### Ditambahkan
+- Seret dan lepas space di sidebar untuk mengubah urutan, seperti di Jira: tekan lalu geser lebih dari 4 px. Space yang ikut dipilih (`Ctrl`/`Cmd`+klik, `Shift`+klik) diseret bersama sebagai satu blok; space yang tidak dipilih diseret sendiri. Garis penanda menunjukkan posisi jatuh, daftar bergulir otomatis di tepi atas/bawah, dan `Esc` membatalkan. Hanya di dalam grup yang sama, hanya dengan urutan "Urutan herdr", dan checkout utama tetap di atas. Urutan disimpan ke herdr (satu panggilan per lepas), jadi TUI ikut berubah.
+
 ## [0.3.0-alpha.3] - 2026-11-27
 
 ### Ditambahkan
