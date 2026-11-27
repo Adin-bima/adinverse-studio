@@ -164,7 +164,17 @@ Setiap tim punya mode, dipilih saat membuat tim dan bisa diganti kapan saja dari
 - **Daftar approval:** bagian "Agent butuh kamu" di sidebar mengelompokkan permintaan per tim; satu klik untuk setujui, tolak, atau setujui semua untuk satu tim.
 - **Jejak:** setiap tindakan yang dijalankan otomatis dicatat di folder hasil tim (waktu, pane, tindakan, ringkasan, hasil). Ringkasan harian dikirim sebagai satu notifikasi.
 - **Tanda agent auto:** setiap pane di tim full auto ditandai, supaya beda dari agent biasa: tag `AUTO` kecil di setiap item sidebar (bukan hanya di judul tim), prefiks `[auto]` di label pane herdr (`herdr pane report-metadata`), dan titik status dengan cincin putus-putus. Agent biasa tidak punya tanda apa pun.
-- **Berjalan sampai selesai:** tim full auto bekerja sendiri sampai tugas yang diberikan selesai, tanpa menunggu user di antara langkah. Definisi selesai ditulis saat tim dibuat: tim epic = semua tiket epic sudah lolos review dan QA (tindakan keluar yang tidak diizinkan masuk daftar approval); tim bugfix = antrean bug yang diberikan kosong. Setelah selesai, orchestrator mengirim satu laporan ringkas (notifikasi + file di folder hasil), tim berhenti menerima tugas, dan tandanya berubah jadi `AUTO · selesai`. Kalau buntu (gagal berulang, butuh keputusan di luar wewenang), tim tidak menebak: berhenti di langkah itu, masuk "Agent butuh kamu", dan lanjut sendiri setelah dijawab.
+- **Berjalan sampai selesai:** tim full auto bekerja sendiri sampai lingkup tugasnya habis, tanpa menunggu user di antara langkah. Lingkup dan definisi selesai dipilih saat tim dibuat:
+
+  | Lingkup | Contoh perintah | Selesai bila |
+  |---|---|---|
+  | Daftar plan | "jalankan 10 plan ini" | setiap plan sudah dieksekusi, lolos review per task dan review akhir, berurutan sesuai daftar |
+  | Satu epic | "kerjakan epic X" | setiap tiket epic sudah dikerjakan, lolos review dan QA internal, dan lolos QA perusahaan |
+  | Query tracker | "selesaikan semua tiket In Progress milik saya" | setiap tiket hasil query (diambil sekali saat mulai) sudah dikerjakan, lolos QA internal, dan **lolos QA perusahaan** (tester manusia) |
+
+- **Menunggu QA perusahaan:** setelah tiket diserahkan ke tester manusia, tiket berstatus `nunggu QA` dan tidak memakai asisten. Orchestrator mengecek status tracker berkala (default 30 menit, lewat pengingat Studio, bukan loop). Senior yang tidak punya kerja selama menunggu boleh dipensiunkan dan dibuat ulang saat dibutuhkan, dengan ringkasan konteks dari folder hasil. Tiket yang dikembalikan tester (gagal QA) otomatis jadi tugas perbaikan di tim yang sama, lalu diserahkan lagi.
+- **Syarat untuk lingkup yang melibatkan QA perusahaan:** tiket hanya bisa sampai ke tester kalau tindakan keluar terkait (`merge-shared`, `tracker-transition`, `tracker-comment`) ada di daftar izin. Kalau tidak, tim tetap jalan, tapi setiap serah terima berhenti di daftar approval.
+- **Laporan dan akhir:** setelah semua butir lingkup selesai, orchestrator mengirim satu laporan ringkas (notifikasi + file di folder hasil): per butir, hasil, commit/PR, dan status QA. Tim berhenti menerima tugas, tandanya berubah jadi `AUTO · selesai`. Kalau buntu (gagal berulang, butuh keputusan di luar wewenang), tim tidak menebak: berhenti di butir itu, masuk "Agent butuh kamu", lanjut ke butir lain yang tidak bergantung, dan kembali ke butir itu setelah dijawab.
 - **Rem darurat:** menu tim "Jeda" menghentikan pengiriman tugas baru dan menolak semua `request_approval` sampai dilanjutkan. Tim dalam mode full auto ditandai badge `AUTO` di sidebar.
 
 ### Kelas kerja yang wajib diikuti setiap persona
