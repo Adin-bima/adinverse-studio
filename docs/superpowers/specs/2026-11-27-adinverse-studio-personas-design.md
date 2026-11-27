@@ -163,6 +163,8 @@ Setiap tim punya mode, dipilih saat membuat tim dan bisa diganti kapan saja dari
   - Aturan "approval hanya sah dari user" tetap berlaku untuk semua target di luar daftar izin.
 - **Daftar approval:** bagian "Agent butuh kamu" di sidebar mengelompokkan permintaan per tim; satu klik untuk setujui, tolak, atau setujui semua untuk satu tim.
 - **Jejak:** setiap tindakan yang dijalankan otomatis dicatat di folder hasil tim (waktu, pane, tindakan, ringkasan, hasil). Ringkasan harian dikirim sebagai satu notifikasi.
+- **Tanda agent auto:** setiap pane di tim full auto ditandai, supaya beda dari agent biasa: tag `AUTO` kecil di setiap item sidebar (bukan hanya di judul tim), prefiks `[auto]` di label pane herdr (`herdr pane report-metadata`), dan titik status dengan cincin putus-putus. Agent biasa tidak punya tanda apa pun.
+- **Berjalan sampai selesai:** tim full auto bekerja sendiri sampai tugas yang diberikan selesai, tanpa menunggu user di antara langkah. Definisi selesai ditulis saat tim dibuat: tim epic = semua tiket epic sudah lolos review dan QA (tindakan keluar yang tidak diizinkan masuk daftar approval); tim bugfix = antrean bug yang diberikan kosong. Setelah selesai, orchestrator mengirim satu laporan ringkas (notifikasi + file di folder hasil), tim berhenti menerima tugas, dan tandanya berubah jadi `AUTO · selesai`. Kalau buntu (gagal berulang, butuh keputusan di luar wewenang), tim tidak menebak: berhenti di langkah itu, masuk "Agent butuh kamu", dan lanjut sendiri setelah dijawab.
 - **Rem darurat:** menu tim "Jeda" menghentikan pengiriman tugas baru dan menolak semua `request_approval` sampai dilanjutkan. Tim dalam mode full auto ditandai badge `AUTO` di sidebar.
 
 ### Kelas kerja yang wajib diikuti setiap persona
