@@ -140,6 +140,7 @@ pub fn run() {
                 let gate = gate::GateService::new(rx.clone(), Arc::new(handle.clone()), data_dir.clone());
                 gate.set_shared_limits(limits);
                 gate.set_notifier(Arc::new(app::LimitDesktopNotifier { app: handle.clone(), inbox: inbox.clone() }));
+                gate.set_pane_source(reg.clone());
                 gate.spawn_watch();
                 app.manage(gate.clone());
                 let queue = queue::scheduler::QueueService::new(&data_dir, Arc::new(handle.clone()));

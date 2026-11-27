@@ -9,6 +9,7 @@ use super::lease::{IdKind, LeaseHolder, LeaseInfo, LeaseKind};
 use super::service::lock;
 use super::{GateName, GateService, Need, Outcome, SlotGuard, slots};
 use crate::control::{Reply, ReplySink};
+use crate::queue::scheduler::PaneSource;
 use serde_json::json;
 use std::sync::Arc;
 use std::time::Duration;
@@ -197,6 +198,23 @@ impl GateService {
         lock(&self.leases).list()
     }
 
+    pub fn set_pane_source(&self, p: Arc<dyn PaneSource>) {
+        *lock(&self.pane_source) = Some(p);
+    }
+
+    /// Ends leases whose pane is no longer in its session's view (after a grace period for
+    /// new leases). Sessions the source does not know are left to the TTL.
+    pub fn reap_gone_panes(self: &Arc<Self>) {
+        let Some(source) = lock(&self.pane_source).clone() else { return };
+        let sessions = lock(&self.leases).sessions();
+        for session in sessions {
+            let Some(panes) = source.panes(&session) else { continue };
+            let ids: Vec<String> = panes.into_iter().map(|(id, _)| id).collect();
+            let gone = lock(&self.leases).release_gone(&session, &ids, self.now_ms());
+            self.free_all(gone);
+        }
+    }
+
     /// Ends leases unused for `LEASE_TTL_MS`.
     pub fn expire_leases(self: &Arc<Self>) {
         let gone = lock(&self.leases).expire(self.now_ms());
@@ -212,6 +230,8 @@ mod tests {
     use crate::gate::lease::{LeaseHolder, LeaseKind};
     use crate::gate::{GateName, GateService, slots};
     use crate::memory::{Limits, Sample};
+    use crate::model::AgentStatus;
+    use crate::queue::scheduler::PaneSource;
     use serde_json::Value;
     use std::cell::Cell;
     use std::collections::BTreeMap;
@@ -487,5 +507,82 @@ mod tests {
         assert_eq!(f.svc.release_lease_of(IdKind::Slot, "x", &h("A")).unwrap_err(), "bukan lease slot: x");
         f.svc.release_lease_of(IdKind::Slot, "s1", &h("A")).unwrap();
         assert!(f.svc.list_leases().is_empty());
+    }
+
+    struct FakePanes(Mutex<BTreeMap<String, Vec<(String, AgentStatus)>>>);
+    impl FakePanes {
+        fn with(session: &str, panes: &[&str]) -> Arc<Self> {
+            let m = BTreeMap::from([(session.to_string(), panes.iter().map(|p| (p.to_string(), AgentStatus::Idle)).collect())]);
+            Arc::new(Self(Mutex::new(m)))
+        }
+    }
+    impl PaneSource for FakePanes {
+        fn panes(&self, session: &str) -> Option<Vec<(String, AgentStatus)>> {
+            self.0.lock().unwrap().get(session).cloned()
+        }
+        fn changes(&self) -> watch::Receiver<u64> {
+            watch::channel(0).1
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn closed_pane_releases_slot_and_account() {
+        let one = Limits { browser_slots: 1, ..Limits::default() };
+        let f = fx(one.clone());
+        f.svc.set_limits(one).unwrap();
+        write_pools(&f, r#"{"pools":{"admin":["ADMIN1"]}}"#);
+        f.svc.set_pane_source(FakePanes::with("kerja", &["w1:p1"]));
+        let watch = f.svc.spawn_watch();
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        f.svc.lease_slot(GateName::browser(), None, h("w1:p2"), 120, &out).await.unwrap();
+        f.svc.lease_accounts(pools(&["admin"]), h("w1:p2"), 5, &out).await.unwrap();
+        let (ob, _rb, _cb) = ReplySink::test_pair(2);
+        let svc = f.svc.clone();
+        let waiter = tokio::spawn(async move { svc.lease_accounts(pools(&["admin"]), h("w1:p1"), 600, &ob).await });
+        settle().await;
+        assert!(!waiter.is_finished());
+        tokio::time::sleep(Duration::from_secs(31)).await;
+        f.tx.send(sample()).unwrap();
+        let got = waiter.await.unwrap().unwrap();
+        assert_eq!(got.holder, h("w1:p1"));
+        assert_eq!(ids(&f.svc), [got.id]);
+        assert!(!slots::is_held(f.dir.path(), &GateName::browser(), 1));
+        assert_eq!(browser_usage(&f.svc), (0, 1));
+        watch.abort();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn new_lease_survives_grace() {
+        let f = fx(Limits::default());
+        f.svc.set_limits(Limits::default()).unwrap();
+        f.svc.set_pane_source(FakePanes::with("kerja", &["w1:p1"]));
+        let watch = f.svc.spawn_watch();
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        f.svc.lease_slot(GateName::browser(), None, h("w1:p2"), 120, &out).await.unwrap();
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        f.tx.send(sample()).unwrap();
+        settle().await;
+        assert_eq!(ids(&f.svc), ["s1"]);
+        watch.abort();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn unattached_session_waits_for_ttl() {
+        let f = fx(Limits::default());
+        f.svc.set_limits(Limits::default()).unwrap();
+        f.svc.set_pane_source(FakePanes::with("kerja", &[]));
+        let watch = f.svc.spawn_watch();
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        let other = LeaseHolder { session: "lain".into(), pane: "w1:p2".into() };
+        f.svc.lease_slot(GateName::browser(), None, other, 120, &out).await.unwrap();
+        tokio::time::sleep(Duration::from_secs(600)).await;
+        f.tx.send(sample()).unwrap();
+        settle().await;
+        assert_eq!(ids(&f.svc), ["s1"]);
+        tokio::time::sleep(Duration::from_secs(301)).await;
+        f.tx.send(sample()).unwrap();
+        settle().await;
+        assert!(f.svc.list_leases().is_empty());
+        watch.abort();
     }
 }

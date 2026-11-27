@@ -20,6 +20,7 @@ use crate::control::server::MAX_INFLIGHT_TOTAL;
 use crate::control::{Reply, ReplySink};
 use crate::datafile::update_json;
 use crate::memory::sampler::gb_text;
+use crate::queue::scheduler::PaneSource;
 use crate::memory::{LIMITS_FILE, Limits, LimitsCache, Sample, SharedLimits};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
@@ -126,6 +127,8 @@ pub struct GateService {
     pub(super) leases: Mutex<LeaseBook<LeaseRes>>,
     /// An account lease left the book: account waiters pick again.
     pub(super) accounts_changed: Notify,
+    /// Where the panes of a session come from, to end the leases of closed panes.
+    pub(super) pane_source: Mutex<Option<Arc<dyn PaneSource>>>,
 }
 
 #[derive(Default)]
@@ -253,6 +256,7 @@ impl GateService {
             shared_limits: Mutex::new(None),
             leases: Mutex::new(LeaseBook::default()),
             accounts_changed: Notify::new(),
+            pane_source: Mutex::new(None),
         })
     }
 
@@ -289,6 +293,7 @@ impl GateService {
                     probed = Some(Instant::now());
                 }
                 svc.expire_leases();
+                svc.reap_gone_panes();
                 svc.pump();
             }
         })
