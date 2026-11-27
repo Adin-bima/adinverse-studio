@@ -133,7 +133,7 @@ impl TeamService {
 
     /// Sends now when nothing waits ahead and the recipient is `Idle`/`Done` and not just
     /// sent one; otherwise queues. Caller holds `outbox_lock`.
-    async fn push(&self, session: &str, item: Queued) -> Result<Value, String> {
+    pub(super) async fn push(&self, session: &str, item: Queued) -> Result<Value, String> {
         let key = (session.to_string(), item.to.clone());
         let empty = self.outbox.lock().unwrap_or_else(|p| p.into_inner()).queues.get(&key).is_none_or(VecDeque::is_empty);
         if empty && !self.is_held(&key) && matches!(self.pane_status(session, &item.to), AgentStatus::Idle | AgentStatus::Done) {

@@ -32,6 +32,8 @@ pub enum TeamOp {
         timeout_s: u64,
     },
     SendMessage { to: String, text: String, task: Option<String> },
+    ReportTask { status: String, summary: String, report_path: String },
+    RetireAssistant { pane: String },
 }
 
 const MAX_TASK_CHARS: usize = 4000;
@@ -70,6 +72,8 @@ impl TeamService {
                 self.spawn_assistant(&holder, AssistantReq { field, kind, title, task, cwd, branch }, timeout_s, out).await
             }
             TeamOp::SendMessage { to, text, task } => self.send_message(&holder, &to, &text, task).await,
+            TeamOp::ReportTask { status, summary, report_path } => self.report_task(&holder, &status, &summary, &report_path).await,
+            TeamOp::RetireAssistant { pane } => self.retire_assistant(&holder, &pane).await,
         }
     }
 

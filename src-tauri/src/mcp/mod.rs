@@ -487,7 +487,7 @@ mod tests {
         let names: Vec<_> = out[1]["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
         assert_eq!(
             names,
-            ["acquire_slot", "cancel_reminder", "cancel_task", "lease_account", "list_leases", "list_queue", "list_reminders", "memory_status", "notify", "queue_task", "release_account", "release_by_holder", "release_slot", "remind", "renew_lease", "send_message", "spawn_assistant", "spawn_senior", "team_config", "wait_for_capacity"]
+            ["acquire_slot", "cancel_reminder", "cancel_task", "lease_account", "list_leases", "list_queue", "list_reminders", "memory_status", "notify", "queue_task", "release_account", "release_by_holder", "release_slot", "remind", "renew_lease", "report_task", "retire_assistant", "send_message", "spawn_assistant", "spawn_senior", "team_config", "wait_for_capacity"]
         );
         assert_eq!(out[2]["error"]["code"], -32601);
         assert_eq!(out[3]["error"]["code"], -32700);

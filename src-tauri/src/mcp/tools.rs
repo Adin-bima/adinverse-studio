@@ -671,6 +671,30 @@ pub fn tool_list() -> Value {
             }
         },
         {
+            "name": "report_task",
+            "description": "Asisten: laporkan tugas selesai. Studio melepas slot heavy, slot browser, dan akun pinjamanmu (slot assistant:* tetap sampai senior memensiunkanmu), menandai tugas review, dan mengirim ringkasan + path ke senior. Tulis detail ke file laporan di folder hasil. Jawaban: {reported:true, released:<jumlah lease yang dilepas>}.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "status": { "type": "string", "enum": ["selesai", "gagal", "butuh_keputusan"], "description": "Hasil tugas" },
+                    "summary": { "type": "string", "description": "Ringkasan maks 15 baris dan 1500 karakter" },
+                    "report_path": { "type": "string", "description": "Path file laporan yang sudah ada; relatif terhadap folder hasil tugas" }
+                },
+                "required": ["status", "summary", "report_path"]
+            }
+        },
+        {
+            "name": "retire_assistant",
+            "description": "Senior pemilik: pensiunkan asisten (terima hasilnya). Melepas semua slot dan akun yang masih dipegang pane itu, termasuk slot assistant:*, dan menutup space-nya; worktree dan branch tetap. Jawaban: {retired:true}.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "pane": { "type": "string", "description": "Id pane asisten, dari spawn_assistant" }
+                },
+                "required": ["pane"]
+            }
+        },
+        {
             "name": "send_message",
             "description": "Kirim pesan ke anggota tim ini (id pane, atau id persona bila hanya satu). Studio membungkusnya dalam amplop `[studio from=<pane> persona=<id> task=<id tugas|->] <isi>`; pengirim selalu pane pemanggil. Isi maks 2000 karakter dan tidak boleh memuat `[studio `; teks panjang tulis ke file dan kirim path-nya. Pesan ditunda sampai penerima idle (tidak masuk di tengah giliran atau dialog izin): {delivered:true} bila langsung terkirim, {queued:true, position} bila menunggu.",
             "inputSchema": {
@@ -798,6 +822,24 @@ pub async fn call(name: &str, args: Value, ctx: &McpCtx) -> Result<Value, String
                 timeout_s: a.timeout_s.unwrap_or(300).clamp(1, 600),
             };
             super::team_tools::team_call(ctx, op).await
+        }
+        "report_task" => {
+            #[derive(Deserialize)]
+            struct ReportTaskArg {
+                status: String,
+                summary: String,
+                report_path: String,
+            }
+            let a = parse::<ReportTaskArg>(args)?;
+            super::team_tools::team_call(ctx, crate::team::ops::TeamOp::ReportTask { status: a.status, summary: a.summary, report_path: a.report_path }).await
+        }
+        "retire_assistant" => {
+            #[derive(Deserialize)]
+            struct RetireArg {
+                pane: String,
+            }
+            let a = parse::<RetireArg>(args)?;
+            super::team_tools::team_call(ctx, crate::team::ops::TeamOp::RetireAssistant { pane: a.pane }).await
         }
         "send_message" => {
             #[derive(Deserialize)]
@@ -956,7 +998,7 @@ mod tests {
         let names: Vec<_> = tool_list().as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
         assert_eq!(
             names,
-            ["acquire_slot", "cancel_reminder", "cancel_task", "lease_account", "list_leases", "list_queue", "list_reminders", "memory_status", "notify", "queue_task", "release_account", "release_by_holder", "release_slot", "remind", "renew_lease", "send_message", "spawn_assistant", "spawn_senior", "team_config", "wait_for_capacity"]
+            ["acquire_slot", "cancel_reminder", "cancel_task", "lease_account", "list_leases", "list_queue", "list_reminders", "memory_status", "notify", "queue_task", "release_account", "release_by_holder", "release_slot", "remind", "renew_lease", "report_task", "retire_assistant", "send_message", "spawn_assistant", "spawn_senior", "team_config", "wait_for_capacity"]
         );
     }
 
