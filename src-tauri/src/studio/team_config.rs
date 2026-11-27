@@ -72,6 +72,8 @@ pub fn team_config(
             (f.to_string(), json!(v))
         })
         .collect();
+    let assistant_modes: serde_json::Map<String, Value> =
+        ASSISTANT_FIELDS.iter().map(|f| (f.to_string(), json!(settings.assistant_mode(f).as_str()))).collect();
     let installed = settings.installed_personas();
     let personas: Vec<Value> = PERSONAS
         .iter()
@@ -98,6 +100,7 @@ pub fn team_config(
         })),
         "personas": personas,
         "assistant_limits": assistant_limits,
+        "assistant_modes": assistant_modes,
         "total_assistants": settings.total_assistants,
         "team_limit": settings.team_limit,
         "gates": [
@@ -188,5 +191,13 @@ Lolos review.
         assert_eq!(v["enabled"], false);
         assert!(v["project"].is_null());
         assert!(v["team"].is_null());
+    }
+
+    #[test]
+    fn reports_assistant_modes() {
+        let mut s = kuat();
+        s.assistant_modes.insert("fe".into(), crate::studio::settings::AssistantMode::Subagent);
+        let v = team_config(&s, &Limits::default(), None, None);
+        assert_eq!(v["assistant_modes"], json!({"fe": "subagent", "qa": "pane", "be": "pane", "product": "pane"}));
     }
 }

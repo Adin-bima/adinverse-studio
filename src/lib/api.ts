@@ -209,6 +209,7 @@ export const mcpAgentsApply = (changes: Change[]) => invoke<ChangeResult[]>('mcp
 
 export type PersonaSetting = { enabled: boolean; model: string };
 export type ConfigDirSetting = { path: string; selected: boolean };
+export type AssistantMode = 'pane' | 'subagent';
 export type TeamSettings = {
 	version: number;
 	enabled: boolean;
@@ -221,6 +222,8 @@ export type TeamSettings = {
 	/** Keyed by main checkout path. */
 	projectFiles: Record<string, string>;
 	projectConfigDirs: Record<string, string>;
+	/** Sparse: a field not listed runs as a pane. */
+	assistantModes: Record<string, AssistantMode>;
 };
 export type ConfigDir = {
 	path: string;

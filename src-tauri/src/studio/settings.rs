@@ -31,6 +31,24 @@ pub struct ConfigDirSetting {
     pub selected: bool,
 }
 
+/// How a field's assistants run: their own pane, or a subagent inside the senior's session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AssistantMode {
+    #[default]
+    Pane,
+    Subagent,
+}
+
+impl AssistantMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Pane => "pane",
+            Self::Subagent => "subagent",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct TeamSettings {
@@ -38,6 +56,8 @@ pub struct TeamSettings {
     pub enabled: bool,
     pub personas: BTreeMap<String, PersonaSetting>,
     pub assistant_limits: BTreeMap<String, u8>,
+    /// Sparse: a field not listed runs as a pane.
+    pub assistant_modes: BTreeMap<String, AssistantMode>,
     pub total_assistants: u8,
     pub team_limit: u8,
     pub manual_seniors: bool,
@@ -130,6 +150,11 @@ impl TeamSettings {
                 return Err(format!("Batas asisten {f} harus 0 sampai 10"));
             }
         }
+        for f in self.assistant_modes.keys() {
+            if !ASSISTANT_FIELDS.contains(&f.as_str()) {
+                return Err(format!("Bidang {f} tidak dikenal"));
+            }
+        }
         if self.total_assistants > 40 {
             return Err("Total asisten harus 0 sampai 40".into());
         }
@@ -164,6 +189,11 @@ impl TeamSettings {
             return 0;
         }
         self.assistant_limits.get(field).copied().unwrap_or(0)
+    }
+
+    /// A field not in the map, the designer and unknown fields run as a pane.
+    pub fn assistant_mode(&self, field: &str) -> AssistantMode {
+        self.assistant_modes.get(field).copied().unwrap_or_default()
     }
 
     pub fn installed_personas(&self) -> Vec<&'static PersonaDef> {
@@ -345,6 +375,38 @@ mod tests {
         assert_eq!(load(dir.path(), Some(15_667)), s);
         assert!(save(dir.path(), &TeamSettings { team_limit: 9, ..s }).is_err());
         std::fs::write(dir.path().join(TEAM_FILE), b"{nope").unwrap();
+        assert_eq!(load(dir.path(), Some(15_667)), TeamSettings::default_for(Some(15_667)));
+    }
+
+    #[test]
+    fn assistant_mode_default_and_validate() {
+        let s = TeamSettings::default_for(None);
+        assert_eq!(s.assistant_mode("fe"), AssistantMode::Pane);
+        let mut s = TeamSettings::default_for(None);
+        s.assistant_modes.insert("fe".into(), AssistantMode::Subagent);
+        assert_eq!(s.assistant_mode("fe"), AssistantMode::Subagent);
+        assert_eq!(s.assistant_mode("qa"), AssistantMode::Pane);
+        assert_eq!(s.assistant_mode("designer"), AssistantMode::Pane);
+        assert!(s.validate().is_ok());
+        for k in ["designer", "x"] {
+            let mut s = TeamSettings::default_for(None);
+            s.assistant_modes.insert(k.into(), AssistantMode::Subagent);
+            assert_eq!(s.validate().unwrap_err(), format!("Bidang {k} tidak dikenal"));
+        }
+    }
+
+    #[test]
+    fn assistant_modes_roundtrip() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = kuat();
+        s.assistant_modes.insert("fe".into(), AssistantMode::Subagent);
+        save(dir.path(), &s).unwrap();
+        assert_eq!(load(dir.path(), Some(15_667)), s);
+        let text = std::fs::read_to_string(dir.path().join(TEAM_FILE)).unwrap();
+        assert!(text.replace(' ', "").replace('\n', "").contains("\"assistantModes\":{\"fe\":\"subagent\"}"), "{text}");
+        let mut v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        v["assistantModes"] = serde_json::json!({"fe": "robot"});
+        std::fs::write(dir.path().join(TEAM_FILE), v.to_string()).unwrap();
         assert_eq!(load(dir.path(), Some(15_667)), TeamSettings::default_for(Some(15_667)));
     }
 }

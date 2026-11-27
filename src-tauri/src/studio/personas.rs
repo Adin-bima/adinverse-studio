@@ -14,6 +14,10 @@ pub const AGENT_PREFIX: &str = "studio-";
 pub const MODELS: [&str; 4] = ["opus", "sonnet", "haiku", "inherit"];
 
 pub const COMMON: &str = include_str!("prompts/_common.md");
+pub const ASSISTANT_SUBAGENT: &str = include_str!("prompts/_assistant_subagent.md");
+pub const SENIOR_MODES: &str = include_str!("prompts/_senior_modes.md");
+/// An assistant file is also a subagent definition; without this, a plain session could delegate to it.
+pub const SUBAGENT_DESC_PREFIX: &str = "Asisten Studio: hanya dipanggil senior Studio, bukan untuk delegasi otomatis. ";
 pub const MANAGED_MARK: &str = "<!-- adinverse-studio:managed -->";
 
 pub struct PersonaDef {
@@ -113,13 +117,20 @@ fn yaml_quote(text: &str) -> String {
 
 pub fn render_agent_file(p: &PersonaDef, model: &str) -> String {
     let model_line = if model == "inherit" { String::new() } else { format!("model: {model}\n") };
+    let (description, extra) = match p.role {
+        Role::Assistant => (format!("{SUBAGENT_DESC_PREFIX}{}", p.description), Some(ASSISTANT_SUBAGENT)),
+        Role::Senior if p.field.is_some_and(|f| !assistants_of_field(f).is_empty()) => (p.description.to_string(), Some(SENIOR_MODES)),
+        _ => (p.description.to_string(), None),
+    };
+    let extra = extra.map_or_else(String::new, |t| format!("\n\n{}", t.trim_end()));
     format!(
-        "---\nname: {}\ndescription: {}\n{}---\n{}\n{}\n\n{}\n",
+        "---\nname: {}\ndescription: {}\n{}---\n{}\n{}{}\n\n{}\n",
         agent_name(p.id),
-        yaml_quote(p.description),
+        yaml_quote(&description),
         model_line,
         MANAGED_MARK,
         p.body.trim_end(),
+        extra,
         COMMON.trim_end(),
     )
 }
@@ -268,5 +279,38 @@ mod tests {
             assert!(!has_ticket_key(&out), "{}", p.id);
             assert!(!out.to_lowercase().contains("jira"), "{}", p.id);
         }
+    }
+
+    #[test]
+    fn assistant_file_is_subagent_ready() {
+        for p in PERSONAS.iter().filter(|p| p.role == Role::Assistant) {
+            let out = render_agent_file(p, "sonnet");
+            let lines: Vec<&str> = out.lines().collect();
+            assert_eq!(lines[0], "---");
+            let close = lines.iter().skip(1).position(|l| *l == "---").unwrap() + 1;
+            let block = &lines[1..close];
+            for l in block {
+                assert!(["name: ", "description: ", "model: "].iter().any(|k| l.starts_with(k)), "{}: {l}", p.id);
+                assert!(!l.starts_with("tools:") && !l.starts_with("disallowedTools:"), "{}", p.id);
+            }
+            assert_eq!(block[0], format!("name: studio-{}", p.id));
+            let desc = block.iter().find(|l| l.starts_with("description: ")).unwrap();
+            assert!(desc.starts_with(&format!("description: \"{SUBAGENT_DESC_PREFIX}")), "{desc}");
+            assert!(out.contains("Mode: subagent") && out.contains("release_account"), "{}", p.id);
+            assert!(is_managed(&out));
+        }
+    }
+
+    #[test]
+    fn senior_explains_both_modes() {
+        for p in PERSONAS.iter().filter(|p| p.role == Role::Senior) {
+            let out = render_agent_file(p, "inherit");
+            let has = !assistants_of_field(p.field.unwrap()).is_empty();
+            for needle in ["mode:\"subagent\"", "subagent_type", "assistant_modes", "Agent"] {
+                assert_eq!(out.contains(needle), has, "{} {needle}", p.id);
+            }
+        }
+        let o = render_agent_file(persona("orchestrator").unwrap(), "inherit");
+        assert!(!o.contains("subagent_type"));
     }
 }

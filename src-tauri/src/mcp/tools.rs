@@ -725,7 +725,7 @@ pub fn tool_list() -> Value {
         },
         {
             "name": "spawn_assistant",
-            "description": "Senior: buat asisten untuk satu tugas, hanya untuk bidang senior pemanggil. Menunggu slot assistant:<bidang> (dan total); bila waktu habis atau batas project tercapai, jawabannya {spawned:false, reason}. Bila berhasil: {spawned:true, pane, task_id, results_dir}.",
+            "description": "Senior: buat asisten untuk satu tugas, hanya untuk bidang senior pemanggil. Menunggu slot assistant:<bidang> (dan total); bila waktu habis atau batas project tercapai, jawabannya {spawned:false, reason}. Bila berhasil: {spawned:true, pane, task_id, results_dir}. Bila bidang diset subagent di Pengaturan, tidak ada pane yang dibuat: panggil tool Agent dengan subagent_type dan prompt dari hasilnya.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

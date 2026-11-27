@@ -6,8 +6,9 @@ use crate::gate::GateName;
 use crate::gate::lease::LeaseInfo;
 use crate::queue::launch::created_ids;
 use crate::queue::model::valid_branch;
-use crate::studio::layer::load_layer;
-use crate::studio::personas::{PersonaDef, assistants_of_field, persona as persona_def};
+use crate::studio::layer::{config_dir_for, load_layer};
+use crate::studio::settings::AssistantMode;
+use crate::studio::personas::{PersonaDef, agent_name, assistants_of_field, persona as persona_def};
 use tokio::time::{Duration, Instant};
 use super::model::*;
 use super::service::TeamService;
@@ -294,7 +295,12 @@ impl TeamService {
         timeout_s: u64,
         out: &ReplySink,
     ) -> Result<Value, String> {
-        let CheckedAssistant { team, senior, def, field, req } = self.check_assistant(holder, req)?;
+        let checked = self.check_assistant(holder, req)?;
+        // Read now, so a change in Settings applies to the next call.
+        if self.studio.get().assistant_mode(&checked.field) == AssistantMode::Subagent {
+            return self.subagent_call(checked).await;
+        }
+        let CheckedAssistant { team, senior, def, field, req } = checked;
         let session = team.session.as_str();
         let install_dir = team.config_dir.as_deref().map(std::path::PathBuf::from).or_else(|| dirs::home_dir().map(|h| h.join(".claude")));
         if let Some(dir) = &install_dir {
@@ -434,7 +440,60 @@ impl TeamService {
                 t.members[i].state = MemberState::Working;
             }
         })?;
-        Ok(json!({ "spawned": true, "pane": pane, "task_id": id, "workspace_id": ws, "results_dir": results_dir }))
+        Ok(json!({ "spawned": true, "mode": "pane", "pane": pane, "task_id": id, "workspace_id": ws, "results_dir": results_dir }))
+    }
+
+    /// Subagent mode: no pane, lease, member or herdr call. Only a task id and a results
+    /// folder; the senior runs the assistant with its own `Agent` tool.
+    async fn subagent_call(&self, checked: CheckedAssistant) -> Result<Value, String> {
+        let CheckedAssistant { team, senior, def, field, req } = checked;
+        if req.branch.is_some() || req.cwd.is_some() {
+            return Err(format!(
+                "Mode subagent memakai folder kerja senior; kosongkan branch dan cwd, atau ubah mode asisten {field} ke Pane di Pengaturan → Tim"
+            ));
+        }
+        let settings = self.studio.get();
+        let install_dir = team
+            .config_dir
+            .as_deref()
+            .map(std::path::PathBuf::from)
+            .or_else(|| config_dir_for(std::path::Path::new(&team.cwd), &settings))
+            .or_else(|| dirs::home_dir().map(|h| h.join(".claude")));
+        if let Some(dir) = &install_dir {
+            ensure_installed(dir, def.id)?;
+        }
+        let id = {
+            let _one_at_a_time = self.create_lock.lock().await;
+            let team_name = team.name.clone();
+            let session = team.session.clone();
+            let n = self.mutate(|f| {
+                let t = f.teams.iter_mut().find(|t| !t.closed && t.session == session && t.name == team_name)?;
+                let n = t.next_task;
+                t.next_task += 1;
+                Some(n)
+            })?;
+            task_id(&field, n.ok_or("tim sudah ditutup")?)
+        };
+        let results = std::path::Path::new(&team.results_dir).join("tasks").join(&id);
+        std::fs::create_dir_all(&results).map_err(|e| format!("gagal membuat folder hasil: {e}"))?;
+        let results_dir = results.to_string_lossy().into_owned();
+        let rules = load_layer(std::path::Path::new(&team.cwd), &settings)
+            .map(|l| l.rules_for(def.id).iter().map(|p| p.to_string_lossy().into_owned()).collect::<Vec<_>>())
+            .unwrap_or_default();
+        let rules = if rules.is_empty() { "-".to_string() } else { rules.join(", ") };
+        let body = format!(
+            "{}\n\nMode: subagent\nFolder hasil: {results_dir}\nAturan project: {rules}\nSelesai: tulis laporan di folder hasil, lepas slot browser dan akun yang kamu pegang, lalu kembalikan laporan sesuai kontrak laporan sebagai jawaban akhir.",
+            req.task
+        );
+        let prompt = envelope(&senior.pane, &senior.persona, Some(&id), &body);
+        Ok(json!({
+            "spawned": false,
+            "mode": "subagent",
+            "subagent_type": agent_name(def.id),
+            "task_id": id,
+            "results_dir": results_dir,
+            "prompt": prompt,
+        }))
     }
 }
 
@@ -685,6 +744,113 @@ mod tests {
         let m = f.svc.view().teams[0].members.iter().find(|m| m.pane == "w8:p1").cloned().unwrap();
         assert_eq!(m.branch.as_deref(), Some("fe-1-perbaikan"));
         assert_eq!(m.title.as_deref(), Some("Judul"));
+    }
+
+
+    fn modes(f: &crate::team::service::tests::Fx, fields: &[&str]) {
+        set(f, |s| {
+            for k in fields {
+                s.assistant_modes.insert(k.to_string(), AssistantMode::Subagent);
+            }
+        });
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn subagent_mode_returns_agent_call() {
+        let f = fx_with(limits(1, 2));
+        modes(&f, &["fe"]);
+        fe_team(&f).await;
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        let v = f.svc.handle(holder("w1:p2"), spawn_op("rapikan form login", 5), &out).await.unwrap();
+        assert_eq!(v["spawned"], false, "{v}");
+        assert_eq!(v["mode"], "subagent");
+        assert_eq!(v["subagent_type"], "studio-fe-assistant");
+        assert_eq!(v["task_id"], "fe-1");
+        let dir = v["results_dir"].as_str().unwrap();
+        assert!(dir.ends_with("tasks/fe-1") && std::path::Path::new(dir).is_dir(), "{dir}");
+        let prompt = v["prompt"].as_str().unwrap();
+        assert!(prompt.starts_with("[studio from=w1:p2 persona=senior-fe task=fe-1] rapikan form login"), "{prompt}");
+        assert!(prompt.contains("\nMode: subagent\n") && prompt.contains(&format!("Folder hasil: {dir}")), "{prompt}");
+        for m in ["workspace.create", "worktree.create", "agent.start", "agent.prompt"] {
+            assert_eq!(f.api.count(m), 0, "{m}");
+        }
+        assert!(f.gate.list_leases().is_empty());
+        let team = &f.svc.view().teams[0];
+        assert_eq!(team.members.len(), 2);
+        assert_eq!(team.next_task, 2);
+        let saved = std::fs::read_to_string(f.data.path().join("teams.json")).unwrap();
+        assert!(saved.replace(' ', "").contains("\"nextTask\":2"), "{saved}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn subagent_mode_ignores_full_slots() {
+        let f = fx_with(limits(1, 2));
+        fe_team(&f).await;
+        pane_reply(&f, "w9", "w9:p1");
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        let first = f.svc.handle(holder("w1:p2"), spawn_op("satu", 5), &out).await.unwrap();
+        assert_eq!(first["spawned"], true, "{first}");
+        std::fs::write(f.repo.path().join("STUDIO.md"), "---\nversion: 1\nlimits: {fe: 1}\n---\n").unwrap();
+        modes(&f, &["fe"]);
+        let (out2, mut r2, _c2) = ReplySink::test_pair(2);
+        let t0 = Instant::now();
+        let v = f.svc.handle(holder("w1:p2"), spawn_op("dua", 5), &out2).await.unwrap();
+        assert_eq!(v["mode"], "subagent", "{v}");
+        assert!(t0.elapsed() < Duration::from_secs(1));
+        assert!(r2.try_recv().is_err(), "no Waiting frame");
+        let team = &f.svc.view().teams[0];
+        assert_eq!(team.members.iter().find(|m| m.pane == "w9:p1").unwrap().state, MemberState::Working);
+        assert_eq!(f.gate.holder_leases(&holder("w9:p1")).len(), 2);
+        assert_eq!(f.gate.list_leases().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn subagent_mode_rejects_branch_and_cwd() {
+        let f = fx_with(limits(1, 2));
+        modes(&f, &["fe"]);
+        fe_team(&f).await;
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        let want = "Mode subagent memakai folder kerja senior; kosongkan branch dan cwd, atau ubah mode asisten fe ke Pane di Pengaturan → Tim";
+        let branch = TeamOp::SpawnAssistant { field: None, kind: None, title: None, task: "x".into(), cwd: None, branch: Some("fe-1-perbaikan".into()), timeout_s: 5 };
+        assert_eq!(f.svc.handle(holder("w1:p2"), branch, &out).await.unwrap_err(), want);
+        let cwd = TeamOp::SpawnAssistant { field: None, kind: None, title: None, task: "x".into(), cwd: Some("/tmp".into()), branch: None, timeout_s: 5 };
+        assert_eq!(f.svc.handle(holder("w1:p2"), cwd, &out).await.unwrap_err(), want);
+        assert_eq!(f.svc.view().teams[0].next_task, 1);
+    }
+
+    #[tokio::test]
+    async fn subagent_mode_keeps_role_rules() {
+        let f = fx_with(limits(1, 2));
+        modes(&f, &["fe", "qa", "be", "product"]);
+        f.api.reply("pane.split", Ok(json!({"type": "pane_info", "pane": {"pane_id": "w1:p4"}})));
+        f.svc.create_team(req(&f, &["senior-fe", "senior-qa", "senior-product"])).await.unwrap();
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        let ask = |pane: &'static str, op: TeamOp| {
+            let (f, out) = (&f, &out);
+            async move { f.svc.handle(holder(pane), op, out).await }
+        };
+        assert_eq!(ask("w1:p1", spawn_op("x", 5)).await.unwrap_err(), "Hanya senior yang boleh membuat asisten");
+        let product = |kind: Option<&str>| TeamOp::SpawnAssistant { field: None, kind: kind.map(Into::into), title: None, task: "x".into(), cwd: None, branch: None, timeout_s: 5 };
+        // w1:p2 senior-fe, w1:p3 senior-qa, w1:p4 senior-product
+        assert_eq!(ask("w1:p4", product(None)).await.unwrap_err(), "Asisten product: isi kind riset atau penulis");
+        let v = ask("w1:p4", product(Some("riset"))).await.unwrap();
+        assert_eq!(v["subagent_type"], "studio-product-research", "{v}");
+        set(&f, |s| {
+            s.assistant_limits.insert("fe".into(), 0);
+        });
+        assert_eq!(ask("w1:p2", spawn_op("x", 5)).await.unwrap_err(), "Asisten FE dimatikan di Pengaturan");
+    }
+
+    #[tokio::test]
+    async fn subagent_mode_needs_installed_file() {
+        let f = fx_with(limits(1, 2));
+        modes(&f, &["fe"]);
+        fe_team(&f).await;
+        std::fs::remove_file(f.cfg.path().join("agents/studio-fe-assistant.md")).unwrap();
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        let e = f.svc.handle(holder("w1:p2"), spawn_op("x", 5), &out).await.unwrap_err();
+        assert!(e.contains("belum terpasang"), "{e}");
+        assert_eq!(f.svc.view().teams[0].next_task, 1);
     }
 
     use crate::model::AgentStatus;

@@ -18,7 +18,8 @@ const settings: TeamSettings = {
 		{ path: '/h/.claude-kerja', selected: false }
 	],
 	projectFiles: { '/r/app': '/r/app/STUDIO.md' },
-	projectConfigDirs: { '/r/app': '/h/.claude-kerja' }
+	projectConfigDirs: { '/r/app': '/h/.claude-kerja' },
+	assistantModes: { fe: 'subagent' }
 };
 
 const preset = (over: Partial<PresetValues>): PresetValues => ({
@@ -65,6 +66,15 @@ describe('toTeamForm / fromTeamForm', () => {
 		expect(r).toEqual({ ok: true, settings, heavySlots: 2, browserSlots: 4 });
 	});
 
+	it('reads and writes assistant modes', () => {
+		const f = toTeamForm(view);
+		expect(f.modes).toEqual({ fe: 'subagent', qa: 'pane', be: 'pane', product: 'pane' });
+		f.modes.fe = 'pane';
+		f.modes.qa = 'subagent';
+		const r = fromTeamForm(f, settings);
+		expect(r.ok && r.settings.assistantModes).toEqual({ qa: 'subagent' });
+	});
+
 	it('rejects out-of-range numbers with the backend messages', () => {
 		const f = toTeamForm(view);
 		f.limits.fe = '11';
@@ -101,6 +111,13 @@ describe('applyPreset', () => {
 		expect(f.heavy).toBe('1');
 		expect(f.manualSeniors).toBe(true);
 		expect(f.total).toBe('2');
+	});
+});
+
+describe('applyPreset modes', () => {
+	it('keeps assistant modes when applying a preset', () => {
+		const f = applyPreset(toTeamForm(view), view.presets.ringan);
+		expect(f.modes).toEqual({ fe: 'subagent', qa: 'pane', be: 'pane', product: 'pane' });
 	});
 });
 

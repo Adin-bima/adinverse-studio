@@ -1,4 +1,4 @@
-import type { InstallReport, PersonaRow, PresetValues, TeamSettings, TeamSettingsView } from './api';
+import type { AssistantMode, InstallReport, PersonaRow, PresetValues, TeamSettings, TeamSettingsView } from './api';
 
 const FIELDS = ['fe', 'qa', 'be', 'product'] as const;
 type Field = (typeof FIELDS)[number];
@@ -7,6 +7,7 @@ export type TeamForm = {
 	enabled: boolean;
 	personas: Record<string, { enabled: boolean; model: string }>;
 	limits: Record<Field, string>;
+	modes: Record<Field, AssistantMode>;
 	total: string;
 	teams: string;
 	heavy: string;
@@ -27,6 +28,13 @@ const limitsOf = (m: Record<string, number>): Record<Field, string> => ({
 	product: String(m.product ?? 0)
 });
 
+const modesOf = (m: Record<string, AssistantMode> | undefined): Record<Field, AssistantMode> => ({
+	fe: m?.fe ?? 'pane',
+	qa: m?.qa ?? 'pane',
+	be: m?.be ?? 'pane',
+	product: m?.product ?? 'pane'
+});
+
 export function toTeamForm(v: TeamSettingsView): TeamForm {
 	const s = v.settings;
 	return {
@@ -35,6 +43,7 @@ export function toTeamForm(v: TeamSettingsView): TeamForm {
 			v.personas.map((p) => [p.id, { enabled: s.personas[p.id]?.enabled ?? true, model: s.personas[p.id]?.model ?? '' }])
 		),
 		limits: limitsOf(s.assistantLimits),
+		modes: modesOf(s.assistantModes),
 		total: String(s.totalAssistants),
 		teams: String(s.teamLimit),
 		heavy: String(v.heavySlots),
@@ -65,6 +74,8 @@ export function fromTeamForm(f: TeamForm, base: TeamSettings): TeamFormResult {
 		if (n === null) return { ok: false, error: `Batas asisten ${k} harus 0 sampai 10` };
 		assistantLimits[k] = n;
 	}
+	const assistantModes: Record<string, AssistantMode> = {};
+	for (const k of FIELDS) if (f.modes[k] === 'subagent') assistantModes[k] = 'subagent';
 	const total = int(f.total, 0, 40);
 	if (total === null) return { ok: false, error: 'Total asisten harus 0 sampai 40' };
 	const teams = int(f.teams, 1, 5);
@@ -95,6 +106,7 @@ export function fromTeamForm(f: TeamForm, base: TeamSettings): TeamFormResult {
 			enabled: f.enabled,
 			personas: Object.fromEntries(Object.entries(f.personas).map(([id, p]) => [id, { enabled: p.enabled, model: p.model }])),
 			assistantLimits,
+			assistantModes,
 			totalAssistants: total,
 			teamLimit: teams,
 			manualSeniors: f.manualSeniors,

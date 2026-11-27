@@ -132,6 +132,22 @@
 		</fieldset>
 
 		<fieldset>
+			<legend>Jalankan asisten sebagai</legend>
+			{#each LIMITS as l (l.key)}
+				<label class="num"
+					><span>{l.label}</span>
+					<select aria-label="Jalankan {l.label} sebagai" bind:value={f.modes[l.key]}>
+						<option value="pane">Pane</option>
+						<option value="subagent">Subagent</option>
+					</select></label
+				>
+			{/each}
+			<p class="desc">
+				Pane: session sendiri, bisa diajak bicara, bisa punya worktree. Subagent: berjalan di dalam session senior, hemat RAM, tanpa pane dan worktree, tidak dihitung ke batas asisten.
+			</p>
+		</fieldset>
+
+		<fieldset>
 			<legend>Config dir Claude Code</legend>
 			{#each f.dirs as d (d.path)}
 				<label class="check">
