@@ -2,7 +2,7 @@
 	import { tick } from 'svelte';
 	import { copyAgentRef, copyId } from '../lib/agent-ref';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
-	import { PlusSignIcon } from '@hugeicons/core-free-icons';
+	import { LayoutTwoColumnIcon, PlusSignIcon } from '@hugeicons/core-free-icons';
 	import * as api from '../lib/api';
 	import { askConfirm, menuPoint, openMenu } from '../lib/menu-store';
 	import { saveTabLayout } from '../lib/layout-save';
@@ -153,7 +153,12 @@
 						>
 							<span class="marker {marker.kind}" class:unseen aria-hidden="true"></span>
 							<span class="label">{t.number}{label ? ` · ${label}` : ''}</span>
-							<span class="panes">{t.paneCount} pane</span>
+							{#if t.paneCount > 1}
+								<span class="panes" title="{t.paneCount} pane">
+									{t.paneCount}<HugeiconsIcon icon={LayoutTwoColumnIcon} size={12} strokeWidth={1.8} />
+								</span>
+								<span class="sr-only">, {t.paneCount} pane</span>
+							{/if}
 							<span class="sr-only">, {markerText}</span>
 						</button>
 					{/if}
@@ -222,9 +227,13 @@
 		width: 140px;
 	}
 	.panes {
+		display: inline-flex;
+		align-items: center;
+		gap: 2px;
 		color: var(--dim);
 		font-family: var(--mono);
 		font-size: 11px;
+		line-height: 1;
 	}
 	.new {
 		display: flex;

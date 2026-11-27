@@ -8,6 +8,7 @@ Semua perubahan penting pada Herdr Shell dicatat di sini. Format mengikuti [Keep
 - Mengetik di terminal terasa lambat saat ada agent yang sedang bekerja. Animasi spinner di judul terminal agent (sekitar 10 kali per detik per agent) tidak lagi dianggap perubahan, jadi sidebar dan daftar agent tidak lagi dihitung ulang terus-menerus. Judul agent kini tampil tanpa karakter spinner; status tetap terlihat dari titik status.
 - Mengetik di terminal tertunda di Linux (WebKitGTK): renderer WebGL menunda frame sekitar 70 ms. Di Linux terminal kini memakai renderer DOM secara default. Pilihan ada di Pengaturan, "Renderer terminal" (Otomatis, WebGL, DOM), dan berlaku langsung ke terminal yang sudah terbuka.
 - Titik status agent yang sedang bekerja membuat seluruh jendela digambar ulang puluhan kali per detik walau tidak ada yang berubah. Titik itu kini punya layer sendiri, jadi saat diam jendela tidak lagi digambar ulang.
+- Tab bar: jumlah pane kini tampil sebagai angka dengan ikon (hanya bila lebih dari satu pane), bukan teks "N pane".
 
 ## [0.3.0-alpha.1] - 2026-11-27
 
