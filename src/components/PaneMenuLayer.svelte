@@ -6,6 +6,7 @@
 	import { saveTabLayout } from '../lib/layout-save';
 	import { isLayoutNode, PRESETS, type LayoutNode } from '../lib/layouts';
 	import { askConfirm, openMenu } from '../lib/menu-store';
+	import { copyAgentRef, copyId } from '../lib/agent-ref';
 	import { paneMenu } from '../lib/menus';
 	import { prefs, updatePrefs } from '../lib/stores';
 	import { moveDestination, paneRenameChange, readText } from '../lib/pane-actions';
@@ -95,7 +96,22 @@
 			deleteLayout(id.slice('layout:delete:'.length));
 			return;
 		}
+		if (id === 'agentRef:read' || id === 'agentRef:send') {
+			if (view) {
+				void copyAgentRef(
+					{ kind: 'pane', session, view, workspaceId: pane.workspaceId, tabId: pane.tabId, paneId: pane.id },
+					id === 'agentRef:read' ? 'read' : 'send'
+				);
+			}
+			return;
+		}
 		switch (id) {
+			case 'copyPaneId':
+				void copyId(pane.id);
+				break;
+			case 'copySpaceId':
+				void copyId(pane.workspaceId);
+				break;
 			case 'saveLayout':
 				startSave(pane.tabId);
 				break;

@@ -2,6 +2,7 @@
 //! an SDK crate to keep the per-agent process small. stdout carries protocol messages only;
 //! logs go to stderr.
 
+pub mod agents;
 pub mod tools;
 
 pub use tools::McpCtx;
@@ -215,7 +216,7 @@ fn choose_command_path(
         return Ok(McpCommand { path: cli, note: None });
     }
     if windows {
-        return Err(format!("{name} tidak ditemukan. Jalankan manual: {}", claude_add_command(&cli)));
+        return Err(format!("{name} tidak ditemukan. Jalankan manual: {}", claude_add_command_for(&cli, windows)));
     }
     Ok(McpCommand { path: exe.to_path_buf(), note: Some(format!("{name} tidak ditemukan; {heavier}.")) })
 }
@@ -225,62 +226,54 @@ pub fn mcp_command_path() -> Result<McpCommand, String> {
     choose_command_path(&exe, std::env::var("APPIMAGE").ok().as_deref(), cfg!(windows), |p| p.is_file())
 }
 
-/// The manual command shown when registration fails (also what the tray item runs).
+/// The manual Claude Code command shown when no usable command exists.
 pub fn claude_add_command(exe: &std::path::Path) -> String {
-    format!(
-        "claude mcp add --scope user herdr-shell -- {} mcp",
-        shell_words::quote(&exe.to_string_lossy())
-    )
+    claude_add_command_for(exe, cfg!(windows))
 }
 
-/// Registers this binary as the `herdr-shell` MCP server in Claude Code (user scope).
-/// Unix goes through a login shell so `claude` is found on the user's PATH.
-/// Blocking: call from a worker thread. Ok = notification text.
-pub fn install_into_claude_code() -> Result<String, String> {
-    use std::process::{Command, Stdio};
-    let McpCommand { path: exe, note } = mcp_command_path()?;
-    let cmd = claude_add_command(&exe);
-    #[cfg(unix)]
-    let mut c = {
-        let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
-        let mut c = Command::new(shell);
-        // Reinstall: remove a stale registration first; its result does not matter.
-        let script = format!("claude mcp remove --scope user herdr-shell >/dev/null 2>&1; {cmd}");
-        c.arg("-lc").arg(script);
-        c
-    };
-    #[cfg(windows)]
-    let mut c = {
-        use std::os::windows::process::CommandExt;
-        let _ = Command::new("cmd")
-            .args(["/C", "claude", "mcp", "remove", "--scope", "user", "herdr-shell"])
-            .creation_flags(0x0800_0000)
-            .stdin(Stdio::null())
-            .output();
-        let mut c = Command::new("cmd");
-        c.args(["/C", "claude", "mcp", "add", "--scope", "user", "herdr-shell", "--"])
-            .arg(&exe)
-            .arg("mcp")
-            .creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-        c
-    };
-    let out = c
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("Gagal menjalankan claude: {e}. Jalankan manual: {cmd}"))?;
-    if out.status.success() {
-        return Ok(match note {
-            Some(n) => format!("MCP terpasang. {n}"),
-            None => "MCP terpasang".into(),
-        });
-    }
-    let err = String::from_utf8_lossy(&out.stderr);
-    let err = err.trim();
-    Err(if err.is_empty() {
-        format!("Gagal memasang MCP. Jalankan manual: {cmd}")
-    } else {
-        format!("{err}. Jalankan manual: {cmd}")
+fn claude_add_command_for(exe: &std::path::Path, windows: bool) -> String {
+    format!("claude mcp add --scope user herdr-shell -- {} mcp", agents::quote_path(exe, windows))
+}
+
+/// What the install dialog shows: the command each agent gets, and every agent's state.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpAgents {
+    pub command: String,
+    /// The command is the heavier GUI binary, or why nothing can be installed.
+    pub note: Option<String>,
+    /// Set when no usable command exists (Windows without `herdr-shell-cli.exe`).
+    pub blocked: bool,
+    pub agents: Vec<agents::AgentState>,
+}
+
+fn command_for_agents() -> Result<(std::path::PathBuf, Option<String>, bool), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    Ok(match mcp_command_path() {
+        Ok(c) => (c.path, c.note, false),
+        Err(e) => (exe.with_file_name(cli_name(cfg!(windows))), Some(e), true),
     })
+}
+
+/// Detects the supported agents within [`agents::DETECT_BUDGET`]. Blocking.
+pub fn detect_agents() -> Result<McpAgents, String> {
+    let home = dirs::home_dir().ok_or("folder home tidak ditemukan")?;
+    let (cmd, note, blocked) = command_for_agents()?;
+    let runner = agents::SystemRunner::new(home.clone());
+    // The budget starts once the login environment is read, so a slow shell rc does not eat it.
+    let deadline = std::time::Instant::now() + agents::DETECT_BUDGET;
+    let ctx = agents::Ctx::new(home, &runner, cmd.clone(), deadline);
+    let list = agents::detect_all(&ctx);
+    Ok(McpAgents { command: cmd.to_string_lossy().into_owned(), note, blocked, agents: list })
+}
+
+/// Installs or removes the server per change, in order. Blocking.
+pub fn apply_agents(changes: &[agents::Change]) -> Result<Vec<agents::ChangeResult>, String> {
+    let home = dirs::home_dir().ok_or("folder home tidak ditemukan")?;
+    let (cmd, note, blocked) = command_for_agents()?;
+    let runner = agents::SystemRunner::new(home.clone());
+    let ctx = agents::Ctx::new(home, &runner, cmd, std::time::Instant::now() + agents::APPLY_TIMEOUT);
+    Ok(agents::apply_all_or_block(&ctx, changes, blocked.then(|| note.unwrap_or_default())))
 }
 
 #[cfg(test)]

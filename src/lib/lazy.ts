@@ -21,3 +21,7 @@ export const loadExplorerPanel = lazyComponent(() => import('../components/Explo
 export const loadViewerArea = lazyComponent(() => import('../components/ViewerArea.svelte'));
 export const loadFileSearch = lazyComponent(() => import('../components/FileSearch.svelte'));
 export const loadMentionPopover = lazyComponent(() => import('../components/MentionPopover.svelte'));
+export const loadNotificationCenter = lazyComponent(() => import('../components/NotificationCenter.svelte'));
+export const loadSettingsDialog = lazyComponent(() => import('../components/SettingsDialog.svelte'));
+export const loadMcpInstallDialog = lazyComponent(() => import('../components/McpInstallDialog.svelte'));
+export const loadTableView = lazyComponent(() => import('../components/TableView.svelte'));

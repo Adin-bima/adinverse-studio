@@ -2,6 +2,7 @@ pub mod cli;
 pub mod control;
 pub mod datafile;
 pub mod gate;
+pub mod inbox;
 pub mod reminders;
 pub mod app;
 pub mod git;
@@ -35,19 +36,23 @@ pub fn run() {
             None,
         ))
         .setup(|app| {
+            app::nav::build_main_window(app)?;
             let handle = app.handle().clone();
             let data_dir = app.path().app_data_dir()?;
             control::ensure_private_dir(&data_dir)?;
-            let notifier = Arc::new(DesktopNotifier { app: handle.clone() });
+            let inbox = inbox::Inbox::new(&data_dir, Arc::new(handle.clone()));
+            app.manage(inbox.clone());
+            let notifier = Arc::new(DesktopNotifier { app: handle.clone(), inbox: inbox.clone() });
             let emitter = handle.clone();
             let heads = git::HeadWatch::new(Arc::new(move |path, branch| {
                 app::Emitter::emit(&emitter, app::registry::EV_BRANCH, json!({"path": path, "branch": branch}));
             }));
             app.manage(heads.map_err(|e| eprintln!("head watch: {e}")).ok());
             app.manage(Registry::new(None, data_dir.clone(), Arc::new(handle.clone()), notifier));
+            app.manage(crate::fs::table::cache::TableCache::default());
             let reminders = reminders::scheduler::ReminderService::new(
                 &data_dir,
-                Arc::new(app::ReminderDesktopNotifier { app: handle.clone() }),
+                Arc::new(app::ReminderDesktopNotifier { app: handle.clone(), inbox: inbox.clone() }),
                 Arc::new(handle.clone()),
                 Arc::new(reminders::scheduler::SystemClock),
             );
@@ -70,11 +75,12 @@ pub fn run() {
                 );
                 let gate = gate::GateService::new(rx.clone(), Arc::new(handle.clone()), data_dir.clone());
                 gate.set_shared_limits(limits);
-                gate.set_notifier(Arc::new(app::LimitDesktopNotifier { app: handle.clone() }));
+                gate.set_notifier(Arc::new(app::LimitDesktopNotifier { app: handle.clone(), inbox: inbox.clone() }));
                 gate.spawn_watch();
                 app.manage(gate.clone());
                 let queue = queue::scheduler::QueueService::new(&data_dir, Arc::new(handle.clone()));
                 queue.set_alert(reminders.clone());
+                queue.set_inbox(inbox.clone());
                 app.manage(queue.clone());
                 queue::scheduler::Scheduler {
                     svc: queue.clone(),
@@ -120,6 +126,10 @@ pub fn run() {
             commands::list_sessions,
             commands::load_persisted,
             commands::save_persisted,
+            commands::app_restart,
+            commands::autostart_get,
+            commands::autostart_set,
+            commands::tray_render_mode,
             commands::attach,
             commands::detach,
             commands::create_session,
@@ -136,7 +146,15 @@ pub fn run() {
             commands::fs_list_dir,
             commands::fs_git_status,
             commands::fs_read,
+            commands::fs_meta,
             commands::fs_list_files,
+            commands::table_open,
+            commands::table_close,
+            commands::table_page,
+            commands::table_cell,
+            commands::table_search,
+            commands::table_copy,
+            commands::table_origin_rows,
             commands::fs_watch_set,
             commands::fs_watch_clear,
             commands::fs_stat,
@@ -150,6 +168,9 @@ pub fn run() {
             commands::reminder_complete,
             commands::reminder_reschedule,
             commands::memory_status,
+            commands::inbox_list,
+            commands::inbox_mark_read,
+            commands::inbox_clear,
             commands::limit_answer,
             commands::limits_get,
             commands::heavy_slots,
@@ -159,6 +180,8 @@ pub fn run() {
             commands::queue_cancel,
             commands::queue_pause,
             commands::ui_state,
+            commands::mcp_agents_detect,
+            commands::mcp_agents_apply,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

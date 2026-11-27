@@ -163,6 +163,8 @@ pub struct SlotHolder {
     pub slot: u8,
     /// `slots::holder_text`, when the holder file can be read.
     pub holder: Option<String>,
+    /// Herdr session of the caller; `None` when unknown.
+    pub session: Option<String>,
 }
 
 /// Removes its waiter when the waiting future ends for any reason (grant, hang-up,
@@ -389,7 +391,13 @@ impl GateService {
     /// Heavy slots in use (leased here or held by other processes) and their holders.
     pub fn slot_holders(&self) -> Vec<SlotHolder> {
         let used = lock(&self.slots).used();
-        used.into_iter().map(|slot| SlotHolder { slot, holder: slots::describe_holder(&self.data_dir, slot) }).collect()
+        used.into_iter()
+            .map(|slot| SlotHolder {
+                slot,
+                holder: slots::describe_holder(&self.data_dir, slot),
+                session: slots::read_holder(&self.data_dir, slot).and_then(|h| h.session),
+            })
+            .collect()
     }
 
     /// Grants every waiter the rules allow, in FIFO order per kind. Grants are handed over
@@ -798,7 +806,7 @@ mod tests {
         let _a = svc.acquire(heavy(), "a".into(), o1).await.unwrap();
         let _b = svc.acquire(heavy(), "b".into(), o2).await.unwrap();
         // The command on slot 1 started a daemon and ended; the daemon keeps the slot.
-        slots::write_holder(dir.path(), 1, std::process::id(), "sccache --start-server").unwrap();
+        slots::write_holder(dir.path(), 1, std::process::id(), "sccache --start-server", Some("s1")).unwrap();
         let (o3, mut r3, _c3) = ReplySink::test_pair(3);
         let s3 = svc.clone();
         let c = tokio::spawn(async move { s3.acquire(heavy(), "c".into(), o3).await });
@@ -810,6 +818,7 @@ mod tests {
             svc.slot_holders().iter().map(|h| (h.slot, h.holder.is_some())).collect::<Vec<_>>(),
             vec![(1, true), (2, false)]
         );
+        assert_eq!(svc.slot_holders()[0].session.as_deref(), Some("s1"));
         SLOW_CLOCK.fetch_add(SLOT_ASK_AFTER_MS, Ordering::SeqCst);
         svc.pump();
         settle().await;

@@ -1,4 +1,5 @@
 import { writable } from 'svelte/store';
+import { loadLines } from './queue';
 import * as api from './api';
 
 export type MemoryLevel = 'OK' | 'TIGHT' | 'LOW' | 'CRITICAL';
@@ -27,13 +28,17 @@ export function memoryLabel(s: MemorySample): string {
 	return s.level === 'CRITICAL' ? `${base} · memori kritis` : base;
 }
 
-/** Tooltip: machine totals and the load of each session. */
-export function memoryTooltip(s: MemorySample): string {
+/** Tooltip: machine totals, the active session's load by name and every other session
+ * summed as `Sesi lain`. */
+export function memoryTooltip(s: MemorySample, activeSession: string | null): string {
 	const head = `RAM tersedia ${gb(s.availMb)} GB · swap kosong ${gb(s.swapFreeMb)} GB`;
 	if (s.sessions.length === 0) return `${head}\nBelum ada session aktif`;
-	const lines = s.sessions.map(
-		(x) => `${x.session}: ${gb(x.rssMb)} GB (${x.panesCounted} pane aktif)`
-	);
+	const panes = (names: (n: string) => boolean) =>
+		s.sessions.filter((x) => names(x.session)).reduce((a, x) => a + x.panesCounted, 0);
+	const lines = loadLines(s.sessions, activeSession).map((l) => {
+		const n = l.label === 'Sesi lain' ? panes((n) => n !== activeSession) : panes((n) => n === l.label);
+		return `${l.label}: ${gb(l.rssMb)} GB (${n} pane aktif)`;
+	});
 	return [head, ...lines].join('\n');
 }
 

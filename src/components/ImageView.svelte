@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { formatSize } from '../lib/format';
+	import { viewerZoom } from '../lib/zoom';
 
 	let { dataUrl, name, mime, size }: { dataUrl: string; name: string; mime: string; size: number } = $props();
 	let wish = $state(true);
@@ -25,7 +26,7 @@
 		<button class:on={!fit} aria-pressed={!fit} onclick={() => (wish = false)}>100%</button>
 		<span class="info">{info}</span>
 	</div>
-	<div class="stage" class:fit>
+	<div class="stage" class:fit class:zoomed={$viewerZoom !== 1} style:--z="var(--viewer-zoom, 1)">
 		{#if failed}
 			<p class="err" role="alert">Gambar tidak bisa ditampilkan</p>
 		{:else}
@@ -97,5 +98,12 @@
 	.stage:not(.fit) img {
 		max-width: none;
 		margin: auto;
+	}
+	/* Viewer zoom scales on top of Fit / 100%; a zoomed fit view scrolls. */
+	.stage img {
+		zoom: var(--z);
+	}
+	.stage.fit.zoomed {
+		overflow: auto;
 	}
 </style>

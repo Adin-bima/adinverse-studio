@@ -92,3 +92,52 @@ export type FileContent =
 
 export type FileChangedEvent = { root: string; rel: string; kind: 'modified' | 'removed' };
 export type DirChangedEvent = { root: string; rel: string };
+
+export type InboxKind =
+	| 'agentDone'
+	| 'agentBlocked'
+	| 'reminder'
+	| 'reminderMissed'
+	| 'alert'
+	| 'limit'
+	| 'queueDone'
+	| 'queueFailed'
+	| 'message';
+
+export type InboxEntry = {
+	id: string;
+	at: string;
+	kind: InboxKind;
+	title: string;
+	body: string;
+	/** "session › space" */
+	place: string | null;
+	target: { name: string; workspaceId: string; paneId: string } | null;
+	read: boolean;
+};
+
+/** Table viewer (`table_*` commands). `sheets` is empty for CSV. */
+export type TableMeta = {
+  kind: 'csv' | 'sheet';
+  sheets: string[];
+  sheet: number;
+  rows: number;
+  cols: number;
+  delimiter: string | null;
+  encoding: 'utf-8' | 'latin-1' | null;
+  truncated: boolean;
+};
+export type TableSortReq = { col: number; desc: boolean };
+export type TableViewReq = { sheet: number; header: boolean; sort: TableSortReq | null };
+export type TablePage = {
+  /** Original record index (0-based) of each display row. */
+  rows: number[];
+  cells: string[][];
+  /** One char per cell: 's' text, 'n' number, 'd' date, 'b' bool, 'e' error, ' ' empty. */
+  kinds: string[];
+  /** Record 0 for the column window when `view.header`. */
+  header: string[] | null;
+};
+export type CellDetail = { value: string; formula: string | null };
+/** `hits`: [display row, col], sorted, at most 10 000; `total` counts every match. */
+export type SearchHits = { hits: [number, number][]; total: number; capped: boolean };

@@ -1,14 +1,17 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
-	import { Cancel01Icon, LayoutTwoColumnIcon } from '@hugeicons/core-free-icons';
+	import { Cancel01Icon, LayoutTwoColumnIcon, Maximize01Icon, Minimize01Icon } from '@hugeicons/core-free-icons';
 	import { openInExternalEditor, revealInFileManager } from '../lib/api';
 	import { isMentionKey } from '../lib/mention';
 	import { mentionRange } from '../lib/selection';
-	import { mentionDraft, sendPathToFocusedPane } from '../lib/send';
+	import { mentionDraft, sendPathToFocusedPane, type MentionDraft } from '../lib/send';
 	import { copyPath, copyText, joinPath } from '../lib/explorer';
+	import { loadTableView } from '../lib/lazy';
 	import { toast } from '../lib/toast';
-	import { setViewerLayout, viewer } from '../lib/stores';
+	import { uiZoom, zoomBy } from '../lib/zoom';
+	import { toLayout, viewportRect } from '../lib/uiscale';
+	import { setViewerLayout, terminalMin, toggleTerminal, viewer } from '../lib/stores';
 	import {
 		activateTab,
 		closeTab,
@@ -18,6 +21,7 @@
 		setMode,
 		setScroll,
 		toggleSplit,
+		isRawable,
 		type ViewerGroup
 	} from '../lib/viewer-state';
 	import CodeView from './CodeView.svelte';
@@ -37,6 +41,10 @@
 	let picked = $state<[number, number] | null>(null);
 	let mdView = $state<ReturnType<typeof MarkdownView> | null>(null);
 	let codeView = $state<ReturnType<typeof CodeView> | null>(null);
+	let tableView = $state<{
+		mentionInfo: () => NonNullable<MentionDraft['table']> | null;
+		pointAtSelection: () => { x: number; y: number } | null;
+	} | null>(null);
 	let paneEl: HTMLDivElement | undefined = $state();
 	let menu = $state<{ x: number; y: number; ti: number } | null>(null);
 	let tabEls: Record<number, HTMLElement | undefined> = $state({});
@@ -58,7 +66,7 @@
 		menu = { x: e.clientX, y: e.clientY, ti };
 		await tick();
 		if (menuEl) {
-			const r = menuEl.getBoundingClientRect();
+			const r = viewportRect(menuEl);
 			menu = {
 				x: Math.max(4, Math.min(e.clientX, window.innerWidth - r.width - 4)),
 				y: Math.max(4, Math.min(e.clientY, window.innerHeight - r.height - 4)),
@@ -93,6 +101,7 @@
 					}
 				]
 			: []),
+		{ label: 'Reset zoom viewer', act: () => void zoomBy('viewer', 'reset') },
 		{ label: 'Tutup', act: (_r, _l, ti) => viewer.update((s) => closeTab(s, gi as 0 | 1, ti)) }
 	]);
 
@@ -132,6 +141,28 @@
 	function paneKey(e: KeyboardEvent) {
 		if (isMentionKey(e, 'viewer') && tab) {
 			e.preventDefault();
+			if (tab.mode === 'table' && tableView) {
+				let table: MentionDraft['table'] | null;
+				try {
+					table = tableView.mentionInfo();
+				} catch (err) {
+					toast(err instanceof Error ? err.message : String(err));
+					return;
+				}
+				if (table) {
+					mentionDraft.set({
+						root: tab.root,
+						rel: tab.rel,
+						range: null,
+						isDir: false,
+						at: tableView.pointAtSelection() ?? anchor(null),
+						table
+					});
+					return;
+				}
+				mention(null);
+				return;
+			}
 			const inRender = isMd && tab.mode === 'render';
 			mention(mentionRange(inRender, mdView?.selectionLines() ?? null, picked));
 			return;
@@ -164,7 +195,7 @@
 						{base(t.rel)}
 					</button>
 					<button
-						class="vtab-close"
+						class="vtab-close icon-btn"
 						aria-label="Tutup {t.rel}"
 						title="Tutup"
 						onclick={() => viewer.update((s) => closeTab(s, gi as 0 | 1, ti))}
@@ -174,15 +205,46 @@
 				</div>
 			{/each}
 		</div>
-		<button class="split" aria-label="Split penampil" title="Split (Ctrl+\)" onclick={split}>
+		<button
+			class="split icon-btn"
+			aria-label={$terminalMin ? 'Tampilkan terminal' : 'Kecilkan terminal'}
+			title={$terminalMin ? 'Tampilkan terminal' : 'Kecilkan terminal'}
+			onclick={toggleTerminal}
+		>
+			<HugeiconsIcon icon={$terminalMin ? Maximize01Icon : Minimize01Icon} size={16} strokeWidth={1.8} />
+		</button>
+		<button class="split icon-btn" aria-label="Split penampil" title="Split (Ctrl+\)" onclick={split}>
 			<HugeiconsIcon icon={LayoutTwoColumnIcon} size={16} strokeWidth={1.8} />
 		</button>
 	</div>
 	{#if tab}
-		<PathHeader title={base(tab.rel)} path={joinPath(tab.root, tab.rel)} />
-		{#key tab.root + '\n' + tab.rel}
-			{@const ti = group.tabs.findIndex((x) => x.root === tab.root && x.rel === tab.rel)}
-			{#if isMd}
+		{@const tabIdx = group.tabs.findIndex((x) => x.root === tab.root && x.rel === tab.rel)}
+		<div class="path-row">
+			<PathHeader title={base(tab.rel)} path={joinPath(tab.root, tab.rel)} />
+			{#if tab.mode === 'code' && isRawable(tab.rel)}
+				<button class="as-table" onclick={() => tabIdx >= 0 && viewer.update((s) => setMode(s, gi, tabIdx, 'table'))}>
+					Lihat tabel
+				</button>
+			{/if}
+		</div>
+		{#key tab.root + '\n' + tab.rel + '\n' + (tab.mode === 'table' ? 't' : '')}
+			{@const ti = tabIdx}
+			{#if tab.mode === 'table'}
+				{#await loadTableView()}
+					<p class="loading" role="status">Memuat…</p>
+				{:then TableView}
+					<TableView
+						bind:this={tableView}
+						root={tab.root}
+						rel={tab.rel}
+						scroll={tab.scroll}
+						onScroll={(top) => ti >= 0 && viewer.update((s) => setScroll(s, gi, ti, top))}
+						onRaw={() => ti >= 0 && viewer.update((s) => setMode(s, gi, ti, 'code'))}
+					/>
+				{:catch}
+					<p class="loading" role="alert">Gagal memuat penampil tabel</p>
+				{/await}
+			{:else if isMd}
 				<MarkdownView
 					bind:this={mdView}
 					root={tab.root}
@@ -221,7 +283,7 @@
 </div>
 
 {#if menu}
-	<div class="menu" bind:this={menuEl} style:left="{menu.x}px" style:top="{menu.y}px" role="menu" tabindex="-1" onkeydown={menuKey}>
+	<div class="menu ui-zoom" bind:this={menuEl} style:left="{toLayout(menu.x, $uiZoom)}px" style:top="{toLayout(menu.y, $uiZoom)}px" role="menu" tabindex="-1" onkeydown={menuKey}>
 		{#each items as it (it.label)}
 			<button role="menuitem" onclick={() => run(it.act)}>{it.label}</button>
 		{/each}
@@ -295,6 +357,41 @@
 	.vtab-main:hover,
 	.split:hover {
 		color: var(--text);
+	}
+	.path-row {
+		display: flex;
+		align-items: center;
+		min-width: 0;
+		flex-shrink: 0;
+	}
+	.path-row > :global(:first-child) {
+		flex: 1;
+		min-width: 0;
+	}
+	.as-table {
+		flex-shrink: 0;
+		height: 22px;
+		margin-right: 8px;
+		padding: 0 8px;
+		border: 1px solid var(--line);
+		border-radius: 5px;
+		background: none;
+		color: var(--dim);
+		font: inherit;
+		font-size: 12px;
+		white-space: nowrap;
+		cursor: pointer;
+	}
+	.as-table:hover,
+	.as-table:focus-visible {
+		color: var(--text);
+		background: var(--tab-active);
+	}
+	.loading {
+		margin: 0;
+		padding: 12px;
+		color: var(--dim);
+		font-size: 12px;
 	}
 	.picked {
 		padding: 3px 12px;

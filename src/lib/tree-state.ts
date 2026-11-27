@@ -79,3 +79,26 @@ export function markOf(
 export function newerToken(kept: number | null, token: number): number {
 	return kept === null || token > kept ? token : kept;
 }
+
+/**
+ * A path revealed from a terminal link while hidden/ignored entries are filtered out: the
+ * folders under the root down to it and the path itself (e.g. `.a/b/c.md` → `.a`, `.a/b`,
+ * `.a/b/c.md`). These stay shown, marked as ignored, until the root or the filter changes.
+ */
+export function forcedChain(rel: string): string[] {
+  const parts = rel.split('/').filter(Boolean);
+  return parts.map((_, i) => parts.slice(0, i + 1).join('/'));
+}
+
+const parentOf = (rel: string) => (rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '');
+
+/** True when folder `dir` lists a forced path, so it is fetched with hidden/ignored entries. */
+export function listsForced(dir: string, forced: Set<string>): boolean {
+  for (const f of forced) if (parentOf(f) === dir) return true;
+  return false;
+}
+
+/** A full listing (hidden/ignored included, marked `ignored`) cut down to the filtered view plus `forced`. */
+export function withForced(full: FsEntry[], forced: Set<string>): FsEntry[] {
+  return full.filter((e) => !e.ignored || forced.has(e.rel));
+}

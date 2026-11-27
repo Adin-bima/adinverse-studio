@@ -34,6 +34,10 @@ pub trait ReminderNotifier: Send + Sync {
     fn show(&self, r: &Reminder, missed: bool);
     /// A plain message (the `notify` control request); no target, no actions.
     fn plain(&self, title: &str, body: &str);
+    /// A plain message that the inbox files under `kind` (default: shown as any plain message).
+    fn plain_kind(&self, _kind: crate::inbox::EntryKind, title: &str, body: &str) {
+        self.plain(title, body);
+    }
 }
 
 /// Notifier for tests and headless use.
@@ -79,6 +83,10 @@ impl crate::memory::MemoryNotifier for ReminderService {
     fn alert(&self, title: &str, body: &str) {
         self.notifier.plain(title, body);
     }
+
+    fn alert_kind(&self, kind: crate::inbox::EntryKind, title: &str, body: &str) {
+        self.notifier.plain_kind(kind, title, body);
+    }
 }
 
 pub struct ReminderService {
@@ -119,6 +127,11 @@ impl ReminderService {
 
     pub fn notify_plain(&self, title: &str, body: &str) {
         self.notifier.plain(title, body);
+    }
+
+    /// The `notify` control request: shown as a message and kept in the inbox as one.
+    pub fn notify_message(&self, title: &str, body: &str) {
+        self.notifier.plain_kind(crate::inbox::EntryKind::Message, title, body);
     }
 
     pub fn list(&self) -> io::Result<Vec<Reminder>> {
@@ -264,13 +277,33 @@ mod tests {
     }
 
     #[derive(Default)]
-    struct Rec(Mutex<Vec<(String, bool)>>);
+    struct Rec(Mutex<Vec<(String, bool)>>, Mutex<Vec<(crate::inbox::EntryKind, String)>>);
     impl ReminderNotifier for Rec {
         fn show(&self, r: &Reminder, missed: bool) {
             self.0.lock().unwrap().push((r.id.clone(), missed));
         }
         fn plain(&self, _: &str, _: &str) {}
+        fn plain_kind(&self, kind: crate::inbox::EntryKind, title: &str, _: &str) {
+            self.1.lock().unwrap().push((kind, title.to_string()));
+        }
     }
+    #[test]
+    fn notify_message_and_alert_kind_go_through_plain_kind() {
+        use crate::inbox::EntryKind;
+        use crate::memory::MemoryNotifier;
+        let dir = tempfile::tempdir().unwrap();
+        let rec = Arc::new(Rec::default());
+        let svc = ReminderService::new(dir.path(), rec.clone(), Arc::new(NullEmitter), Arc::new(SystemClock));
+        svc.notify_message("halo", "isi");
+        svc.alert_kind(EntryKind::QueueFailed, "gagal", "x");
+        svc.alert("biasa", "y");
+        let got = rec.1.lock().unwrap().clone();
+        assert_eq!(
+            got,
+            vec![(EntryKind::Message, "halo".to_string()), (EntryKind::QueueFailed, "gagal".to_string())]
+        );
+    }
+
     impl Rec {
         fn count(&self) -> usize {
             self.0.lock().unwrap().len()

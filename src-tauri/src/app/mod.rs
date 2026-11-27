@@ -1,11 +1,14 @@
 pub mod commands;
+pub mod nav;
 pub mod paths;
 pub mod persist;
 pub mod registry;
+pub mod render;
 pub mod tray;
 
-pub use registry::{Emitter, FocusTarget, Notifier, Registry};
+pub use registry::{AgentNotice, Emitter, FocusTarget, Notifier, Registry};
 
+use crate::inbox::{EntryKind, InboxSink, NewEntry};
 use serde_json::Value;
 use std::sync::Arc;
 use tauri::{AppHandle, Manager};
@@ -132,11 +135,30 @@ mod actionable {
 
 pub struct DesktopNotifier {
     pub app: AppHandle,
+    pub inbox: Arc<dyn InboxSink>,
+}
+
+impl DesktopNotifier {
+    fn record(&self, kind: crate::notify::NotifyKind, title: &str, body: &str, place: String, target: &FocusTarget) {
+        let kind = match kind {
+            crate::notify::NotifyKind::NeedsInput => EntryKind::AgentBlocked,
+            crate::notify::NotifyKind::Finished => EntryKind::AgentDone,
+        };
+        self.inbox.record(NewEntry {
+            kind,
+            title: title.to_string(),
+            body: body.to_string(),
+            place: Some(place),
+            target: Some(target.clone()),
+        });
+    }
 }
 
 impl Notifier for DesktopNotifier {
     #[cfg(target_os = "linux")]
-    fn notify(&self, target: FocusTarget, title: String, body: String) {
+    fn notify(&self, n: AgentNotice) {
+        let AgentNotice { target, kind, title, body, place } = n;
+        self.record(kind, &title, &body, place, &target);
         let app = self.app.clone();
         let t = target.clone();
         let waiting = actionable::show(title, body, &[("default", "Buka")], move |action| {
@@ -152,8 +174,10 @@ impl Notifier for DesktopNotifier {
     }
 
     #[cfg(not(target_os = "linux"))]
-    fn notify(&self, target: FocusTarget, title: String, body: String) {
+    fn notify(&self, n: AgentNotice) {
         use tauri_plugin_notification::NotificationExt;
+        let AgentNotice { target, kind, title, body, place } = n;
+        self.record(kind, &title, &body, place, &target);
         let _ = self.app.notification().builder().title(title).body(body).show();
         self.app.state::<Arc<Registry>>().record_notified(target);
     }
@@ -164,6 +188,31 @@ impl Notifier for DesktopNotifier {
 /// the sidebar there.
 pub struct ReminderDesktopNotifier {
     pub app: AppHandle,
+    pub inbox: Arc<dyn InboxSink>,
+}
+
+impl ReminderDesktopNotifier {
+    /// "session › space" when the space label is known, else just the session.
+    fn reminder_place(&self, r: &crate::reminders::store::Reminder) -> Option<String> {
+        let session = r.origin.session.clone()?;
+        let space = r.origin.workspace_id.as_deref().and_then(|w| {
+            self.app.try_state::<Arc<Registry>>().and_then(|reg| reg.space_label(&session, w))
+        });
+        Some(match space {
+            Some(sp) => format!("{session} › {sp}"),
+            None => session,
+        })
+    }
+
+    fn record_reminder(&self, r: &crate::reminders::store::Reminder, missed: bool, title: &str, body: &str) {
+        self.inbox.record(NewEntry {
+            kind: if missed { EntryKind::ReminderMissed } else { EntryKind::Reminder },
+            title: title.to_string(),
+            body: body.to_string(),
+            place: self.reminder_place(r),
+            target: reminder_target(r),
+        });
+    }
 }
 
 fn reminder_target(r: &crate::reminders::store::Reminder) -> Option<FocusTarget> {
@@ -181,6 +230,7 @@ impl crate::reminders::scheduler::ReminderNotifier for ReminderDesktopNotifier {
         use crate::reminders::scheduler::{ReminderService, notification_text};
         let app = self.app.clone();
         let (title, body) = notification_text(r, missed);
+        self.record_reminder(r, missed, &title, &body);
         let id = r.id.clone();
         let shown_at = r.at;
         let target = reminder_target(r);
@@ -213,13 +263,25 @@ impl crate::reminders::scheduler::ReminderNotifier for ReminderDesktopNotifier {
     fn show(&self, r: &crate::reminders::store::Reminder, missed: bool) {
         use tauri_plugin_notification::NotificationExt;
         let (title, body) = crate::reminders::scheduler::notification_text(r, missed);
+        self.record_reminder(r, missed, &title, &body);
         let _ = self.app.notification().builder().title(title).body(body).show();
         if let Some(t) = reminder_target(r) {
             self.app.state::<Arc<Registry>>().record_notified(t);
         }
     }
 
+    fn plain_kind(&self, kind: EntryKind, title: &str, body: &str) {
+        self.inbox.record(NewEntry { kind, title: title.into(), body: body.into(), place: None, target: None });
+        self.show_plain(title, body);
+    }
+
     fn plain(&self, title: &str, body: &str) {
+        self.plain_kind(EntryKind::Alert, title, body);
+    }
+}
+
+impl ReminderDesktopNotifier {
+    fn show_plain(&self, title: &str, body: &str) {
         #[cfg(target_os = "linux")]
         {
             let _ = notify_rust::Notification::new()
@@ -239,6 +301,19 @@ impl crate::reminders::scheduler::ReminderNotifier for ReminderDesktopNotifier {
 /// "Batas tercapai" notification; clicking it shows the window, where the dialog is open.
 pub struct LimitDesktopNotifier {
     pub app: AppHandle,
+    pub inbox: Arc<dyn InboxSink>,
+}
+
+impl LimitDesktopNotifier {
+    fn record(&self, title: &str, body: &str) {
+        self.inbox.record(NewEntry {
+            kind: EntryKind::Limit,
+            title: title.into(),
+            body: body.into(),
+            place: None,
+            target: None,
+        });
+    }
 }
 
 impl crate::gate::LimitNotifier for LimitDesktopNotifier {
@@ -246,6 +321,7 @@ impl crate::gate::LimitNotifier for LimitDesktopNotifier {
     fn limit_reached(&self, label: &str, reason: &str) {
         let app = self.app.clone();
         let body = format!("{reason}. {label} menunggu keputusan user");
+        self.record("Batas tercapai", &body);
         actionable::show("Batas tercapai".into(), body, &[("default", "Buka")], move |action| {
             if action == "default" {
                 show_main_window(&app);
@@ -257,6 +333,7 @@ impl crate::gate::LimitNotifier for LimitDesktopNotifier {
     fn limit_reached(&self, label: &str, reason: &str) {
         use tauri_plugin_notification::NotificationExt;
         let body = format!("{reason}. {label} menunggu keputusan user");
+        self.record("Batas tercapai", &body);
         let _ = self.app.notification().builder().title("Batas tercapai").body(body).show();
     }
 }

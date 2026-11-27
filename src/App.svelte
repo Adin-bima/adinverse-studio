@@ -8,9 +8,11 @@
 	import { autoOpenSessions, pruneFavorites, refreshLabels } from './lib/favorites';
 	import { loadMemory, memory } from './lib/memory';
 	import { addPending, pendingLimits, removePending } from './lib/limits';
+	import { refPaletteItems } from './lib/agent-ref';
 	import { loadReminders, openReminderForm, reminderPaletteCommands, reminders } from './lib/reminders';
 	import { openQueueForm, queue, queueCommands, queuePanelOpen } from './lib/queue';
-	import { matchShortcut, type Action } from './lib/shortcuts';
+	import { matchShortcut, matchZoom, matchZoomWheel, type Action } from './lib/shortcuts';
+	import { initZoom, uiZoom, viewerZoom, zoomBy, zoomScopeFor } from './lib/zoom';
 	import {
 		activate,
 		active,
@@ -22,10 +24,14 @@
 		panelOpen,
 		ptySizes,
 		flushPersist,
+		restartApp,
 		restore,
+		terminalMinPref,
 		sessions,
 		seenMap,
 		updatePrefs,
+		settingsOpen,
+		renderModeAtLaunch,
 		prefs,
 		setSidebarOpen,
 		setExplorerOpen,
@@ -35,14 +41,19 @@
 		sidebarOpen,
 		sidebarWidth,
 		TREE_MIN,
+		setTerminalPref,
 		stepTab,
+		terminalMin,
 		toggleMirror,
+		toggleTerminal,
+		viewerTabCount,
 		viewer,
 		VIEWER_MIN,
 		viewerWidth,
 		views
 	} from './lib/stores';
-	import { blockedAgents, jumpToAgent, lastJump, openViews, workingAgents } from './lib/navigate';
+	import { initInbox, inboxOpen } from './lib/inbox';
+	import { activeBlockedAgents, activeWorkingAgents, blockedAgents, jumpToAgent, lastJump, openViews } from './lib/navigate';
 	import {
 		agentOrder,
 		baseline,
@@ -55,10 +66,12 @@
 		settleLate,
 		visiblePanes
 	} from './lib/seen';
-	import { panelSlot, sidebarEdge, type PanelId } from './lib/panels';
+	import { nextTerminalPref, panelSlot, sidebarEdge, type PanelId } from './lib/panels';
+	import { statusMarker } from './lib/sidebar';
 	import { activeSpace, dirChanged, keyResize, startDrag } from './lib/explorer';
-	import { openFile } from './lib/viewer-state';
+	import { closedTables, openFile, tableKeys } from './lib/viewer-state';
 	import { toast } from './lib/toast';
+	import { needsRestart, normalizeRenderMode, settingsCommands } from './lib/settings';
 	import { trackViewFocus } from './lib/last-pane';
 	import { clampWidth, nextBlockedAgent } from './lib/sidebar';
 	import Sidebar from './components/Sidebar.svelte';
@@ -67,14 +80,18 @@
 	import NewSessionPanel from './components/NewSessionPanel.svelte';
 	import TerminalHost from './components/TerminalHost.svelte';
 	import LimitDialog from './components/LimitDialog.svelte';
+	import type McpInstallDialogT from './components/McpInstallDialog.svelte';
+	import { mcpInstallOpen, mcpPaletteCommands } from './lib/mcp-install';
 	import StatusBar from './components/StatusBar.svelte';
 	import QueuePanel from './components/QueuePanel.svelte';
 	import ErrorScreen from './components/ErrorScreen.svelte';
 	import ContextMenu from './components/ContextMenu.svelte';
 	import ConfirmDialog from './components/ConfirmDialog.svelte';
+	import type SettingsDialogT from './components/SettingsDialog.svelte';
 	import Toast from './components/Toast.svelte';
 	import type CommandPaletteType from './components/CommandPalette.svelte';
 	import { buildItems } from './lib/palette';
+	import { viewPaletteCommands } from './lib/palette-view';
 	import { paletteHandlers } from './lib/palette-actions';
 	import { explorerItems } from './lib/palette-explorer';
 	import { confirmRequest, menu } from './lib/menu-store';
@@ -88,6 +105,8 @@
 		loadCommandPalette,
 		loadExplorerPanel,
 		loadFileSearch,
+		loadMcpInstallDialog,
+		loadSettingsDialog,
 		loadMentionPopover,
 		loadViewerArea
 	} from './lib/lazy';
@@ -99,6 +118,7 @@
 	// Tabs that were visible at least once. Their terminal stays mounted.
 	let shown = $state<string[]>([]);
 	let unlisten: UnlistenFn[] = [];
+	let stopInbox: () => void = () => {};
 
 	let sidebar = $state<ReturnType<typeof Sidebar> | null>(null);
 	const activeView = $derived($active ? ($views[$active] ?? null) : null);
@@ -125,16 +145,21 @@
 
 	let explorer = $state<ReturnType<typeof ExplorerPanelT> | null>(null);
 	let searchOpen = $state(false);
+	let SettingsDialog = $state.raw<typeof SettingsDialogT | null>(null);
+	let McpInstallDialog = $state.raw<typeof McpInstallDialogT | null>(null);
 	let windowWidth = $state(0);
 	const space = $derived(activeSpace(activeView));
 	// Narrow window: the viewer goes first, then the tree; the terminal keeps TERM_MIN.
 	const TERM_MIN = 200;
 	const room = $derived(
-		(windowWidth || 1400) - ($sidebarOpen ? clampWidth($sidebarWidth, windowWidth) : 22) - TERM_MIN
+		(windowWidth || 1400) -
+			($sidebarOpen ? clampWidth($sidebarWidth, windowWidth / $uiZoom) * $uiZoom : 22) -
+			TERM_MIN
 	);
-	const treeFits = $derived(room >= TREE_MIN);
+	// Zoomed panels take `zoom` times their px width on screen.
+	const treeFits = $derived(room >= TREE_MIN * $uiZoom);
 	const showTree = $derived($explorerOpen && treeFits);
-	const showViewer = $derived(showTree && $viewer.groups.length > 0 && room >= TREE_MIN + VIEWER_MIN);
+	const showViewer = $derived(showTree && $viewer.groups.length > 0 && room >= TREE_MIN * $uiZoom + VIEWER_MIN);
 	const viewerMax = $derived(Math.max(VIEWER_MIN, Math.floor((windowWidth || 1400) * 0.6)));
 	const viewerW = $derived(clampPanel($viewerWidth, VIEWER_MIN, viewerMax, 520));
 	const resizeViewer = (w: number) => setViewerWidth(clampPanel(w, VIEWER_MIN, viewerMax, 520));
@@ -145,6 +170,49 @@
 	);
 	const viewGroup = $derived($viewer.groups[$viewer.lastGroup] ?? $viewer.groups[0] ?? null);
 	const viewTab = $derived(viewGroup ? (viewGroup.tabs[viewGroup.active] ?? null) : null);
+
+	// Also depends on showViewer: closing the explorer or a too-narrow window un-minimizes
+	// (one fit on restore) on purpose. Minimized only while the viewer is really on screen and no panel needs the terminal area.
+	const minimized = $derived($terminalMin && showViewer && !showPanel && !$queuePanelOpen);
+	let mainW = $state(0);
+	// Width the hidden terminal keeps, so xterm's DOM never changes size while minimized.
+	let heldW = $state(0);
+	$effect(() => {
+		if (!minimized && mainW > 0) heldW = mainW;
+	});
+	const stripWs = $derived(
+		activeView
+			? (activeView.workspaces.find((w) => w.id === activeView.focusedWorkspaceId) ??
+					activeView.workspaces.find((w) => w.focused) ??
+					null)
+			: null
+	);
+	const stripMarker = $derived(statusMarker(stripWs?.agentStatus));
+	const stripName = $derived(stripWs?.label ?? $active ?? 'Terminal');
+
+	// Closing the last viewer tab restores the terminal for good.
+	let prevTabs = 0;
+	$effect(() => {
+		const n = $viewerTabCount;
+		const was = prevTabs;
+		prevTabs = n;
+		if (n === was) return;
+		const next = nextTerminalPref(get(terminalMinPref), was, n);
+		if (next !== get(terminalMinPref)) setTerminalPref(next);
+	});
+
+	// Focus follows the switch: viewer on minimize, terminal on restore (the host focuses itself).
+	let wasMin = false;
+	$effect(() => {
+		const m = minimized;
+		if (m === wasMin) return;
+		wasMin = m;
+		if (m) {
+			tick().then(() =>
+				document.querySelector<HTMLElement>('.viewer [role="tab"][aria-selected="true"]')?.focus()
+			);
+		}
+	});
 
 	function openInViewer(root: string, rel: string) {
 		viewer.update((s) => openFile(s, root, rel));
@@ -179,6 +247,8 @@
 		if (showViewer) loadViewerArea().then((c) => (ViewerArea = c), lazyFailed);
 	});
 	$effect(() => {
+		if ($settingsOpen) loadSettingsDialog().then((c) => (SettingsDialog = c), lazyFailed);
+		if ($mcpInstallOpen) loadMcpInstallDialog().then((c) => (McpInstallDialog = c), lazyFailed);
 		if (searchOpen) loadFileSearch().then((c) => (FileSearch = c), lazyFailed);
 	});
 	$effect(() => {
@@ -290,6 +360,8 @@
 		try {
 			const [p, list] = await Promise.all([api.loadPersisted(), api.listSessions()]);
 			restore(p, list);
+			// Zoom first, so terminals take their first fit at the restored zoom.
+			initZoom(p.uiZoom, p.viewerZoom);
 			phase = 'ready';
 			openAutoSessions();
 		} catch (e) {
@@ -297,6 +369,33 @@
 			phase = 'error';
 		}
 	}
+
+	// A table file's backend entry (open handle, index, sort order) is released only when no
+	// tab in any group shows it any more; switching tabs or modes keeps it cached.
+	onMount(() => {
+		let open = new Set<string>();
+		return viewer.subscribe((s) => {
+			const next = tableKeys(s);
+			for (const t of closedTables(open, next)) api.tableClose(t.root, t.rel).catch(() => {});
+			open = next;
+		});
+	});
+
+	// Ctrl/Cmd+wheel zooms the area under the pointer; throttled so a trackpad burst is one step.
+	onMount(() => {
+		let last = 0;
+		const wheel = (e: WheelEvent) => {
+			const op = matchZoomWheel(e, platform);
+			if (!op || phase !== 'ready') return;
+			e.preventDefault();
+			e.stopPropagation();
+			if (e.timeStamp - last < 120) return;
+			last = e.timeStamp;
+			zoomBy(zoomScopeFor(e.target as Element | null), op);
+		};
+		window.addEventListener('wheel', wheel, { passive: false, capture: true });
+		return () => window.removeEventListener('wheel', wheel, true);
+	});
 
 	onMount(async () => {
 		// Listen before anything attaches so no view or status is missed.
@@ -313,6 +412,12 @@
 			}),
 			api.onFocusTarget(({ name }) => openTab(name)),
 			api.onMirrorLayout(toggleMirror),
+			api.onMcpInstallOpen(() => mcpInstallOpen.set(true)),
+			api.onOpenSettings(() => settingsOpen.set(true)),
+			api.onRenderModePick((m) => {
+				updatePrefs({ renderMode: normalizeRenderMode(m) });
+				if (needsRestart(m, get(renderModeAtLaunch))) toast('Mulai ulang Herdr Shell untuk menerapkan', { label: 'Mulai ulang', run: () => restartApp().catch((e) => toast(api.errorText(e))) });
+			}),
 			api.onBranchChanged(({ path, branch }) => applyBranchChange(path, branch)),
 			api.onDirChanged(dirChanged),
 			api.onRemindersChanged((list) => reminders.set(list)),
@@ -321,6 +426,7 @@
 			api.onLimitCleared((id) => pendingLimits.update((l) => removePending(l, id))),
 			api.onQueueChanged((q) => queue.set(q))
 		]);
+		stopInbox = await initInbox().catch(() => () => {});
 		api.uiState('visible', document.visibilityState !== 'hidden');
 		api.queueList().then((q) => queue.set(q)).catch(() => {});
 		loadReminders().catch(() => {});
@@ -341,6 +447,7 @@
 		flushPersist();
 		seenTimers.forEach((t) => clearTimeout(t));
 		unlisten.forEach((u) => u());
+		stopInbox();
 	});
 
 	function run(action: Action) {
@@ -385,6 +492,9 @@
 				break;
 			case 'fileSearch':
 				toggleFileSearch();
+				break;
+			case 'toggleTerminal':
+				toggleTerminal();
 				break;
 			case 'nextWaiting': {
 				const row = nextBlockedAgent($blockedAgents, $lastJump ?? currentPane());
@@ -439,7 +549,14 @@
 			{ hasSpace: !!space, explorerShown: showTree, viewer: $viewer },
 			{ fileSearch: toggleFileSearch, toggleExplorer, updateViewer: setViewerLayout }
 		),
+		...settingsCommands(() => settingsOpen.set(true)),
+		...refPaletteItems($active, activeView),
 		...reminderPaletteCommands({ create: createReminder }),
+		...mcpPaletteCommands(() => mcpInstallOpen.set(true)),
+		...viewPaletteCommands(
+			{ viewerOpen: $viewerTabCount > 0, minimized },
+			{ toggleTerminal, zoom: zoomBy, openInbox: () => inboxOpen.set(true) }
+		),
 		...queueCommands($queue.paused, {
 			openPanel: () => queuePanelOpen.set(true),
 			openForm: () => addToQueue($active, $active ? ($views[$active]?.focusedWorkspaceId ?? null) : null),
@@ -477,6 +594,13 @@
 
 	function onKeydown(e: KeyboardEvent) {
 		if (phase !== 'ready' || $confirmRequest || $menu) return;
+		const zoom = matchZoom(e, platform);
+		if (zoom) {
+			e.preventDefault();
+			e.stopPropagation();
+			zoomBy(zoomScopeFor(e.target as Element | null), zoom);
+			return;
+		}
 		const action = matchShortcut(e, platform);
 		if (paletteOpen) {
 			if (action?.kind === 'palette') {
@@ -506,11 +630,13 @@
 {#if phase === 'error'}
 	<ErrorScreen message={loadError} onRetry={load} />
 {:else}
+	<!-- Terminal must never sit inside a `.ui-zoom` ancestor (xterm scales by font size, not CSS zoom);
+	     only sidebar-wrap, explorer-slot and the bars are zoomed. Checked by zoom-structure.test.ts. -->
 	<div class="app">
 		<SessionTabs explorerShown={showTree} onToggleExplorer={toggleExplorer} />
 		<div class="body">
 			{#if $sidebarOpen}
-				<div id="sidebar" class="sidebar-wrap" style:order={panelSlot(mirrored, 'sidebar')}>
+				<div id="sidebar" class="sidebar-wrap ui-zoom" style:order={panelSlot(mirrored, 'sidebar')}>
 					<Sidebar bind:this={sidebar} {edge} />
 				</div>
 			{:else}
@@ -519,42 +645,64 @@
 					class="strip"
 					class:right={edge === 'right'}
 					style:order={panelSlot(mirrored, 'sidebar')}
-					aria-label="Buka sidebar ({$blockedAgents.length} butuh kamu, {$workingAgents.length} jalan)"
+					aria-label="Buka sidebar ({$activeBlockedAgents.length} butuh kamu, {$activeWorkingAgents.length} jalan)"
 					title="Buka sidebar"
 					onclick={() => setSidebarOpen(true)}
 				>
-					{#each $blockedAgents as a (`${a.session}/${a.paneId}`)}
+					{#each $activeBlockedAgents as a (`${a.session}/${a.paneId}`)}
 						<span class="marker blocked" aria-hidden="true"></span>
 					{/each}
-					{#each $workingAgents as a (`${a.session}/${a.paneId}`)}
+					{#each $activeWorkingAgents as a (`${a.session}/${a.paneId}`)}
 						<span class="marker working" aria-hidden="true"></span>
 					{/each}
 				</button>
 			{/if}
 			<!-- Fixed DOM order; only CSS order moves panels, so the terminal is never remounted. -->
-			<main class="main" style:order={panelSlot(mirrored, 'terminal')}>
-				{#if $active && activeView}
-					<HerdrTabBar session={$active} view={activeView} />
-				{/if}
-				<div class="terminals">
-					{#each $openTabs as name (name)}
-						{#if shown.includes(name)}
-							<TerminalHost {name} visible={name === $active} />
+			<main
+				class="main"
+				class:minimized
+				style:order={panelSlot(mirrored, 'terminal')}
+				bind:clientWidth={mainW}
+			>
+				<!-- Stays mounted while minimized: same size, hidden, so xterm and the PTY are untouched. -->
+				<div class="held" style:min-width={minimized ? `${heldW}px` : undefined} style:width={minimized ? `${heldW}px` : undefined}>
+					{#if $active && activeView}
+						<HerdrTabBar session={$active} view={activeView} />
+					{/if}
+					<div class="terminals">
+						{#each $openTabs as name (name)}
+							{#if shown.includes(name)}
+								<TerminalHost {name} visible={name === $active} {minimized} />
+							{/if}
+						{/each}
+						{#if showPanel}
+							<NewSessionPanel />
 						{/if}
-					{/each}
-					{#if showPanel}
-						<NewSessionPanel />
-					{/if}
-					{#if $queuePanelOpen && phase === 'ready'}
-						<QueuePanel />
-					{/if}
+						{#if $queuePanelOpen && phase === 'ready'}
+							<QueuePanel />
+						{/if}
+					</div>
 				</div>
+				{#if minimized}
+					<button
+						class="term-strip"
+						aria-label="Tampilkan terminal ({stripName})"
+						title="Tampilkan terminal"
+						onclick={toggleTerminal}
+					>
+						<span class="marker {stripMarker.kind}" aria-hidden="true"></span>
+						<span class="strip-name">{stripName}</span>
+					</button>
+				{/if}
 			</main>
 			{#if showViewer && viewGroup && viewTab}
 				<section
 					class="viewer edge-{inner('viewer')}"
+					class:fill={minimized}
 					style:order={panelSlot(mirrored, 'viewer')}
-					style:width="{viewerW}px"
+					style:width={minimized ? undefined : `${viewerW}px`}
+					style:--viewer-zoom={$viewerZoom}
+					data-zoom-viewer
 					aria-label="Penampil file"
 				>
 					{#if ViewerArea}
@@ -576,7 +724,7 @@
 				</section>
 			{/if}
 			{#if showTree}
-				<div class="explorer-slot" style:order={panelSlot(mirrored, 'tree')}>
+				<div class="explorer-slot ui-zoom" style:order={panelSlot(mirrored, 'tree')}>
 					{#if ExplorerPanel}
 						<ExplorerPanel
 							bind:this={explorer}
@@ -629,9 +777,15 @@
 	{#if $mentionDraft && MentionPopover}
 		<MentionPopover draft={$mentionDraft} />
 	{/if}
+	{#if $settingsOpen && SettingsDialog}
+		<SettingsDialog onClose={() => settingsOpen.set(false)} />
+	{/if}
 	{#if $pendingLimits.length > 0}
 		<LimitDialog />
 	{/if}
+{/if}
+{#if $mcpInstallOpen && McpInstallDialog}
+	<McpInstallDialog onClose={() => mcpInstallOpen.set(false)} />
 {/if}
 <Toast />
 
@@ -677,10 +831,60 @@
 		outline-offset: -2px;
 	}
 	.main {
+		position: relative;
 		display: flex;
 		flex-direction: column;
 		flex: 1;
 		min-width: 200px;
+	}
+	.held {
+		display: flex;
+		flex-direction: column;
+		flex: 1;
+		min-height: 0;
+		min-width: 0;
+	}
+	.main.minimized {
+		flex: 0 0 auto;
+		min-width: 22px;
+		overflow: hidden;
+	}
+	.main.minimized .held {
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		left: 0;
+		visibility: hidden;
+		pointer-events: none;
+	}
+	.term-strip {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 8px;
+		flex: 1;
+		min-width: 22px;
+		max-width: 160px;
+		padding: 10px 0;
+		border: 0;
+		background: var(--chrome);
+		color: var(--text);
+		font: inherit;
+		font-size: 12px;
+		cursor: pointer;
+	}
+	.term-strip:hover {
+		background: var(--line);
+	}
+	.term-strip:focus-visible {
+		outline: 2px solid var(--working);
+		outline-offset: -2px;
+	}
+	.strip-name {
+		writing-mode: vertical-rl;
+		min-height: 0;
+		overflow-wrap: anywhere;
+		line-height: 1.3;
 	}
 	.explorer-slot {
 		display: flex;
@@ -694,6 +898,9 @@
 		min-width: 280px;
 		min-height: 0;
 		background: var(--bg);
+	}
+	.viewer.fill {
+		flex: 1;
 	}
 	.viewer.edge-left {
 		border-left: 1px solid var(--line);

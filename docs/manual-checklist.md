@@ -127,7 +127,7 @@ Semua belum dijalankan. Butuh GUI dan session herdr sungguhan.
 
 | Skenario | Linux | macOS | Windows |
 | --- | --- | --- | --- |
-| Tray "Pasang MCP ke Claude Code": entri `herdr-shell` muncul di `claude mcp list` | belum | belum | belum |
+| Tray "Pasang MCP…" dan palette "Pasang MCP ke agent…" membuka window utama dan dialog "Pasang MCP Herdr Shell"; deteksi selesai ≤ 5 detik | belum | belum | belum |
 | Claude Code memanggil `remind` lalu `notify` lewat MCP: pengingat tercatat, notifikasi muncul | belum | belum | belum |
 | Pengingat jatuh tempo: notifikasi punya aksi tunda dan selesai, klik membuka pane agent asal | belum | belum | belum |
 | Tunda pengingat dari notifikasi: muncul lagi sesuai durasi tunda; "selesai" menghapusnya | belum | belum | belum |
@@ -258,3 +258,74 @@ Jalankan build rilis atau `tauri build --debug`, buka devtools, dan pastikan kon
 | Gambar PNG/JPEG/GIF/WebP di viewer tampil | belum | belum | belum |
 | Font JetBrains Mono dan IBM Plex Sans terpakai (bukan fallback) | belum | belum | belum |
 | Palet perintah, dialog simpan layout, penjelajah, cari file dan popover mention termuat saat pertama dipakai | belum | belum | belum |
+
+### Pilih banyak space dan urutkan grup (poin 29)
+
+Pakai session uji sekali pakai; aksi massal menutup space dan menghapus worktree.
+
+| Skenario | Linux | macOS | Windows |
+| --- | --- | --- | --- |
+| `Ctrl+klik` (`Cmd+klik` di macOS) menandai/membuang item; `Shift+klik` memilih rentang dalam grup; klik biasa pindah space dan mengosongkan pilihan; `Esc` mengosongkan | belum | belum | belum |
+| Latar hover, space aktif, terpilih, dan terpilih+aktif tampak berbeda; titik status agent (termasuk cincin "belum dilihat") tetap terbaca | belum | belum | belum |
+| Header grup: tombol "Urutkan" tidak membuka/menutup grup; "N dipilih" + "×" muncul saat ada pilihan, "×" mengosongkan | belum | belum | belum |
+| Keyboard: `Shift+↑/↓` memperluas pilihan, `Ctrl+Space` menandai item yang difokus; pembaca layar menyebut "terpilih" | belum | belum | belum |
+| Klik kanan item terpilih = menu massal; klik kanan item lain mengosongkan pilihan dan membuka menu biasa | belum | belum | belum |
+| "Tutup N space": konfirmasi berisi nama-nama, peringatan bila ada agent bekerja; semua tertutup berurutan | belum | belum | belum |
+| "Hapus N worktree…" nonaktif bila ada space non-worktree; konfirmasi menyebut worktree yang punya perubahan belum di-commit | belum | belum | belum |
+| Favoritkan, Warna, "Salin ID" (satu per baris), "Salin referensi untuk agent" (satu blok per space) | belum | belum | belum |
+| "Pindah ke atas/bawah grup", "Pindah sebelum", `Alt+Shift+↑/↓`: urutan berubah juga di TUI (`herdr workspace list`); checkout utama tetap pertama | belum | belum | belum |
+| Urutkan "Nama A–Z", "Aktivitas terakhir", "Status": hanya tampilan, TUI tidak berubah; item pindah nonaktif dengan keterangan "Ubah urutan ke 'Urutan herdr' dulu"; pilihan tetap setelah restart app | belum | belum | belum |
+
+## Pasang MCP ke agent (poin 32)
+
+Cadangkan dulu konfigurasi agent milikmu; uji juga dengan home sementara (`HOME=/tmp/uji`) bila bisa.
+
+| Skenario | Linux | macOS | Windows |
+| --- | --- | --- | --- |
+| Status per agent cocok: terpasang = "Terpasang" + perintah terdaftar, CLI tidak ada dan folder konfigurasi tidak ada = "Tidak ditemukan" (checkbox nonaktif), agent lain = "Perlu manual" | belum | belum | belum |
+| Claude Code: centang + "Terapkan" → `claude mcp get herdr-shell` menunjukkan `herdr-shell-cli mcp` (scope user); hapus centang + "Terapkan" → hilang | belum | belum | belum |
+| Codex: pasang/copot lewat `codex mcp add/remove`; `codex mcp get herdr-shell` sesuai | belum | belum | belum |
+| Cursor (`~/.cursor/mcp.json`), Gemini (`~/.gemini/settings.json`), opencode (`~/.config/opencode/opencode.json`): server lain dan urutan kunci tetap; `<file>.herdr-shell.bak` berisi isi lama; izin file tetap | belum | belum | belum |
+| File konfigurasi rusak → baris menunjukkan "Konfigurasi tidak bisa dibaca — ubah manual", file tidak berubah, dialog tetap terbuka | belum | belum | belum |
+| "Salin konfigurasi" pada baris manual / gagal: cuplikan berisi path `herdr-shell-cli` yang benar | belum | belum | belum |
+| AppImage tanpa `herdr-shell-cli` di sampingnya: dialog menampilkan catatan "lebih berat"; Windows tanpa `herdr-shell-cli.exe`: checkbox nonaktif dan pesan error | belum | belum | belum |
+
+## Link terminal, zoom, dan Pengaturan (poin 30, 31, 33)
+
+| Skenario | Linux | macOS | Windows |
+| --- | --- | --- | --- |
+| `Ctrl+klik` (`Cmd+klik` di macOS) pada path di output agent membuka file di viewer (rentang baris terpilih) atau folder di explorer; path tersembunyi/diabaikan tampil sementara; link OSC 8 tidak pernah membuka aplikasi OS | belum | belum | belum |
+| `Ctrl+klik` tanpa link tidak sampai ke TUI (tidak ada seleksi macet, tidak ada `xdg-open`) | belum | belum | belum |
+| Zoom global `Ctrl`/`Cmd` + `=`/`-`/`0` dan roda mouse: chrome dan terminal ikut, terminal tetap tajam dan re-fit sekali; di area viewer hanya viewer yang berubah | belum | belum | belum |
+| Menu konteks, popover mention (`Alt+K` dari pohon file juga), pusat notifikasi, Pengaturan, dan dialog MCP muncul di tempat dan ukuran yang benar pada zoom 50 % dan 200 % | belum | belum | belum |
+| Pengaturan: baris "Zoom antarmuka" / "Zoom viewer" (perkecil, persen, perbesar, "Reset") sama dengan pintasan; ikon gigi tepat sebelum tombol panel file di kedua sisi mirror | belum | belum | belum |
+| Pengaturan → "Pasang MCP ke agent…" menutup Pengaturan dan membuka dialog MCP | belum | belum | belum |
+| Mode render (Linux): pilihan di Pengaturan dan submenu tray selalu sama; banner "Mulai ulang" muncul hanya bila berbeda dari mode saat start; setelah mulai ulang session dan agent tetap berjalan | belum | — | — |
+
+## Penampil tabel dan integrasi Plan 2d
+
+Pengukuran otomatis (Linux, release; xlsx lewat child `table-convert` dari build debug): CSV 1 000 000 × 8 dibuka 49 ms; halaman 200×50 median 63 µs; halaman pertama setelah sort 146 ms; halaman terurut median 268 µs; xlsx 2 000 × 200 dibuka 2,73 s, halaman median 459 µs.
+
+| Skenario | Linux | macOS | Windows |
+| --- | --- | --- | --- |
+| Review Focus 1: CSV UTF-8 40 MB dengan satu byte Latin-1 di dekat akhir → seluruh file terbaca Latin-1 (tanpa `�`, tanpa panic); file ber-BOM tidak menampilkan `\u{feff}` di A1 | belum | belum | belum |
+| Review Focus 2: file ditulis ulang agent saat terbuka (baris bertambah lalu berkurang) → grid dimuat ulang, posisi gulir tetap, seleksi dipangkas, tanpa galat halaman di luar rentang | belum | belum | belum |
+| Review Focus 3: tampilan terurut + `Alt+K` pada seleksi beberapa baris → referensi menyebut baris **asli** (`baris 3, 7–9`); lebih dari 20 rentang ditolak dengan toast | belum | belum | belum |
+| Review Focus 4: CSV 1 000 000 baris dan xlsx 200 kolom: gulir cepat ke bawah/kanan tanpa kilatan kosong lebih dari 1 frame, sel DOM < 3 000, halaman usang dibuang | belum | belum | belum |
+| Review Focus 5: referensi agent untuk pane berlabel baris baru/ESC → satu baris bersih; path socket dengan spasi dikutip; varian read-only tanpa `send`, `prompt`, `run` | belum | belum | belum |
+| Pusat notifikasi setelah agent selesai di tab latar dan setelah app dimulai ulang: riwayat tetap, jumlah belum dibaca benar | belum | belum | belum |
+| Minimalkan terminal dengan klien TUI terpasang di terminal lain: layout TUI tidak berubah | belum | belum | belum |
+| File `.xls` dan `.ods` terbuka dengan tab sheet | belum | belum | belum |
+| Layout mirror (Plan 2a) dengan tabel terbuka | belum | belum | belum |
+| Zoom viewer (hingga 200 %) pada tabel: tinggi baris dan font ikut, header tetap sejajar, gulir tidak melompat | belum | belum | belum |
+| Tabel dalam tab viewer yang di-zoom/diminimalkan (lane B) dan `Alt+K` dari tabel (lane A) tetap jalan bersamaan | belum | belum | belum |
+
+
+## Antrian lintas session (poin 34)
+
+| Skenario | Linux | macOS | Windows |
+| --- | --- | --- | --- |
+| Dua session terbuka, agent jalan di keduanya: "Sedang jalan" hanya berisi agent tab aktif (tanpa awalan session); pindah tab mengganti isinya; "Agent butuh kamu" tetap lintas session | belum | belum | belum |
+| Task antrian di kedua session: panel hanya merinci task tab aktif; sesi lain hanya `N jalan dari sesi lain` / `N dari sesi lain menunggu`, tanpa judul, tempat, atau nama session | belum | belum | belum |
+| Cek sebaliknya: pindah ke tab lain, task yang tadi disensor kini terinci dan yang tadi terinci tersensor | belum | belum | belum |
+| Posisi antre task sendiri global dengan `(N dari sesi lain di depan)`; badge "Antrian" menampilkan `N sesi lain` bila hanya sesi lain yang sibuk; baris beban memori dan slot heavy tidak menyebut nama session lain | belum | belum | belum |

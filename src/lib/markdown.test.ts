@@ -1,5 +1,5 @@
-import { describe, expect, test } from 'vitest';
-import { blockLines, headingId, isSafeExternal, pendingAnchors, render, resolveLink, slug } from './markdown';
+import { describe, expect, test, vi } from 'vitest';
+import { blockLines, docBlocks, headingId, isSafeExternal, pendingAnchors, render, renderBlocks, resolveLink, slug } from './markdown';
 
 describe('markdown render', () => {
 	test('blocks carry source lines', () => {
@@ -96,5 +96,120 @@ describe('anchors', () => {
 		expect(pendingAnchors.get('/r\nb.md')).toBe('x');
 		pendingAnchors.delete('/r\nb.md');
 		expect(pendingAnchors.has('/r\nb.md')).toBe(false);
+	});
+});
+
+describe('highlight cache', () => {
+	test('an unchanged code block is highlighted once across renders', async () => {
+		const { default: hljs } = await import('highlight.js/lib/core');
+		const spy = vi.spyOn(hljs, 'highlight');
+		const code = 'const cacheProbe = 1;';
+		const a = render('# a\n\n```ts\n' + code + '\n```\n');
+		const b = render('# b changed\n\nmore\n\n```ts\n' + code + '\n```\n');
+		expect(spy.mock.calls.filter((c) => c[0] === code + '\n')).toHaveLength(1);
+		const body = (h: string) => h.slice(h.indexOf('<code'));
+		expect(body(b)).toBe(body(a));
+		spy.mockRestore();
+	});
+	test('same code in another language is highlighted separately', () => {
+		const a = render('```ts\nlet x = 1\n```');
+		const b = render('```python\nlet x = 1\n```');
+		expect(a).toContain('language-typescript');
+		expect(b).toContain('language-python');
+	});
+});
+
+const RICH = [
+	'Title',
+	'=====',
+	'',
+	'para with [ref link][r] and https://example.com',
+	'',
+	'- tight a',
+	'- tight b',
+	'  - nested',
+	'',
+	'1. loose',
+	'',
+	'2. loose two',
+	'',
+	'> quote',
+	'> - in list',
+	'',
+	'- [x] task',
+	'- [ ] open',
+	'',
+	'| a | b |',
+	'|---|---|',
+	'| 1 | 2 |',
+	'',
+	'```ts',
+	'const a = "<x>";',
+	'```',
+	'',
+	'```mermaid',
+	'graph TD;A-->B',
+	'```',
+	'',
+	'    indented code',
+	'',
+	'***',
+	'',
+	'<b>raw</b>',
+	'',
+	'![img](a.png)',
+	'',
+	'[r]: https://example.com/r',
+	''
+].join('\n');
+
+describe('document blocks', () => {
+	test('blocks joined are exactly the full render', () => {
+		const { blocks } = renderBlocks(RICH);
+		expect(blocks.map((b) => b.html).join('')).toBe(render(RICH));
+		expect(blocks.length).toBeGreaterThan(10);
+		expect(blocks[0].start).toBe(1);
+		for (const b of blocks) expect(b.html).toContain(`data-line-start="${b.start}"`);
+	});
+	test('CRLF text keeps line numbers and keys', () => {
+		const crlf = RICH.replace(/\n/g, '\r\n');
+		expect(renderBlocks(crlf).blocks.map((b) => [b.key, b.start])).toEqual(renderBlocks(RICH).blocks.map((b) => [b.key, b.start]));
+	});
+	test('keys depend on block source, not position', () => {
+		const a = renderBlocks('# H\n\npara\n').blocks;
+		const b = renderBlocks('intro\n\n\n# H\n\npara\n').blocks;
+		expect(b.slice(1).map((x) => x.key)).toEqual(a.map((x) => x.key));
+		expect(b[2].start).toBe(a[1].start + 3);
+	});
+	test('a changed reference definition changes refs; block keys are source only', () => {
+		const a = renderBlocks('[x][r]\n\n[r]: /a\n');
+		const b = renderBlocks('[x][r]\n\n[r]: /b\n');
+		expect(a.blocks[0].key).toBe('[x][r]');
+		expect(a.refs).toContain('/a');
+		expect(a.refs).not.toBe(b.refs);
+		expect(b.blocks[0].html).toContain('href="/b"');
+		expect(renderBlocks('plain\n').refs).toBe('');
+	});
+});
+
+describe('document cache', () => {
+	test('same file and text parses once; changed text parses again', async () => {
+		const { default: MarkdownIt } = await import('markdown-it');
+		const spy = vi.spyOn(MarkdownIt.prototype, 'parse');
+		const a = docBlocks('r\nx.md', '# one\n');
+		expect(docBlocks('r\nx.md', '# one\n')).toBe(a);
+		expect(spy).toHaveBeenCalledTimes(1);
+		const b = docBlocks('r\nx.md', '# two\n');
+		expect(b.blocks[0].html).toContain('two');
+		expect(spy).toHaveBeenCalledTimes(2);
+		expect(docBlocks('r\ny.md', '# one\n')).toEqual(a);
+		expect(spy).toHaveBeenCalledTimes(3);
+		spy.mockRestore();
+	});
+	test('a hit needs the exact text, not only the same length', () => {
+		const a = docBlocks('r\nz.md', 'abc\n');
+		const b = docBlocks('r\nz.md', 'abd\n');
+		expect(b).not.toBe(a);
+		expect(b.blocks[0].html).toContain('abd');
 	});
 });

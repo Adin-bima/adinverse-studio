@@ -1,6 +1,6 @@
 [package]
 name = "herdr-shell"
-version = "0.2.0-alpha.1"
+version = "0.3.0-alpha.1"
 description = "Desktop GUI for the herdr terminal workspace server"
 authors = ["Adin"]
 edition = "2024"
@@ -40,7 +40,9 @@ shell-words = "1"
 dirs = "5"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
+# Edits Codex's config.toml keeping comments and order; already in the lock via tauri.
+toml_edit = { version = "=0.25.21", default-features = false, features = ["parse", "display"] }
 notify = "8.2.0"
 tauri-plugin-clipboard-manager = "=2.3.0"
 dunce = "1"
@@ -49,6 +51,10 @@ base64 = "0.22.1"
 clap = { version = "4.5.48", features = ["derive"] }
 chrono = { version = "0.4.42", default-features = false, features = ["clock", "serde", "std"] }
 sysinfo = { version = "=0.37.2", default-features = false, features = ["system"] }
+csv = "=1.4.0"
+calamine = { version = "=0.38.0", default-features = false, features = ["dates"] }
+zip = { version = "=9.8.2", default-features = false, features = ["deflate"] }
+quick-xml = { version = "=0.42.0", features = ["encoding"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -68,6 +74,7 @@ notify-rust = "4"
 
 [dev-dependencies]
 tempfile = "3"
+rust_xlsxwriter = "=0.104.0"
 tokio = { version = "1", features = ["test-util"] }
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

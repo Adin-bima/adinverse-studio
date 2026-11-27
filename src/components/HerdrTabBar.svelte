@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { tick } from 'svelte';
+	import { copyAgentRef, copyId } from '../lib/agent-ref';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { PlusSignIcon } from '@hugeicons/core-free-icons';
 	import * as api from '../lib/api';
@@ -72,6 +73,13 @@
 	function onContextMenu(e: MouseEvent, t: Tab) {
 		e.preventDefault();
 		openMenu(herdrTabMenu(t), menuPoint(e), (id) => {
+			if (id === 'copyTabId') void copyId(t.id);
+			else if (id === 'agentRef:read' || id === 'agentRef:send') {
+				void copyAgentRef(
+					{ kind: 'tab', session, view, workspaceId: t.workspaceId, tabId: t.id },
+					id === 'agentRef:read' ? 'read' : 'send'
+				);
+			} else
 			if (id === 'rename') renamingId = t.id;
 			else if (id === 'newTab') call('tab.create', { workspace_id: t.workspaceId, focus: true });
 			else if (id === 'saveLayout') startSave(t.id);
@@ -107,7 +115,7 @@
 {/if}
 
 {#if wsId}
-	<nav class="bar" aria-label="Tab space">
+	<nav class="bar ui-zoom" aria-label="Tab space">
 		<ul class="tabs">
 			{#each tabs as t (t.id)}
 				{@const marker = statusMarker(tabStatus(view.panes, t.id))}

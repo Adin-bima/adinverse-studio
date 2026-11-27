@@ -2,16 +2,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { get } from 'svelte/store';
 
 const saved: unknown[] = [];
+const order: string[] = [];
 vi.mock('./api', () => ({
 	savePersisted: vi.fn(async (p: unknown) => {
 		saved.push(p);
+		order.push('save');
 		return null;
 	}),
 	setActiveSession: vi.fn(async () => null),
-	detach: vi.fn(async () => null)
+	detach: vi.fn(async () => null),
+	appRestart: vi.fn(async () => {
+		order.push('restart');
+		return null;
+	})
 }));
 
-import { defaultPrefs, flushPersist, prefs, restore, updatePrefs } from './stores';
+import { defaultPrefs, flushPersist, prefs, restartApp, restore, terminalMinPref, updatePrefs } from './stores';
 
 describe('updatePrefs', () => {
 	beforeEach(() => {
@@ -41,6 +47,12 @@ describe('updatePrefs', () => {
 		expect(saved[0]).toMatchObject({ mirrored: true, colors: { 'repo:k': 3 }, openTabs: ['a'] });
 	});
 
+	it('restore drops a saved terminalMinimized (viewer tabs are not persisted)', () => {
+		restore({ openTabs: [], active: null, terminalMinimized: true } as never, []);
+		expect(get(prefs).terminalMinimized).toBe(false);
+		expect(get(terminalMinPref)).toBe(false);
+	});
+
 	it('flushPersist saves a pending update now', () => {
 		updatePrefs({ layouts: [{ name: 'x', root: {} }] });
 		flushPersist();
@@ -48,5 +60,15 @@ describe('updatePrefs', () => {
 		vi.advanceTimersByTime(1000);
 		expect(saved).toHaveLength(1);
 		expect(Object.keys(defaultPrefs())).toContain('seen');
+	});
+
+	it('restartApp writes a pending save before restarting', async () => {
+		order.length = 0;
+		updatePrefs({ mirrored: false });
+		await restartApp();
+		expect(order).toEqual(['save', 'restart']);
+		order.length = 0;
+		await restartApp();
+		expect(order).toEqual(['restart']);
 	});
 });

@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { EMPTY_VIEWER as EMPTY, closeTab, openFile, openOtherSide, setMode, setRatio, setScroll, toggleSplit } from './viewer-state';
+import { EMPTY_VIEWER as EMPTY, EMPTY_VIEWER, closeTab, isRawable, openFile, openOtherSide, setMode, setRatio, setScroll, toggleSplit } from './viewer-state';
+import * as viewerTables from './viewer-state';
 
 test('open, other side, close', () => {
   let s = openFile(EMPTY, '/r', 'README.md');
@@ -97,4 +98,39 @@ test('addSent records a range on that tab only', () => {
   expect(t.groups[0].tabs[1].sent).toEqual([]);
   expect(addSent(t, '/r', 'a.ts', [2, 4])).toBe(t);
   expect(addSent(t, '/r', 'zz.ts', [1, 1])).toBe(t);
+});
+
+test('table files open in table mode; raw toggle only for csv/tsv', () => {
+  const s = openFile(EMPTY_VIEWER, '/r', 'data/laporan.xlsx');
+  expect(s.groups[0].tabs[0].mode).toBe('table');
+  expect(openFile(EMPTY_VIEWER, '/r', 'a.TSV').groups[0].tabs[0].mode).toBe('table');
+  expect([isRawable('a.csv'), isRawable('a.tsv'), isRawable('a.ods')]).toEqual([true, true, false]);
+});
+
+test('switching to or from table mode resets scroll', () => {
+  let s = openFile(EMPTY, '/r', 'a.csv');
+  s = setScroll(s, 0, 0, 500);
+  s = setMode(s, 0, 0, 'code');
+  expect(s.groups[0].tabs[0].scroll).toBe(0);
+  s = setScroll(s, 0, 0, 90);
+  s = setMode(s, 0, 0, 'table');
+  expect(s.groups[0].tabs[0].scroll).toBe(0);
+  let m = openFile(EMPTY, '/r', 'README.md');
+  m = setScroll(m, 0, 0, 40);
+  expect(setMode(m, 0, 0, 'source').groups[0].tabs[0].scroll).toBe(40);
+});
+
+test('table cache is released only when no tab shows the file', () => {
+  const { closedTables, tableKeys } = viewerTables;
+  let s = openFile(EMPTY_VIEWER, '/r', 'a.csv');
+  s = openFile(s, '/r', 'b.md');
+  s = openOtherSide(s, 0, 0);
+  const both = tableKeys(s);
+  expect([...both]).toEqual([JSON.stringify(['/r', 'a.csv'])]);
+  const raw = setMode(s, 0, 0, 'code');
+  expect(closedTables(both, tableKeys(raw))).toEqual([]);
+  const oneSide = closeTab(s, 1, 0);
+  expect(closedTables(both, tableKeys(oneSide))).toEqual([]);
+  const gone = closeTab(oneSide, 0, 0);
+  expect(closedTables(both, tableKeys(gone))).toEqual([{ root: '/r', rel: 'a.csv' }]);
 });

@@ -168,6 +168,133 @@ pub async fn fs_read(reg: Reg<'_>, root: String, rel: String) -> Result<crate::f
         .map_err(|e| e.to_string())
 }
 
+/// Size and mtime per path (null when not a file inside the root); at most `MAX_META` paths.
+#[tauri::command]
+pub async fn fs_meta(reg: Reg<'_>, root: String, rels: Vec<String>) -> Result<Vec<Option<crate::fs::read::FileMeta>>, String> {
+    let root = root_of(&reg, &root)?;
+    tokio::task::spawn_blocking(move || crate::fs::read::file_meta_many(&root, &rels))
+        .await
+        .map_err(blocking_err)
+}
+
+type Tables<'a> = State<'a, crate::fs::table::cache::TableCache>;
+
+/// Root check and path resolution for the table commands, then `f` off the async runtime
+/// (spreadsheets may wait up to 30 s for the sandboxed converter).
+async fn with_table<T: Send + 'static>(
+    reg: &Registry,
+    tables: &crate::fs::table::cache::TableCache,
+    root: &str,
+    rel: String,
+    f: impl FnOnce(&crate::fs::table::cache::TableCache, &std::path::Path) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let root = root_of(reg, root)?;
+    let tables = tables.clone();
+    tokio::task::spawn_blocking(move || {
+        let path = crate::fs::safe::resolve(&root, &rel).map_err(|e| e.to_string())?;
+        f(&tables, &path)
+    })
+    .await
+    .map_err(blocking_err)?
+}
+
+#[tauri::command]
+pub async fn table_open(
+    reg: Reg<'_>,
+    tables: Tables<'_>,
+    root: String,
+    rel: String,
+    sheet: usize,
+) -> Result<crate::fs::table::cache::TableMeta, String> {
+    with_table(&reg, &tables, &root, rel, move |t, p| t.open(p, sheet)).await
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn table_page(
+    reg: Reg<'_>,
+    tables: Tables<'_>,
+    root: String,
+    rel: String,
+    view: crate::fs::table::cache::ViewReq,
+    row_offset: usize,
+    row_limit: usize,
+    col_offset: usize,
+    col_limit: usize,
+) -> Result<crate::fs::table::cache::Page, String> {
+    with_table(&reg, &tables, &root, rel, move |t, p| {
+        t.page(p, &view, row_offset, row_limit, col_offset, col_limit)
+    })
+    .await
+}
+
+/// The viewer closed: release the cached handles of this file.
+#[tauri::command]
+pub async fn table_close(reg: Reg<'_>, tables: Tables<'_>, root: String, rel: String) -> Result<(), String> {
+    with_table(&reg, &tables, &root, rel, move |t, p| {
+        t.close(p);
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn table_cell(
+    reg: Reg<'_>,
+    tables: Tables<'_>,
+    root: String,
+    rel: String,
+    sheet: usize,
+    row: u32,
+    col: usize,
+) -> Result<crate::fs::table::cache::CellDetail, String> {
+    with_table(&reg, &tables, &root, rel, move |t, p| t.cell(p, sheet, row, col)).await
+}
+
+#[tauri::command]
+pub async fn table_search(
+    reg: Reg<'_>,
+    tables: Tables<'_>,
+    root: String,
+    rel: String,
+    view: crate::fs::table::cache::ViewReq,
+    query: String,
+) -> Result<crate::fs::table::ops::SearchHits, String> {
+    with_table(&reg, &tables, &root, rel, move |t, p| t.search(p, &view, &query)).await
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn table_copy(
+    reg: Reg<'_>,
+    tables: Tables<'_>,
+    root: String,
+    rel: String,
+    view: crate::fs::table::cache::ViewReq,
+    row_from: usize,
+    row_to: usize,
+    col_from: usize,
+    col_to: usize,
+) -> Result<String, String> {
+    with_table(&reg, &tables, &root, rel, move |t, p| {
+        t.copy(p, &view, (row_from, row_to), (col_from, col_to))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn table_origin_rows(
+    reg: Reg<'_>,
+    tables: Tables<'_>,
+    root: String,
+    rel: String,
+    view: crate::fs::table::cache::ViewReq,
+    from: usize,
+    to: usize,
+) -> Result<Vec<u32>, String> {
+    with_table(&reg, &tables, &root, rel, move |t, p| t.origin_rows(p, &view, from, to)).await
+}
+
 #[derive(serde::Serialize)]
 pub struct FileList {
     pub files: Vec<String>,
@@ -318,6 +445,34 @@ pub fn memory_status(watch: State<'_, crate::memory::MemoryWatch>) -> crate::mem
     watch.status()
 }
 
+#[tauri::command]
+pub async fn inbox_list(inbox: State<'_, Arc<crate::inbox::Inbox>>) -> Result<crate::inbox::InboxFile, String> {
+    let i = inbox.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || i.list()).await.map_err(|e| e.to_string())
+}
+
+/// `None` marks everything read; returns how many entries changed.
+#[tauri::command]
+pub async fn inbox_mark_read(
+    inbox: State<'_, Arc<crate::inbox::Inbox>>,
+    ids: Option<Vec<String>>,
+) -> Result<usize, String> {
+    let i = inbox.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || i.mark_read(ids))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn inbox_clear(inbox: State<'_, Arc<crate::inbox::Inbox>>) -> Result<(), String> {
+    let i = inbox.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || i.clear())
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
 /// `"hold"`, `"override"` or `{"raise": Limits}` from the "Batas tercapai" dialog.
 #[derive(Debug, serde::Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -437,4 +592,44 @@ pub fn ui_state(ui: State<'_, Arc<crate::memory::UiActivity>>, key: String, on: 
         _ => return Err(format!("ui_state: kunci tidak dikenal {key}")),
     }
     Ok(())
+}
+
+#[tauri::command]
+pub async fn mcp_agents_detect() -> Result<crate::mcp::McpAgents, String> {
+    tokio::task::spawn_blocking(crate::mcp::detect_agents).await.map_err(blocking_err)?
+}
+
+#[tauri::command]
+pub async fn mcp_agents_apply(
+    changes: Vec<crate::mcp::agents::Change>,
+) -> Result<Vec<crate::mcp::agents::ChangeResult>, String> {
+    tokio::task::spawn_blocking(move || crate::mcp::apply_agents(&changes)).await.map_err(blocking_err)?
+}
+
+/// Restarts the app; herdr sessions and their agents keep running.
+#[tauri::command]
+pub async fn app_restart(app: tauri::AppHandle, reg: Reg<'_>) -> Result<(), String> {
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(3), reg.detach_all()).await;
+    super::render::clear_ours();
+    app.restart()
+}
+
+#[tauri::command]
+pub fn autostart_get(app: tauri::AppHandle) -> Result<bool, String> {
+    use tauri_plugin_autostart::ManagerExt;
+    app.autolaunch().is_enabled().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn autostart_set(app: tauri::AppHandle, enabled: bool) -> Result<bool, String> {
+    use tauri_plugin_autostart::ManagerExt;
+    let mgr = app.autolaunch();
+    if enabled { mgr.enable() } else { mgr.disable() }.map_err(|e| e.to_string())?;
+    mgr.is_enabled().map_err(|e| e.to_string())
+}
+
+/// Keeps the tray's render mode radio in step with the settings dialog.
+#[tauri::command]
+pub fn tray_render_mode(app: tauri::AppHandle, mode: String) {
+    super::tray::set_render_checked(&app, super::render::RenderMode::parse(&mode));
 }

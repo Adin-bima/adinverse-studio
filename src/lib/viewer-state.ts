@@ -1,7 +1,7 @@
 export type ViewerTab = {
   root: string;
   rel: string;
-  mode: 'render' | 'source' | 'code' | 'image' | 'binary';
+  mode: 'render' | 'source' | 'code' | 'image' | 'binary' | 'table';
   scroll: number;
   sent: [number, number][];
 };
@@ -15,8 +15,32 @@ export type ViewerState = {
 
 export const EMPTY_VIEWER: ViewerState = Object.freeze({ groups: Object.freeze([]) as unknown as ViewerGroup[], lastGroup: 0, split: 'row', ratio: 0.5 });
 
+/** Files shown as a table (virtual grid) instead of text. */
+export const TABLE_EXT = /\.(csv|tsv|xlsx|xlsm|xls|ods)$/i;
+
+/** `root`+`rel` keys of every table tab in any group, whatever its current mode. */
+export function tableKeys(s: ViewerState): Set<string> {
+  const keys = new Set<string>();
+  for (const g of s.groups) for (const t of g.tabs) if (TABLE_EXT.test(t.rel)) keys.add(JSON.stringify([t.root, t.rel]));
+  return keys;
+}
+
+/** Table files no longer open in any tab: their backend cache entry can be released. */
+export function closedTables(prev: Set<string>, next: Set<string>): { root: string; rel: string }[] {
+  return [...prev].filter((k) => !next.has(k)).map((k) => {
+    const [root, rel] = JSON.parse(k) as [string, string];
+    return { root, rel };
+  });
+}
+
+/** Plain-text tables that can switch to the raw text view and back. */
+export function isRawable(rel: string): boolean {
+  return /\.(csv|tsv)$/i.test(rel);
+}
+
 function newTab(root: string, rel: string): ViewerTab {
-  return { root, rel, mode: /\.(md|markdown)$/i.test(rel) ? 'render' : 'code', scroll: 0, sent: [] };
+  const mode = /\.(md|markdown)$/i.test(rel) ? 'render' : TABLE_EXT.test(rel) ? 'table' : 'code';
+  return { root, rel, mode, scroll: 0, sent: [] };
 }
 
 function addTo(groups: ViewerGroup[], gi: number, root: string, rel: string, mode?: ViewerTab['mode']): ViewerGroup[] {
@@ -98,7 +122,7 @@ export function setMode(s: ViewerState, group: number, index: number, mode: View
   return {
     ...s,
     groups: s.groups.map((g, gi) =>
-      gi === group ? { ...g, tabs: g.tabs.map((t, ti) => (ti === index ? { ...t, mode } : t)) } : g
+      gi === group ? { ...g, tabs: g.tabs.map((t, ti) => (ti === index ? { ...t, mode, scroll: (mode === 'table') !== (t.mode === 'table') ? 0 : t.scroll } : t)) } : g
     ),
   };
 }

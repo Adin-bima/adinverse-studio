@@ -3,7 +3,10 @@
 
 	/** What a space item can ask the sidebar to do. */
 	export type SpaceActions = {
-		select: (ws: Workspace) => void;
+		/** Plain click switches space; Ctrl/Cmd and Shift change the selection. */
+		select: (ws: Workspace, e: MouseEvent) => void;
+		/** Selection and move keys; true when the key was used. */
+		key: (ws: Workspace, e: KeyboardEvent) => boolean;
 		menu: (ws: Workspace, at: { x: number; y: number }) => void;
 		startRename: (ws: Workspace) => void;
 		/** Saves the new name; resolves once editing is over. */
@@ -33,6 +36,7 @@
 		color = null,
 		favorite = false,
 		unseen = false,
+		selected = false,
 		actions
 	}: {
 		ws: Workspace;
@@ -45,6 +49,8 @@
 		favorite?: boolean;
 		/** An agent in this space changed and was not looked at yet. */
 		unseen?: boolean;
+		/** Part of the sidebar multi-selection. */
+		selected?: boolean;
 		actions: SpaceActions;
 	} = $props();
 
@@ -63,6 +69,10 @@
 	});
 
 	function onKeydown(e: KeyboardEvent) {
+		if (actions.key(ws, e)) {
+			e.preventDefault();
+			return;
+		}
 		if (e.key !== 'F2') return;
 		e.preventDefault();
 		actions.startRename(ws);
@@ -87,7 +97,7 @@
 	);
 </script>
 
-<li class="item" class:nested>
+<li class="item" class:nested role="none">
 	{#if renaming}
 		<div class="space editing">
 			<span class="marker {marker.kind}" class:unseen aria-hidden="true"></span>
@@ -105,11 +115,14 @@
 			data-ws={ws.id}
 			class="space"
 			class:active
+			class:selected
+			role="option"
+			aria-selected={selected}
 			class:blocked={marker.kind === 'blocked'}
 			aria-current={active ? 'true' : undefined}
 			aria-keyshortcuts="F2"
 			title={markerText}
-			onclick={() => actions.select(ws)}
+			onclick={(e) => actions.select(ws, e)}
 			ondblclick={() => actions.startRename(ws)}
 			onkeydown={onKeydown}
 			oncontextmenu={onContextMenu}
@@ -134,8 +147,12 @@
 				<span class="sr-only">, {markerText}</span>
 			</span>
 		</button>
+		<!-- Pointer shortcut only: a listbox holds options alone, so keyboard and screen
+		     readers use the menu's Favoritkan / Hapus dari favorit instead. -->
 		<button
-			class="fav"
+			class="fav icon-btn"
+			tabindex="-1"
+			aria-hidden="true"
 			aria-pressed={favorite}
 			aria-label={favorite ? `Hapus ${name} dari favorit` : `Favoritkan ${name}`}
 			title={favorite ? 'Hapus dari favorit' : 'Favoritkan'}
@@ -157,8 +174,8 @@
 		right: 4px;
 		display: grid;
 		place-items: center;
-		width: 22px;
-		height: 22px;
+		width: 24px;
+		height: 24px;
 		padding: 0;
 		border: 0;
 		border-radius: 4px;
@@ -220,11 +237,35 @@
 		text-align: left;
 		cursor: pointer;
 	}
+	.space {
+		--item-bg: var(--chrome);
+		background: var(--item-bg);
+	}
 	.space:hover {
-		background: var(--line);
+		--item-bg: var(--space-hover);
 	}
 	.space.active {
-		background: var(--tab-active);
+		--item-bg: var(--space-active);
+	}
+	/* Selected has an outline as well as a colour, so it never depends on hue alone. */
+	.space.selected {
+		--item-bg: var(--space-selected);
+		box-shadow: inset 0 0 0 2px var(--space-selected-edge);
+	}
+	.space.selected:hover {
+		--item-bg: var(--space-selected-hover);
+	}
+	.space.selected.active {
+		--item-bg: var(--space-selected-active);
+		box-shadow:
+			inset 4px 0 0 var(--working),
+			inset 0 0 0 2px var(--space-selected-edge);
+	}
+	/* The unseen ring keeps its gap in the item's own background. */
+	.space .marker.unseen {
+		box-shadow:
+			0 0 0 2px var(--item-bg),
+			0 0 0 4px var(--text);
 	}
 	.space.editing {
 		cursor: default;

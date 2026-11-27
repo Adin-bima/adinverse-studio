@@ -1,8 +1,12 @@
 <script lang="ts">
 	import { dismissToast, toasts } from '../lib/toast';
+	import { zoomHint } from '../lib/zoom';
 </script>
 
-<div class="toasts" role="status" aria-live="polite">
+{#if $zoomHint}
+	<div class="zoom-pill ui-zoom" role="status">{$zoomHint}</div>
+{/if}
+<div class="toasts ui-zoom" role="status" aria-live="polite">
 	{#each $toasts as t (t.id)}
 		<div class="toast">
 			<span class="text">{t.text}</span>
@@ -23,6 +27,21 @@
 </div>
 
 <style>
+	.zoom-pill {
+		position: fixed;
+		top: 48px;
+		left: 50%;
+		transform: translateX(-50%);
+		z-index: 60;
+		padding: 4px 12px;
+		border: 1px solid var(--line);
+		border-radius: 999px;
+		background: var(--tab-active);
+		color: var(--text);
+		font-size: 12px;
+		box-shadow: 0 6px 18px rgb(0 0 0 / 0.4);
+		pointer-events: none;
+	}
 	.toasts {
 		position: fixed;
 		right: 16px;

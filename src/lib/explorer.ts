@@ -1,4 +1,5 @@
 import * as api from './api';
+import { dragDelta } from './uiscale';
 import { spaceRoot } from './paths';
 import { toast } from './toast';
 import type { DirChangedEvent, SessionView } from './types';
@@ -98,11 +99,17 @@ export function charWidth(el: Element): number {
  * Pointer drag on a resize handle. `edge` is the side of the panel the handle
  * sits on: dragging a left-edge handle to the left makes the panel wider.
  */
-export function startDrag(e: PointerEvent, width: number, edge: 'left' | 'right', onWidth: (w: number) => void) {
+export function startDrag(
+	e: PointerEvent,
+	width: number,
+	edge: 'left' | 'right',
+	onWidth: (w: number) => void,
+	scale = 1
+) {
 	const el = e.currentTarget as HTMLElement;
 	const x0 = e.clientX;
 	el.setPointerCapture(e.pointerId);
-	const move = (m: PointerEvent) => onWidth(width + (edge === 'left' ? x0 - m.clientX : m.clientX - x0));
+	const move = (m: PointerEvent) => onWidth(width + dragDelta(edge === 'left' ? x0 - m.clientX : m.clientX - x0, scale));
 	const up = () => {
 		el.removeEventListener('pointermove', move);
 		el.removeEventListener('pointerup', up);

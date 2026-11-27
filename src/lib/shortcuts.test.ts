@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { matchShortcut } from './shortcuts';
+import { matchShortcut, matchZoom, matchZoomWheel } from './shortcuts';
 
 type Ev = Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'metaKey'>;
 
@@ -93,4 +93,54 @@ describe('matchShortcut', () => {
 			kind: 'fileSearch'
 		});
 	});
+});
+
+describe('toggleTerminal', () => {
+	test('Ctrl+Shift+M toggles the terminal', () => {
+		expect(matchShortcut({ key: 'M', code: 'KeyM', ctrlKey: true, shiftKey: true, altKey: false, metaKey: false }, 'other')).toEqual({ kind: 'toggleTerminal' });
+		expect(matchShortcut({ key: 'M', code: 'KeyM', ctrlKey: false, shiftKey: true, altKey: false, metaKey: true }, 'mac')).toEqual({ kind: 'toggleTerminal' });
+	});
+});
+
+describe('zoom shortcuts', () => {
+	const k = (code: string, o: Partial<Record<'ctrlKey' | 'shiftKey' | 'altKey' | 'metaKey', boolean>> = {}) => ({
+		key: '',
+		code,
+		ctrlKey: false,
+		shiftKey: false,
+		altKey: false,
+		metaKey: false,
+		...o
+	});
+	test('maps = + - 0 with Ctrl (other) or Cmd (mac)', () => {
+		expect(matchZoom(k('Equal', { ctrlKey: true }), 'other')).toBe('in');
+		expect(matchZoom(k('Equal', { ctrlKey: true, shiftKey: true }), 'other')).toBe('in');
+		expect(matchZoom(k('NumpadAdd', { ctrlKey: true }), 'other')).toBe('in');
+		expect(matchZoom(k('Minus', { ctrlKey: true }), 'other')).toBe('out');
+		expect(matchZoom(k('Digit0', { ctrlKey: true }), 'other')).toBe('reset');
+		expect(matchZoom(k('Equal', { metaKey: true }), 'mac')).toBe('in');
+		expect(matchZoom(k('Equal', { ctrlKey: true }), 'mac')).toBeNull();
+		expect(matchZoom(k('Equal', { metaKey: true }), 'other')).toBeNull();
+	});
+	test('leaves Alt, plain keys and Shift+Minus/0 to the terminal', () => {
+		expect(matchZoom(k('Equal'), 'other')).toBeNull();
+		expect(matchZoom(k('Equal', { ctrlKey: true, altKey: true }), 'other')).toBeNull();
+		expect(matchZoom(k('Minus', { ctrlKey: true, shiftKey: true }), 'other')).toBeNull();
+		expect(matchZoom(k('Digit0', { ctrlKey: true, shiftKey: true }), 'other')).toBeNull();
+		expect(matchShortcut(k('Digit0', { ctrlKey: true, shiftKey: true }), 'other')).toBeNull();
+	});
+	test('wheel zooms only with the modifier', () => {
+		expect(matchZoomWheel({ deltaY: -3, ctrlKey: true, metaKey: false, altKey: false }, 'other')).toBe('in');
+		expect(matchZoomWheel({ deltaY: 3, ctrlKey: true, metaKey: false, altKey: false }, 'other')).toBe('out');
+		expect(matchZoomWheel({ deltaY: 3, ctrlKey: false, metaKey: false, altKey: false }, 'other')).toBeNull();
+		expect(matchZoomWheel({ deltaY: 3, ctrlKey: false, metaKey: true, altKey: false }, 'mac')).toBe('out');
+		expect(matchZoomWheel({ deltaY: 0, ctrlKey: true, metaKey: false, altKey: false }, 'other')).toBeNull();
+	});
+});
+
+test('zoom falls back to e.key on other layouts', () => {
+	const k = (key: string, shiftKey = false) => ({ key, code: 'KeyX', ctrlKey: true, shiftKey, altKey: false, metaKey: false });
+	expect(matchZoom(k('+', true), 'other')).toBe('in');
+	expect(matchZoom(k('-'), 'other')).toBe('out');
+	expect(matchZoom(k('0'), 'other')).toBe('reset');
 });

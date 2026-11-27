@@ -26,3 +26,7 @@ test('images: deduped by file, capped per document, external skipped', () => {
   expect(m.load.get('i0.png')).toEqual([0, 30]);
   expect(m.extra).toHaveLength(30 - MAX_DOC_IMAGES);
 });
+
+test('the image cap fits in one fs_meta call (backend answers at most 64 paths)', () => {
+  expect(MAX_DOC_IMAGES).toBeLessThanOrEqual(64);
+});

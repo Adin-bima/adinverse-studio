@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { buildMention, isMentionKey, mentionRef, popoverKey, ENTER_KEY, fence, includeTooLarge, INCLUDE_MAX_BYTES, formatRef, hasControl, mentionPolicy, sanitize, sendPlan, shellQuote } from './mention';
+import { buildMention, isMentionKey, mentionRef, tableMentionRef, popoverKey, ENTER_KEY, fence, includeTooLarge, INCLUDE_MAX_BYTES, formatRef, hasControl, mentionPolicy, sanitize, sendPlan, shellQuote } from './mention';
 
 const AGENT = mentionPolicy({ agent: 'claude' });
 const SHELL = mentionPolicy({ agent: null });
@@ -180,4 +180,18 @@ test('plain shell pane: no file content, no Enter, detail kept on one line', () 
 	expect(o).toEqual({ text: 'a.ts:1-2 cek rm -rf ~', bracketed: false, submit: false });
 	expect(sendPlan(o).map((s) => s.method)).toEqual(['pane.send_text']);
 	expect(buildMention({ ref: 'a', detail: 'x', include: null, mode: 'send', policy: SHELL }).submit).toBe(false);
+});
+
+test('table mention ref', () => {
+	expect(tableMentionRef('data/laporan.xlsx', 'Sheet1!A2:C10', 'path', false)?.text).toBe('data/laporan.xlsx Sheet1!A2:C10');
+	expect(tableMentionRef('data.csv', 'baris 3–10', 'at', false)?.text).toBe('@data.csv baris 3–10');
+	expect(tableMentionRef('my file.csv', 'baris 2', 'path', false)?.text).toBe("'my file.csv' baris 2");
+	expect(tableMentionRef('a.csv', 'baris 2\x1b[31m', 'path', false)?.text).toBe('a.csv baris 2[31m');
+	expect(tableMentionRef('a\nb.csv', 'baris 2', 'path', false)).toBeNull();
+});
+
+test('table include goes out as a tsv fence', () => {
+	const out = buildMention({ ref: 'a.csv baris 2–3', detail: 'cek', include: { lang: 'tsv', text: 'x\ty\n1\t2' }, mode: 'send', policy: { agent: true, include: true, submit: true } });
+	expect(out.text).toBe('a.csv baris 2–3\n```tsv\nx\ty\n1\t2\n```\ncek');
+	expect(out.bracketed).toBe(true);
 });

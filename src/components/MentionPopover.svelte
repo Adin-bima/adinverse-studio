@@ -1,8 +1,11 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
+	import { HugeiconsIcon } from '@hugeicons/svelte';
+	import { Copy01Icon } from '@hugeicons/core-free-icons';
+	import { copyId } from '../lib/agent-ref';
 	import { fsRead } from '../lib/api';
 	import { lastActivePane, paneChoices, paneLabel, type PaneRef } from '../lib/last-pane';
-	import { buildMention, FALLBACK_NOTICE, includeTooLarge, mentionPolicy, mentionRef, PLAIN_SHELL_NOTICE, popoverKey } from '../lib/mention';
+	import { buildMention, FALLBACK_NOTICE, includeTooLarge, mentionPolicy, mentionRef, tableMentionRef, PLAIN_SHELL_NOTICE, popoverKey } from '../lib/mention';
 	import { openPane } from '../lib/navigate';
 	import { isWindows, mentionDraft, targetPane, toastSent, trySend, type MentionDraft } from '../lib/send';
 	import { mentionFormat, mentionIncludeLines, openTabs, persistSoon, views, viewer } from '../lib/stores';
@@ -10,6 +13,8 @@
 	import { toast } from '../lib/toast';
 	import { addSent } from '../lib/viewer-state';
 
+	import { toLayout } from '../lib/uiscale';
+	import { uiZoom } from '../lib/zoom';
 	let { draft }: { draft: MentionDraft } = $props();
 	// Where focus was when Alt+K was pressed (viewer or tree); it goes back there on close.
 	const restore = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -29,15 +34,20 @@
 	const initialTarget = target;
 
 	const fmt = $derived($mentionFormat);
-	const refInfo = $derived(mentionRef(draft.rel, draft.range, fmt, isWindows()));
+	const refInfo = $derived(
+		draft.table
+			? tableMentionRef(draft.rel, draft.table.suffix, fmt, isWindows())
+			: mentionRef(draft.rel, draft.range, fmt, isWindows())
+	);
 	const ref = $derived(refInfo?.text ?? null);
 	const targetPaneInfo = $derived(target ? $views[target.session]?.panes.find((p) => p.id === target!.paneId) : undefined);
 	const choices = $derived(paneChoices($views, $openTabs));
 	const label = $derived(target ? paneLabel(target, $views) : null);
 	const policy = $derived(mentionPolicy(targetPaneInfo));
-	const canInclude = $derived(!!draft.range && !draft.isDir);
-	const left = $derived(Math.max(8, Math.min(draft.at.x, winW - WIDTH - 8)));
-	const top = $derived(Math.max(8, Math.min(draft.at.y, winH - (boxH || 200) - 8)));
+	const canInclude = $derived((!!draft.range || !!draft.table) && !draft.isDir);
+	// Viewport px; the element sits in zoom `$uiZoom`, so its px lengths are multiplied on screen.
+	const left = $derived(Math.max(8, Math.min(draft.at.x, winW - WIDTH * $uiZoom - 8)));
+	const top = $derived(Math.max(8, Math.min(draft.at.y, winH - (boxH || 200) * $uiZoom - 8)));
 	const key = (r: PaneRef) => `${r.session}\n${r.paneId}`;
 
 	function nextTarget() {
@@ -75,9 +85,9 @@
 		try {
 			let include: { lang: string; text: string } | null = null;
 			if (p.include && canInclude && $mentionIncludeLines) {
-				const text = await lines();
+				const text = draft.table ? await draft.table.include() : await lines();
 				if (text !== null && includeTooLarge(text)) toast('Isi terlalu besar untuk dikirim (maks 64 KB)');
-				else if (text !== null) include = { lang: draft.rel.split('.').pop() ?? '', text };
+				else if (text !== null) include = { lang: draft.table ? 'tsv' : (draft.rel.split('.').pop() ?? ''), text };
 			}
 			const out = buildMention({ ref, detail, include, mode, policy: p });
 			const err = await trySend(target, out);
@@ -152,11 +162,11 @@
 />
 
 <div
-	class="pop"
+	class="pop ui-zoom"
 	bind:this={box}
 	bind:clientHeight={boxH}
-	style:left="{left}px"
-	style:top="{top}px"
+	style:left="{toLayout(left, $uiZoom)}px"
+	style:top="{toLayout(top, $uiZoom)}px"
 	style:width="{WIDTH}px"
 	role="dialog"
 	aria-label="Mention ke pane"
@@ -172,11 +182,38 @@
 					<option value={key(c)}>{l?.name} — {l?.where}</option>
 				{/each}
 			</select>
+			<button
+				class="copy icon-btn"
+				type="button"
+				aria-label="Salin ID pane"
+				title="Salin ID pane ({target.paneId})"
+				onclick={() => copyId(target!.paneId)}
+			>
+				<HugeiconsIcon icon={Copy01Icon} size={16} strokeWidth={1.8} />
+			</button>
 		{:else}
 			<span class="none">Belum ada pane aktif. Klik atau ketik di pane dulu.</span>
 		{/if}
 	</div>
 	<code class="ref">{ref ?? 'Nama file tidak bisa dikutip dengan aman'}</code>
+	{#if draft.table && draft.table.preview.length}
+		<table class="pv" aria-label="Pratinjau rentang">
+			<thead>
+				<tr>
+					<td></td>
+					{#each draft.table.colNames as n, i (i)}<th>{n}</th>{/each}
+				</tr>
+			</thead>
+			<tbody>
+				{#each draft.table.preview.slice(0, 6) as row, ri (ri)}
+					<tr>
+						<th>{draft.table.rowNames[ri] ?? ''}</th>
+						{#each row.slice(0, 6) as cell, ci (ci)}<td>{cell}</td>{/each}
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+	{/if}
 	<textarea
 		bind:this={area}
 		bind:value={detail}
@@ -193,7 +230,7 @@
 				disabled={!policy.include}
 				onchange={(e) => setInclude(e.currentTarget.checked)}
 			/>
-			Sertakan isi baris
+			{draft.table ? 'Sertakan isi sel (TSV)' : 'Sertakan isi baris'}
 		</label>
 	{/if}
 	{#if target && !policy.agent}
@@ -209,6 +246,27 @@
 </div>
 
 <style>
+	.pv {
+		border-collapse: collapse;
+		font: 11px var(--mono);
+		max-width: 100%;
+		display: block;
+		overflow: hidden;
+	}
+	.pv th,
+	.pv td {
+		padding: 1px 6px;
+		max-width: 90px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		border: 1px solid var(--line);
+		text-align: left;
+	}
+	.pv th {
+		color: var(--dim);
+		font-weight: 500;
+	}
 	.pop {
 		position: fixed;
 		z-index: 60;
@@ -238,6 +296,17 @@
 		border: 1px solid var(--line);
 		border-radius: 4px;
 		padding: 3px 4px;
+	}
+	.copy {
+		display: flex;
+		align-items: center;
+		padding: 3px;
+		color: inherit;
+		background: var(--bg);
+		border: 1px solid var(--line);
+		border-radius: 4px;
+		cursor: pointer;
+		flex-shrink: 0;
 	}
 	.none {
 		color: var(--warn);

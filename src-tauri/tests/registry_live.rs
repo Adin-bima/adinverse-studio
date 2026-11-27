@@ -1,4 +1,4 @@
-use herdr_shell_lib::app::{Emitter, FocusTarget, Notifier, Registry};
+use herdr_shell_lib::app::{AgentNotice, Emitter, Notifier, Registry};
 use herdr_shell_lib::herdr::{HerdrBin, ensure_running, resolve_bin};
 use serde_json::Value;
 use std::sync::{Arc, Mutex};
@@ -50,7 +50,7 @@ impl Emitter for VecEmitter {
 
 struct NoNotify;
 impl Notifier for NoNotify {
-    fn notify(&self, _: FocusTarget, _: String, _: String) {}
+    fn notify(&self, _: AgentNotice) {}
 }
 
 async fn wait_for(em: &VecEmitter, since: usize, limit: Duration, f: impl Fn(&str, &Value) -> bool) -> Option<Duration> {

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { panelOrder, panelSlot, resizeDelta, sidebarEdge, type PanelId } from './panels';
+import { canAttach, canFit, nextTerminalPref, panelOrder, panelSlot, resizeDelta, sidebarEdge, terminalMinimized, type PanelId } from './panels';
 
 test('panel order mirrors', () => {
 	expect(panelOrder(false)).toEqual(['sidebar', 'terminal', 'viewer', 'tree']);
@@ -28,4 +28,23 @@ test('resizeDelta inverts the delta for a right-edge sidebar', () => {
 	expect(resizeDelta('right', -16)).toBe(16);
 	expect(resizeDelta('left', 0) === 0).toBe(true);
 	expect(resizeDelta('right', 0) === 0).toBe(true);
+});
+
+test('minimize only with viewer tabs; last tab close restores', () => {
+	expect(terminalMinimized(true, 0)).toBe(false);
+	expect(terminalMinimized(true, 2)).toBe(true);
+	expect(nextTerminalPref(true, 1, 0)).toBe(false);
+	expect(nextTerminalPref(true, 2, 1)).toBe(true);
+});
+test('no fit while minimized or hidden', () => {
+	expect(canFit({ visible: true, minimized: true, w: 800, h: 600 })).toBe(false);
+	expect(canFit({ visible: false, minimized: false, w: 800, h: 600 })).toBe(false);
+	expect(canFit({ visible: true, minimized: false, w: 0, h: 600 })).toBe(false);
+	expect(canFit({ visible: true, minimized: false, w: 800, h: 600 })).toBe(true);
+});
+
+test('no attach while minimized or before a measured size', () => {
+	expect(canAttach({ minimized: true, sized: true })).toBe(false);
+	expect(canAttach({ minimized: false, sized: false })).toBe(false);
+	expect(canAttach({ minimized: false, sized: true })).toBe(true);
 });

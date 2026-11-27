@@ -18,6 +18,13 @@
 	--space-c5: #6aa8f0;
 	--space-c6: #a98af0;
 	--space-c7: #e07fb4;
+	/* Space items (spec point 29): hover, current, selected and selected+current all differ. */
+	--space-hover: #232a27;
+	--space-active: #2c3631;
+	--space-selected: #1a2d42;
+	--space-selected-hover: #1f3450;
+	--space-selected-active: #22395a;
+	--space-selected-edge: #5b8cc4;
 	--low: #e8883a;
 	--crit: #ee5d5d;
 	--sans: 'IBM Plex Sans', system-ui, sans-serif;
@@ -50,6 +57,18 @@ body {
 
 [hidden] {
 	display: none !important;
+}
+
+/* Icon-only buttons: no UA padding and no text line box, and the svg as a block, so the icon
+   is centred instead of sitting on the text baseline. Components set the size (>= 24px). */
+.icon-btn {
+	display: inline-grid;
+	place-items: center;
+	padding: 0;
+	line-height: 0;
+}
+.icon-btn > svg {
+	display: block;
 }
 
 button:focus-visible {
@@ -158,4 +177,37 @@ button.primary:disabled {
 	.marker.working {
 		animation: none;
 	}
+}
+
+/* Global UI zoom: chrome scales with CSS zoom; the terminal never does (it scales by font size). */
+.ui-zoom {
+	zoom: var(--ui-scale, 1);
+}
+/* Zoom compounds through nesting: a zoomed root inside another stays at that scale. */
+.ui-zoom .ui-zoom {
+	zoom: 1;
+}
+
+/* Prefers the installed (hinted) JetBrains Mono, falls back to the bundled file. */
+@font-face {
+	font-family: 'Herdr Term Mono';
+	font-weight: 400;
+	font-style: normal;
+	src:
+		local('JetBrains Mono Regular'),
+		local('JetBrainsMono-Regular'),
+		local('JetBrains Mono NL Regular'),
+		local('JetBrainsMonoNL-Regular'),
+		url('../node_modules/@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2') format('woff2');
+}
+@font-face {
+	font-family: 'Herdr Term Mono';
+	font-weight: 600;
+	font-style: normal;
+	src:
+		local('JetBrains Mono SemiBold'),
+		local('JetBrainsMono-SemiBold'),
+		local('JetBrains Mono NL SemiBold'),
+		local('JetBrainsMonoNL-SemiBold'),
+		url('../node_modules/@fontsource/jetbrains-mono/files/jetbrains-mono-latin-600-normal.woff2') format('woff2');
 }

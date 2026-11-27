@@ -58,7 +58,7 @@ const selectedLines = StateField.define<DecorationSet>({
 
 const theme = EditorView.theme(
 	{
-		'&': { height: '100%', backgroundColor: 'var(--bg)', color: 'var(--text)', fontSize: '12.5px' },
+		'&': { height: '100%', backgroundColor: 'var(--bg)', color: 'var(--text)', fontSize: 'calc(12.5px * var(--viewer-zoom, 1))' },
 		'.cm-scroller': { fontFamily: 'var(--mono)', lineHeight: '1.5', overflow: 'auto' },
 		'.cm-content': { caretColor: 'transparent' },
 		'.cm-gutters': { backgroundColor: 'var(--chrome)', color: 'var(--dim)', border: 'none', borderRight: '1px solid var(--line)' },

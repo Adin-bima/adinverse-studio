@@ -4,6 +4,7 @@
 	import * as api from '../lib/api';
 	import { memory, memoryLabel, memoryTooltip } from '../lib/memory';
 	import { active, statuses, views } from '../lib/stores';
+	import { uiZoom, zoomBy, zoomPercent } from '../lib/zoom';
 
 	const TESTED_PROTOCOL = 19;
 
@@ -36,7 +37,7 @@
 	});
 </script>
 
-<footer class="status">
+<footer class="status ui-zoom">
 	{#if $active}
 		<span class="item strong">{$active}</span>
 		<span class="item"><span class="dot {st?.status ?? 'stopped'}"></span>{socketText}</span>
@@ -58,11 +59,16 @@
 			{/if}
 		{/if}
 	{/if}
+	{#if $uiZoom !== 1}
+		<button class="item mono zoom" title="Reset zoom" aria-label="Zoom {zoomPercent($uiZoom)}%, klik untuk reset" onclick={() => zoomBy('ui', 'reset')}>
+			{zoomPercent($uiZoom)}%
+		</button>
+	{/if}
 	{#if $memory}
 		<!-- Hovering asks for per-session load every sample (see ui_state). -->
 		<span
 			class="item mono mem {$memory.level.toLowerCase()}"
-			title={memoryTooltip($memory)}
+			title={memoryTooltip($memory, $active)}
 			role="status"
 			onmouseenter={() => api.uiState('memoryTip', true)}
 			onmouseleave={() => api.uiState('memoryTip', false)}
@@ -111,6 +117,18 @@
 	}
 	.warn {
 		color: var(--warn);
+	}
+	.zoom {
+		flex-shrink: 0;
+		padding: 0 6px;
+		border: 1px solid var(--line);
+		border-radius: 4px;
+		background: none;
+		color: var(--text);
+		cursor: pointer;
+	}
+	.zoom:hover {
+		background: var(--line);
 	}
 	.mem {
 		flex-shrink: 0;

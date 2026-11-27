@@ -1,9 +1,13 @@
 import { derived, get, writable } from 'svelte/store';
 import * as api from './api';
 import type { LiveStatus, Persisted, PtySize, SessionInfo } from './api';
+import { terminalMinimized } from './panels';
 import { clampWidth } from './sidebar';
+import { parseGroupSort, withGroupSort, type SortMode } from './space-sort';
+import { toast } from './toast';
 import type { SessionView } from './types';
 import { EMPTY_VIEWER, setRatio, type ViewerState } from './viewer-state';
+import { normalizeRenderMode } from './settings';
 
 export type TabStatus = { status: LiveStatus; message?: string };
 
@@ -31,11 +35,35 @@ export const showIgnored = writable(false);
 /** Mention settings, persisted. */
 export const mentionIncludeLines = writable(false);
 export const mentionFormat = writable<'path' | 'at'>('path');
+/** Settings dialog shown. */
+export const settingsOpen = writable(false);
+/** Render mode the app started with; differs from the saved one after a change until restart. */
+export const renderModeAtLaunch = writable<string | null>(null);
 /** Open files, session memory only. */
 export const viewer = writable<ViewerState>(EMPTY_VIEWER);
+/** Terminal shrunk to a strip, persisted; effective only while a viewer tab is open. */
+export const terminalMinPref = writable(false);
+export const viewerTabCount = derived(viewer, ($v) => $v.groups.reduce((n, g) => n + g.tabs.length, 0));
+export const terminalMin = derived([terminalMinPref, viewerTabCount], ([$p, $n]) => terminalMinimized($p, $n));
+
+export function setTerminalPref(v: boolean): void {
+	terminalMinPref.set(v);
+	updatePrefs({ terminalMinimized: v });
+}
+
+export function toggleTerminal(): void {
+	if (get(viewerTabCount) === 0) {
+		toast('Buka file di penampil dulu');
+		return;
+	}
+	setTerminalPref(!get(terminalMinPref));
+}
 
 /** A line to scroll to once its file is shown (from a terminal path like `a.ts:42`). */
-export const pendingJump = writable<{ root: string; rel: string; line: number } | null>(null);
+export const pendingJump = writable<{ root: string; rel: string; line: number; lineEnd?: number } | null>(null);
+
+/** A file or folder to show in the tree (from a terminal link); the tree for `root` consumes it. */
+export const revealRequest = writable<{ root: string; rel: string } | null>(null);
 
 export const TREE_MIN = 180;
 export const VIEWER_MIN = 280;
@@ -66,7 +94,12 @@ export const defaultPrefs = (): Persisted => ({
 	viewerSplit: 'row',
 	viewerRatio: 0.5,
 	mentionIncludeLines: false,
-	mentionFormat: 'path'
+	mentionFormat: 'path',
+	groupSort: {},
+	terminalMinimized: false,
+	uiZoom: 1,
+	viewerZoom: 1,
+	renderMode: 'default'
 });
 
 /** Everything saved in `state.json`, as last restored or updated. */
@@ -77,10 +110,13 @@ let restored = false;
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 const SAVE_DEBOUNCE_MS = 300;
 
-function saveNow() {
+function saveNow(): Promise<void> {
 	clearTimeout(saveTimer);
 	saveTimer = undefined;
-	api.savePersisted(get(prefs)).catch((e) => console.error('save_persisted', e));
+	return api.savePersisted(get(prefs)).then(
+		() => undefined,
+		(e) => console.error('save_persisted', e)
+	);
 }
 
 /** Merges `patch` into `prefs` and saves (debounced); nothing is saved before `restore`. */
@@ -88,7 +124,7 @@ export function updatePrefs(patch: Partial<Persisted>): void {
 	prefs.update((p) => ({ ...p, ...patch }));
 	if (!restored) return;
 	clearTimeout(saveTimer);
-	saveTimer = setTimeout(saveNow, SAVE_DEBOUNCE_MS);
+	saveTimer = setTimeout(() => void saveNow(), SAVE_DEBOUNCE_MS);
 }
 
 export function restore(p: Persisted, list: SessionInfo[]) {
@@ -103,6 +139,10 @@ export function restore(p: Persisted, list: SessionInfo[]) {
 	viewer.update((v) => setRatio({ ...v, split: p.viewerSplit === 'column' ? 'column' : 'row' }, p.viewerRatio ?? 0.5));
 	mentionIncludeLines.set(p.mentionIncludeLines ?? false);
 	mentionFormat.set(p.mentionFormat === 'at' ? 'at' : 'path');
+	// Viewer tabs are not persisted, so the pref only lives within a session.
+	terminalMinPref.set(false);
+	if (p.terminalMinimized) updatePrefs({ terminalMinimized: false });
+	renderModeAtLaunch.update((m) => m ?? normalizeRenderMode(p.renderMode));
 	sessions.set(list);
 	const known = new Set(list.map((s) => s.name));
 	const tabs = p.openTabs.filter((n) => known.has(n));
@@ -138,7 +178,18 @@ export function persistSoon() {
 
 /** Saves now if a debounced save is pending (window closing or hidden). */
 export function flushPersist() {
-	if (saveTimer !== undefined) saveNow();
+	if (saveTimer !== undefined) void saveNow();
+}
+
+/** Like `flushPersist`, settled once the save is written (a restart must not outrun it). */
+export async function flushPersistAsync(): Promise<void> {
+	if (saveTimer !== undefined) await saveNow();
+}
+
+/** Writes pending prefs, then restarts the app. */
+export async function restartApp(): Promise<void> {
+	await flushPersistAsync();
+	await api.appRestart();
 }
 
 export function setSidebarOpen(open: boolean) {
@@ -175,6 +226,11 @@ export function setViewerLayout(f: (s: ViewerState) => ViewerState) {
 export function setShowIgnored(show: boolean) {
 	showIgnored.set(show);
 	persistSoon();
+}
+
+/** Sidebar sort of one group (GUI view only); "herdr" removes the entry. */
+export function setGroupSort(session: string, key: string, mode: SortMode) {
+	updatePrefs({ groupSort: withGroupSort(parseGroupSort(get(prefs).groupSort), session, key, mode) });
 }
 
 export function toggleCollapsed(session: string, key: string) {

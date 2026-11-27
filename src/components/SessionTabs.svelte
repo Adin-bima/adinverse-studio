@@ -2,11 +2,23 @@
 	import { confirmStopSession } from '../lib/session-actions';
 	import { tick } from 'svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
-	import { Cancel01Icon, PlusSignIcon, SidebarLeftIcon, SidebarRightIcon } from '@hugeicons/core-free-icons';
+	import {
+		Cancel01Icon,
+		Notification03Icon,
+		PlusSignIcon,
+		Settings01Icon,
+		SidebarLeftIcon,
+		SidebarRightIcon
+	} from '@hugeicons/core-free-icons';
 	import { toggleFavoriteSession } from '../lib/favorites';
 	import { menuPoint, openMenu } from '../lib/menu-store';
 	import { sessionTabMenu } from '../lib/menus';
-	import { blockedAgents } from '../lib/navigate';
+	import { badgeText, inboxOpen, inboxUnread } from '../lib/inbox';
+	import { loadNotificationCenter } from '../lib/lazy';
+	import { toast } from '../lib/toast';
+	import { viewportRect } from '../lib/uiscale';
+	import type NotificationCenterT from './NotificationCenter.svelte';
+	import { activeBlockedAgents } from '../lib/navigate';
 	import {
 		activate,
 		active,
@@ -15,6 +27,7 @@
 		panelOpen,
 		prefs,
 		seenMap,
+		settingsOpen,
 		sessions,
 		setSidebarOpen,
 		sidebarOpen,
@@ -36,6 +49,31 @@
 	};
 
 	const right = $derived(sidebarEdge($prefs.mirrored) === 'right');
+
+	let bellEl = $state<HTMLButtonElement | null>(null);
+	let Center = $state.raw<typeof NotificationCenterT | null>(null);
+	let anchor = $state<DOMRect | null>(null);
+
+	// The panel's code and DOM exist only while it is open.
+	$effect(() => {
+		if (!$inboxOpen) {
+			anchor = null;
+			return;
+		}
+		anchor = bellEl ? viewportRect(bellEl) : null;
+		loadNotificationCenter().then(
+			(c) => (Center = c),
+			() => {
+				toast('Gagal memuat notifikasi');
+				inboxOpen.set(false);
+			}
+		);
+	});
+
+	function closeCenter(refocus: boolean) {
+		inboxOpen.set(false);
+		if (refocus) bellEl?.focus();
+	}
 
 	let tabEls: HTMLButtonElement[] = $state([]);
 	// Roving tabindex: the tab that takes Tab focus. Follows the active tab.
@@ -94,9 +132,9 @@
 	}
 </script>
 
-<nav class="bar">
+<nav class="bar ui-zoom">
 	<button
-		class="toggle"
+		class="toggle icon-btn"
 		class:right
 		aria-expanded={$sidebarOpen}
 		aria-controls={$sidebarOpen ? 'sidebar' : 'sidebar-strip'}
@@ -105,6 +143,20 @@
 		onclick={() => setSidebarOpen(!$sidebarOpen)}
 	>
 		<HugeiconsIcon icon={right ? SidebarRightIcon : SidebarLeftIcon} size={18} strokeWidth={1.8} />
+	</button>
+	<button
+		bind:this={bellEl}
+		data-inbox-bell
+		class="toggle bell icon-btn"
+		class:right
+		aria-haspopup="dialog"
+		aria-expanded={$inboxOpen}
+		aria-label="Notifikasi ({$inboxUnread} belum dibaca)"
+		title="Notifikasi"
+		onclick={() => inboxOpen.update((o) => !o)}
+	>
+		<HugeiconsIcon icon={Notification03Icon} size={18} strokeWidth={1.8} />
+		{#if $inboxUnread > 0}<span class="count-badge" aria-hidden="true">{badgeText($inboxUnread)}</span>{/if}
 	</button>
 	<div class="tabs" role="tablist" aria-label="Session">
 		{#each $openTabs as name, i (name)}
@@ -132,7 +184,7 @@
 					{/if}
 				</button>
 				<button
-					class="close"
+					class="close icon-btn"
 					tabindex="-1"
 					onclick={() => closeTab(name)}
 					aria-label="Tutup {name}"
@@ -148,14 +200,18 @@
 		Session
 	</button>
 	<div class="end" class:mirrored={right}>
-		{#if !$sidebarOpen && $blockedAgents.length > 0}
+		{#if !$sidebarOpen && $activeBlockedAgents.length > 0}
 			<button class="badge" onclick={() => setSidebarOpen(true)}>
 				<span class="marker blocked" aria-hidden="true"></span>
-				{$blockedAgents.length} butuh kamu
+				{$activeBlockedAgents.length} butuh kamu
 			</button>
 		{/if}
+		<!-- Settings first, so the explorer toggle keeps the outer edge on the explorer's side. -->
+		<button class="toggle icon-btn" aria-label="Pengaturan" title="Pengaturan" onclick={() => settingsOpen.set(true)}>
+			<HugeiconsIcon icon={Settings01Icon} size={18} strokeWidth={1.8} />
+		</button>
 		<button
-			class="toggle"
+			class="toggle icon-btn"
 			aria-expanded={explorerShown}
 			aria-controls={explorerShown ? 'explorer' : undefined}
 			aria-label={explorerShown ? 'Tutup panel file' : 'Buka panel file'}
@@ -166,6 +222,9 @@
 		</button>
 	</div>
 </nav>
+{#if $inboxOpen && Center && anchor}
+	<Center {anchor} {right} onClose={closeCenter} />
+{/if}
 
 <style>
 	.bar {
@@ -272,8 +331,31 @@
 	}
 	/* Mirrored: the toggle sits at the far end, on the sidebar's side. */
 	.toggle.right {
+		order: 2;
+		margin: 0;
+	}
+	/* The bell sits next to the sidebar toggle, on the same side. */
+	.toggle.bell {
+		position: relative;
+		margin-right: 2px;
+	}
+	.toggle.bell.right {
 		order: 1;
-		margin: 0 0 0 auto;
+		margin: 0 2px 0 auto;
+	}
+	.count-badge {
+		position: absolute;
+		top: -2px;
+		right: -4px;
+		min-width: 16px;
+		padding: 0 4px;
+		border-radius: 999px;
+		background: var(--danger);
+		color: var(--on-danger);
+		font-size: 10px;
+		font-weight: 700;
+		line-height: 16px;
+		text-align: center;
 	}
 	.end {
 		display: flex;

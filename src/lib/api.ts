@@ -3,11 +3,25 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { isSafeExternal } from './links';
 import { toast } from './toast';
-import type { DirChangedEvent, FileChangedEvent, FileContent, FsEntry, GitMark, SessionView } from './types';
+import type {
+	CellDetail,
+	DirChangedEvent,
+	FileChangedEvent,
+	FileContent,
+	FsEntry,
+	GitMark,
+	InboxEntry,
+	SearchHits,
+	SessionView,
+	TableMeta,
+	TablePage,
+	TableViewReq
+} from './types';
 import type { Reminder } from './reminders';
 import type { LimitEvent, Limits } from './limits';
 import type { MemorySample, MemoryStatus } from './memory';
 import type { QueueFile, QueuedTask, TaskSpec } from './queue';
+import type { Change, ChangeResult, McpAgents } from './mcp-install';
 
 export type SessionInfo = {
 	name: string;
@@ -46,6 +60,14 @@ export type Persisted = {
 	viewerRatio: number;
 	mentionIncludeLines: boolean;
 	mentionFormat: 'path' | 'at';
+	/** Per session, sidebar group key to its sort mode; absent = herdr order. */
+	groupSort: Record<string, Record<string, string>>;
+	terminalMinimized: boolean;
+	/** Whole-window zoom factor, 0.5-2. */
+	uiZoom: number;
+	/** Viewer-area zoom factor, 0.5-2. */
+	viewerZoom: number;
+	renderMode: string;
 };
 
 export type LiveStatus = 'connecting' | 'running' | 'stopped' | 'error';
@@ -60,6 +82,10 @@ export type BranchChangedEvent = { path: string; branch: string | null };
 
 export const listSessions = () => invoke<SessionInfo[]>('list_sessions');
 export const loadPersisted = () => invoke<Persisted>('load_persisted');
+export const appRestart = () => invoke<null>('app_restart');
+export const autostartGet = () => invoke<boolean>('autostart_get');
+export const autostartSet = (enabled: boolean) => invoke<boolean>('autostart_set', { enabled });
+export const trayRenderMode = (mode: string) => invoke<null>('tray_render_mode', { mode });
 export const savePersisted = (p: Persisted) => invoke<null>('save_persisted', { p });
 
 /** PTY bytes arrive on a fresh channel as raw ArrayBuffers. */
@@ -105,6 +131,15 @@ export const reminderComplete = (id: string) => invoke<null>('reminder_complete'
 export const reminderReschedule = (id: string, at: string) =>
 	invoke<null>('reminder_reschedule', { id, at });
 
+export const inboxList = () => invoke<{ version: number; entries: InboxEntry[] }>('inbox_list');
+/** `null` marks everything read; resolves to how many entries changed. */
+export const inboxMarkRead = (ids: string[] | null) => invoke<number>('inbox_mark_read', { ids });
+export const inboxClear = () => invoke<null>('inbox_clear');
+export const onInboxChanged = (
+	cb: (e: { unread: number; added: InboxEntry | null }) => void
+): Promise<UnlistenFn> =>
+	listen<{ unread: number; added: InboxEntry | null }>('inbox-changed', (e) => cb(e.payload));
+
 export const memoryStatus = () => invoke<MemoryStatus>('memory_status');
 /** Tells the backend what the window shows, so the memory sampler skips unseen work. */
 export type UiKey = 'visible' | 'queuePanel' | 'memoryTip';
@@ -116,8 +151,9 @@ export type LimitAnswer = 'hold' | 'override' | { raise: Limits };
 export const limitAnswer = (waiterId: string, answer: LimitAnswer) =>
 	invoke<null>('limit_answer', { waiterId, answer });
 export const limitsGet = () => invoke<Limits>('limits_get');
-/** A heavy slot in use; `holder` is "dipegang: <cmd> (pid N)" when known. */
-export type SlotHolder = { slot: number; holder: string | null };
+/** A heavy slot in use; `holder` is "dipegang: <cmd> (pid N)" when known and `session` the
+ * herdr session of the caller (null when unknown). */
+export type SlotHolder = { slot: number; holder: string | null; session: string | null };
 export const heavySlots = () => invoke<SlotHolder[]>('heavy_slots');
 export const limitsSet = (l: Limits) => invoke<null>('limits_set', { l });
 export const onLimitReached = (cb: (e: LimitEvent) => void): Promise<UnlistenFn> =>
@@ -144,6 +180,15 @@ export const onFocusTarget = (cb: (e: FocusTargetEvent) => void): Promise<Unlist
 export const onMirrorLayout = (cb: () => void): Promise<UnlistenFn> =>
 	listen('mirror-layout', () => cb());
 
+/** Tray item "Pasang MCP…". */
+export const onMcpInstallOpen = (cb: () => void): Promise<UnlistenFn> =>
+	listen('mcp-install-open', () => cb());
+export const mcpAgentsDetect = () => invoke<McpAgents>('mcp_agents_detect');
+export const mcpAgentsApply = (changes: Change[]) => invoke<ChangeResult[]>('mcp_agents_apply', { changes });
+export const onOpenSettings = (cb: () => void): Promise<UnlistenFn> => listen('open-settings', () => cb());
+export const onRenderModePick = (cb: (mode: string) => void): Promise<UnlistenFn> =>
+	listen<string>('render-mode-pick', (e) => cb(e.payload));
+
 export const onBranchChanged = (cb: (e: BranchChangedEvent) => void): Promise<UnlistenFn> =>
 	listen<BranchChangedEvent>('branch-changed', (e) => cb(e.payload));
 
@@ -156,6 +201,9 @@ export const fsListDir = (root: string, rel: string, showIgnored: boolean) =>
 	invoke<FsEntry[]>('fs_list_dir', { root, rel, showIgnored });
 export const fsGitStatus = (root: string) => invoke<Record<string, GitMark>>('fs_git_status', { root });
 export const fsRead = (root: string, rel: string) => invoke<FileContent>('fs_read', { root, rel });
+/** Size and mtime per path, null when not a file inside the root; at most 64 paths. */
+export const fsMeta = (root: string, rels: string[]) =>
+	invoke<({ size: number; mtime: string } | null)[]>('fs_meta', { root, rels });
 export const fsWatchSet = (root: string, files: string[], dirs: string[]) =>
 	invoke<{ count: number; token: number }>('fs_watch_set', { root, files, dirs });
 /** `token` from the set being undone; a newer set makes this a no-op. */
@@ -168,6 +216,41 @@ export const fsListFiles = (root: string) =>
 	invoke<{ files: string[]; truncated: boolean }>('fs_list_files', { root });
 
 export const fsStat = (root: string, rel: string) => invoke<'file' | 'dir' | 'other'>('fs_stat', { root, rel });
+
+/** Spreadsheets are converted in a sandboxed process on first open (up to 30 s): show
+ *  "Membuka sheet…" while this is pending. */
+export const tableOpen = (root: string, rel: string, sheet: number) =>
+	invoke<TableMeta>('table_open', { root, rel, sheet });
+/** Releases the cached file handles when the viewer closes. */
+export const tableClose = (root: string, rel: string) => invoke<void>('table_close', { root, rel });
+/** Limits: rows ≤ 500, cols ≤ 200; offsets past the end give an empty page. */
+export const tablePage = (
+	root: string,
+	rel: string,
+	view: TableViewReq,
+	rowOffset: number,
+	rowLimit: number,
+	colOffset: number,
+	colLimit: number
+) => invoke<TablePage>('table_page', { root, rel, view, rowOffset, rowLimit, colOffset, colLimit });
+/** `row` is the original record index, not the display row. */
+export const tableCell = (root: string, rel: string, sheet: number, row: number, col: number) =>
+	invoke<CellDetail>('table_cell', { root, rel, sheet, row, col });
+export const tableSearch = (root: string, rel: string, view: TableViewReq, query: string) =>
+	invoke<SearchHits>('table_search', { root, rel, view, query });
+/** Inclusive display ranges; returns TSV. */
+export const tableCopy = (
+	root: string,
+	rel: string,
+	view: TableViewReq,
+	rowFrom: number,
+	rowTo: number,
+	colFrom: number,
+	colTo: number
+) => invoke<string>('table_copy', { root, rel, view, rowFrom, rowTo, colFrom, colTo });
+/** Original record indices of display rows `from..=to` (at most 100 000). */
+export const tableOriginRows = (root: string, rel: string, view: TableViewReq, from: number, to: number) =>
+	invoke<number[]>('table_origin_rows', { root, rel, view, from, to });
 
 /** Each launcher resolves the path in the backend under the same root check as `fsRead`. */
 async function launch(cmd: string, root: string, rel: string, fail: string) {

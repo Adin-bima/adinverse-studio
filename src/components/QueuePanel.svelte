@@ -6,18 +6,21 @@
 	import { gb, memory } from '../lib/memory';
 	import type { Limits } from '../lib/limits';
 	import {
+		aheadText,
 		formTarget,
+		loadLines,
 		needsClose,
 		queue,
 		queueForm,
 		queuePanelOpen,
-		queueRows,
 		runningCount,
-		slotLines,
+		scopeQueue,
+		slotRows,
 		specFromForm,
 		type QueueRow
 	} from '../lib/queue';
 	import { active, openTab, views } from '../lib/stores';
+	import OtherSessions from './OtherSessions.svelte';
 	import MemoryChart from './MemoryChart.svelte';
 	import LimitsForm from './LimitsForm.svelte';
 
@@ -43,9 +46,10 @@
 	});
 
 	/** Heavy slots in use and their holders, refreshed while the panel is open. */
-	let slotList = $state<string[]>([]);
+	let slotRaw = $state<api.SlotHolder[]>([]);
+	const slotList = $derived(slotRows(slotRaw, $active));
 	$effect(() => {
-		const load = () => api.heavySlots().then((l) => (slotList = slotLines(l))).catch(() => {});
+		const load = () => api.heavySlots().then((l) => (slotRaw = l)).catch(() => {});
 		load();
 		const t = setInterval(load, 5_000);
 		return () => clearInterval(t);
@@ -59,11 +63,13 @@
 		return () => api.uiState('queuePanel', false);
 	});
 
-	const rows = $derived(queueRows($queue.tasks, now, $queue.paused ? undefined : limits?.queueMaxActive));
+	const scoped = $derived(scopeQueue($queue.tasks, $active, now, $queue.paused ? undefined : limits?.queueMaxActive));
+	const rows = $derived(scoped.rows);
 	const running = $derived(rows.filter((r) => r.group === 'running'));
 	const queued = $derived(rows.filter((r) => r.group === 'queued'));
 	const finished = $derived(rows.filter((r) => r.group === 'finished').slice(0, 10));
 	const s = $derived($memory);
+	const loads = $derived(s ? loadLines(s.sessions, $active) : []);
 	const activeView = $derived($active ? ($views[$active] ?? null) : null);
 
 	function close() {
@@ -202,7 +208,7 @@
 				<HugeiconsIcon icon={PlusSignIcon} size={15} strokeWidth={1.8} />
 				Task
 			</button>
-			<button class="close" onclick={close} aria-label="Tutup" title="Tutup">
+			<button class="close icon-btn" onclick={close} aria-label="Tutup" title="Tutup">
 				<HugeiconsIcon icon={Cancel01Icon} size={18} strokeWidth={1.8} />
 			</button>
 		</header>
@@ -246,10 +252,13 @@
 					{/if}
 				</div>
 				{#if limits}<MemoryChart {limits} />{/if}
-				{#if s && s.sessions.length > 0}
+				{#if loads.length > 0}
 					<div class="loads">
-						{#each s.sessions as x (x.session)}
-							<span><span class="dim">{x.session}</span><span class="mono">{gb(x.rssMb)} GB</span></span>
+						{#each loads as x (x.label)}
+							<span>
+								{#if x.sessions}<OtherSessions text={x.label} sessions={x.sessions} onJump={close} />{:else}<span class="dim">{x.label}</span>{/if}
+								<span class="mono">{gb(x.rssMb)} GB</span>
+							</span>
 						{/each}
 					</div>
 				{/if}
@@ -259,7 +268,11 @@
 				<div class="card">
 					<span class="card-title">Slot heavy</span>
 					<ul class="slots">
-						{#each slotList as line (line)}<li class="mono">{line}</li>{/each}
+						{#each slotList as r (r.text)}
+							<li class="mono">
+								{#if r.other}<OtherSessions text={r.text} sessions={[{ session: r.other }]} onJump={close} />{:else}{r.text}{/if}
+							</li>
+						{/each}
 					</ul>
 				</div>
 			{/if}
@@ -279,8 +292,9 @@
 			</div>
 		</div>
 
-		<h2>Berjalan · {runningCount($queue.tasks)}{#if limits} dari {limits.queueMaxActive}{/if}</h2>
-		{#if running.length === 0}<p class="hint">Belum ada task yang jalan</p>{/if}
+		<h2>Berjalan · {running.length}</h2>
+		{#if limits}<p class="hint">Slot task terpakai (semua sesi): {runningCount($queue.tasks)} dari {limits.queueMaxActive}</p>{/if}
+		{#if running.length === 0 && !scoped.otherRunningText}<p class="hint">Belum ada task yang jalan</p>{/if}
 		<ul class="rows">
 			{#each running as r (r.task.id)}
 				<li>
@@ -308,20 +322,22 @@
 				</li>
 			{/each}
 		</ul>
+		{#if scoped.otherRunningText}<p class="hint other"><OtherSessions text={scoped.otherRunningText} sessions={scoped.otherRunningSessions} onJump={close} /></p>{/if}
 
 		<h2>Antre · {queued.length}</h2>
-		{#if queued.length === 0}<p class="hint">Antrian kosong</p>{/if}
+		{#if queued.length === 0 && !scoped.otherQueuedText}<p class="hint">Antrian kosong</p>{/if}
 		<ul class="rows">
 			{#each queued as r (r.task.id)}
 				<li class="row queued">
 					<span class="pos">{r.position}</span>
 					<span class="t">{r.task.spec.title}</span>
 					<span class="place">{r.place}</span>
-					<span class="st">{$queue.paused ? 'dijeda' : r.status}</span>
+					<span class="st">{$queue.paused ? 'dijeda' : r.status}{#if r.ahead > 0} {aheadText(r.ahead)}{/if}</span>
 					<button class="ghost small" onclick={() => cancel(r.task.id)} aria-label="Batalkan {r.task.spec.title}">Batalkan</button>
 				</li>
 			{/each}
 		</ul>
+		{#if scoped.otherQueuedText}<p class="hint other"><OtherSessions text={scoped.otherQueuedText} sessions={scoped.otherQueuedSessions} onJump={close} /></p>{/if}
 
 		{#if finished.length > 0}
 			<h2>Selesai</h2>

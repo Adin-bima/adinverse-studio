@@ -186,9 +186,54 @@ pub fn read_file(root: &Path, rel: &str) -> Result<FileContent, FsError> {
     }
 }
 
+/// Size and modification time: lets the webview tell whether a cached image is current
+/// without reading the file again.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FileMeta {
+    pub size: u64,
+    /// Seconds and nanoseconds since the epoch, as text (no float rounding).
+    pub mtime: String,
+}
+
+/// Most paths one `file_meta_many` call answers.
+pub const MAX_META: usize = 64;
+
+/// `None` for anything that is not a readable file inside the root (same check as `read_file`).
+pub fn file_meta(root: &Path, rel: &str) -> Option<FileMeta> {
+    let path = resolve(root, rel).ok()?;
+    let m = std::fs::metadata(&path).ok()?;
+    if !m.is_file() {
+        return None;
+    }
+    let t = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+    Some(FileMeta { size: m.len(), mtime: format!("{}.{:09}", t.as_secs(), t.subsec_nanos()) })
+}
+
+pub fn file_meta_many(root: &Path, rels: &[String]) -> Vec<Option<FileMeta>> {
+    rels.iter().take(MAX_META).map(|r| file_meta(root, r)).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn meta_reports_files_inside_the_root_only() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("r");
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        std::fs::write(root.join("a.png"), png(2, 2)).unwrap();
+        std::fs::write(d.path().join("secret.png"), png(2, 2)).unwrap();
+        let rels: Vec<String> = ["a.png", "sub", "missing.png", "../secret.png"].iter().map(|s| s.to_string()).collect();
+        let got = file_meta_many(&root, &rels);
+        assert_eq!(got.len(), 4);
+        let a = got[0].as_ref().unwrap();
+        assert_eq!(a.size, png(2, 2).len() as u64);
+        assert!(a.mtime.contains('.'));
+        assert!(got[1].is_none() && got[2].is_none() && got[3].is_none());
+        let many: Vec<String> = (0..MAX_META + 5).map(|_| "a.png".to_string()).collect();
+        assert_eq!(file_meta_many(&root, &many).len(), MAX_META);
+    }
 
     #[test]
     fn read_truncates_large_text_and_classifies() {

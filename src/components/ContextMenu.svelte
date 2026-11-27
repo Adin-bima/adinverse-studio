@@ -4,6 +4,8 @@
 	import { ArrowRight01Icon } from '@hugeicons/core-free-icons';
 	import { closeMenu, menu, type OpenMenu } from '../lib/menu-store';
 	import type { MenuItem } from '../lib/menus';
+	import { toLayout, viewportRect } from '../lib/uiscale';
+	import { uiZoom } from '../lib/zoom';
 
 	type Item = Exclude<MenuItem, { id: 'sep' }>;
 	/** One open menu panel: the root, then each open submenu. */
@@ -34,11 +36,12 @@
 		await tick();
 		const panel = panels[li];
 		if (!panel || !levels[li]) return;
-		const r = panel.getBoundingClientRect();
+		const r = viewportRect(panel);
 		const lv = levels[li];
 		let x = lv.x;
 		if (li > 0) {
-			const parent = buttons[li - 1]?.[levels[li - 1].active]?.getBoundingClientRect();
+			const pb = buttons[li - 1]?.[levels[li - 1].active];
+			const parent = pb && viewportRect(pb);
 			if (parent) {
 				x = parent.right + r.width + GAP <= window.innerWidth ? parent.right : parent.left - r.width;
 				lv.y = parent.top - GAP;
@@ -78,7 +81,8 @@
 		if (!item?.children || item.disabled) return;
 		closeFrom(li + 1);
 		levels[li].active = i;
-		const r = buttons[li]?.[i]?.getBoundingClientRect();
+		const b = buttons[li]?.[i];
+		const r = b && viewportRect(b);
 		levels = [...levels, { items: item.children, x: r?.right ?? 0, y: r?.top ?? 0, active: -1 }];
 		openLevel(li + 1, focus);
 	}
@@ -171,7 +175,7 @@
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div class="layer" bind:this={root} oncontextmenu={(e) => e.preventDefault()}>
 		{#each levels as lv, li (li)}
-			<div class="panel" bind:this={panels[li]} style:left="{lv.x}px" style:top="{lv.y}px">
+			<div class="panel ui-zoom" bind:this={panels[li]} style:left="{toLayout(lv.x, $uiZoom)}px" style:top="{toLayout(lv.y, $uiZoom)}px">
 				{#if li === 0 && $menu.model.header}
 					<div class="head">
 						<span class="title">{$menu.model.header.title}</span>
@@ -197,6 +201,7 @@
 									class="item"
 									class:danger={item.danger}
 									class:current={lv.active === i}
+									title={item.title}
 									aria-disabled={item.disabled ? 'true' : undefined}
 									aria-haspopup={item.children ? 'menu' : undefined}
 									aria-expanded={item.children ? levels.length > li + 1 && lv.active === i : undefined}

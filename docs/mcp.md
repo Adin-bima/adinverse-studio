@@ -4,9 +4,9 @@
 starts no window and no webview, so each agent session can spawn its own copy cheaply.
 Register the console binary `herdr-shell-cli` (next to the app: `/usr/bin` on Linux,
 `Contents/MacOS` on macOS, the install folder on Windows); it is much lighter than the GUI
-binary. The tray item picks it on every OS. AppImage: put `herdr-shell-cli` next to the
-`.AppImage` file, otherwise the AppImage itself is registered (heavier) and the tray
-notification says so. Linux and macOS fall back to the GUI binary when the CLI is missing;
+binary. The install dialog picks it on every OS. AppImage: put `herdr-shell-cli` next to the
+`.AppImage` file, otherwise the AppImage itself is registered (heavier) and the dialog
+says so. Linux and macOS fall back to the GUI binary when the CLI is missing;
 Windows needs `herdr-shell-cli.exe` (`herdr-shell.exe` has no stdio).
 
 Reminders go through the running app when it is open and fall back to the data file
@@ -16,24 +16,49 @@ The reminder remembers the agent pane from `HERDR_SESSION`, `HERDR_WORKSPACE_ID`
 
 ## Setup
 
-Claude Code (also in the tray: "Pasang MCP ke Claude Code"):
+Tray "Pasang MCP…" (or the palette command "Pasang MCP ke agent…") opens a dialog that
+detects the supported agents and installs or removes the server for each checked row.
+The registered command is chosen as above.
+
+| Agent | How | Where |
+| --- | --- | --- |
+| Claude Code | `claude mcp remove` then `claude mcp add --scope user herdr-shell -- <cmd> mcp` | Claude Code's user config |
+| Codex | `codex mcp remove` then `codex mcp add herdr-shell -- <cmd> mcp`; without the CLI, `~/.codex/config.toml` | `[mcp_servers.herdr-shell]` |
+| Gemini CLI | file | `~/.gemini/settings.json`, `mcpServers.herdr-shell` |
+| opencode | file | `~/.config/opencode/opencode.json` (or `.jsonc` without comments), `mcp.herdr-shell` with `type: "local"` |
+| Cursor | file | `~/.cursor/mcp.json`, `mcpServers.herdr-shell` |
+| Copilot, Amp, Droid, Kiro, Cline, Kimi, Grok | manual | "Salin konfigurasi" gives the generic snippet below |
+
+File edits change only the `herdr-shell` entry: other servers, key order and TOML comments
+stay. JSON files are re-written pretty-printed with 2-space indent (the original stays in the
+`.bak`). A Codex config that writes the servers as an inline table (`mcp_servers = { … }`)
+is not changed; the row says so and the TOML snippet can be pasted by hand. The first change to a file in one apply copies it to `<file>.herdr-shell.bak`, then
+the new text is written to a temporary file and renamed over it (permissions kept). A file
+that does not parse is left alone ("Konfigurasi tidak bisa dibaca — ubah manual"), and a
+symlink pointing outside the home folder is refused. CLIs run without a shell, with the
+login shell's environment, from the home folder, with a 2 s timeout per check and 30 s per
+change. Claude Code removal tries the user scope first, then the scope `claude mcp get`
+reports. When no usable command exists (Windows without `herdr-shell-cli.exe`), installed
+entries can still be removed.
+
+By hand:
 
 ```
-claude mcp add --scope user herdr-shell -- /path/to/herdr-shell mcp
+claude mcp add --scope user herdr-shell -- /path/to/herdr-shell-cli mcp
 ```
 
 Codex, in `~/.codex/config.toml`:
 
 ```toml
 [mcp_servers.herdr-shell]
-command = "/path/to/herdr-shell"
+command = "/path/to/herdr-shell-cli"
 args = ["mcp"]
 ```
 
 Any other client:
 
 ```json
-{"mcpServers":{"herdr-shell":{"command":"/path/to/herdr-shell","args":["mcp"]}}}
+{"mcpServers":{"herdr-shell":{"command":"/path/to/herdr-shell-cli","args":["mcp"]}}}
 ```
 
 ## Tools

@@ -96,7 +96,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="scrim" onmousedown={(e) => e.target === e.currentTarget && onClose()}>
 	<div
-		class="dialog"
+		class="dialog ui-zoom"
 		role="dialog"
 		aria-modal="true"
 		aria-label="Palet perintah"

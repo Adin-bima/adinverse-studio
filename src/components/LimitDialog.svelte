@@ -139,7 +139,7 @@
 	<div class="scrim">
 		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 		<div
-			class="dialog"
+			class="dialog ui-zoom"
 			bind:this={box}
 			role="alertdialog"
 			aria-modal="true"

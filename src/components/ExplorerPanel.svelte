@@ -2,6 +2,7 @@
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { Search01Icon, ViewIcon, ViewOffSlashIcon } from '@hugeicons/core-free-icons';
 	import { keyResize, startDrag, type SpaceTarget } from '../lib/explorer';
+	import { uiZoom } from '../lib/zoom';
 	import { clampPanel, setShowIgnored, setTreeWidth, showIgnored, TREE_MIN, treeWidth } from '../lib/stores';
 	import PathHeader from './PathHeader.svelte';
 	import FileTree from './FileTree.svelte';
@@ -23,13 +24,18 @@
 	} = $props();
 
 	let windowWidth = $state(0);
-	const max = $derived(Math.max(TREE_MIN, Math.floor((windowWidth || 1200) * 0.4)));
+	const max = $derived(Math.max(TREE_MIN, Math.floor(((windowWidth || 1200) / $uiZoom) * 0.4)));
 	const width = $derived(clampPanel($treeWidth, TREE_MIN, max, 260));
 	const resize = (w: number) => setTreeWidth(clampPanel(w, TREE_MIN, max, 260));
 	let tree = $state<ReturnType<typeof FileTree> | null>(null);
 
 	export function focus() {
 		tree?.focus();
+	}
+
+	/** Shows a file or folder (root-relative) in the tree. */
+	export function revealPath(rel: string) {
+		return tree?.revealPath(rel);
 	}
 </script>
 
@@ -40,7 +46,7 @@
 		<PathHeader title={target.title} path={target.root} />
 		<div class="tools">
 			<button
-				class="tool"
+				class="tool icon-btn"
 				aria-pressed={$showIgnored}
 				aria-label="Tampilkan file tersembunyi"
 				title={$showIgnored ? 'Sembunyikan file tersembunyi dan diabaikan' : 'Tampilkan file tersembunyi dan diabaikan'}
@@ -48,7 +54,7 @@
 			>
 				<HugeiconsIcon icon={$showIgnored ? ViewIcon : ViewOffSlashIcon} size={16} strokeWidth={1.8} />
 			</button>
-			<button class="tool" aria-label="Cari file" title="Cari file (Ctrl+Shift+O)" onclick={onSearch}>
+			<button class="tool icon-btn" aria-label="Cari file" title="Cari file (Ctrl+Shift+O)" onclick={onSearch}>
 				<HugeiconsIcon icon={Search01Icon} size={16} strokeWidth={1.8} />
 			</button>
 		</div>
@@ -74,7 +80,7 @@
 		aria-valuemax={max}
 		aria-valuenow={width}
 		tabindex="0"
-		onpointerdown={(e) => startDrag(e, width, edge, resize)}
+		onpointerdown={(e) => startDrag(e, width, edge, resize, $uiZoom)}
 		onkeydown={(e) => keyResize(e, width, edge, resize)}
 	></div>
 </aside>

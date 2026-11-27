@@ -40,15 +40,18 @@ pub fn sanitize_cmd(cmd: &str) -> String {
 pub struct Holder {
     pub pid: u32,
     pub cmd: String,
+    /// Herdr session the caller ran in (`HERDR_SESSION`); `None` when unknown, including
+    /// files written before this field existed.
+    pub session: Option<String>,
 }
 
-/// Records the process that took slot `n` (`<pid>\n<cmd>`); the slot lock must be held.
+/// Records the process that took slot `n` (`<pid>\n<cmd>\n<session>`, last line optional); the slot lock must be held.
 /// Written to a temporary file and renamed, so a reader never sees half of it. Not removed
 /// on exit: a daemon left by the command may keep the slot, and this names its origin.
-pub fn write_holder(dir: &Path, n: u8, pid: u32, cmd: &str) -> io::Result<()> {
+pub fn write_holder(dir: &Path, n: u8, pid: u32, cmd: &str, session: Option<&str>) -> io::Result<()> {
     let path = holder_path(dir, n);
     let tmp = dir.join(format!("heavy.slot{n}.holder.{pid}.tmp"));
-    std::fs::write(&tmp, format!("{pid}\n{}\n", sanitize_cmd(cmd)))?;
+    std::fs::write(&tmp, format!("{pid}\n{}\n{}\n", sanitize_cmd(cmd), session.map(sanitize_cmd).unwrap_or_default()))?;
     std::fs::rename(&tmp, &path).inspect_err(|_| {
         let _ = std::fs::remove_file(&tmp);
     })
@@ -59,7 +62,9 @@ pub fn read_holder(dir: &Path, n: u8) -> Option<Holder> {
     let text = std::fs::read_to_string(holder_path(dir, n)).ok()?;
     let mut lines = text.lines();
     let pid = lines.next()?.trim().parse::<u32>().ok().filter(|p| *p > 0)?;
-    Some(Holder { pid, cmd: sanitize_cmd(lines.next().unwrap_or("")) })
+    let cmd = sanitize_cmd(lines.next().unwrap_or(""));
+    let session = Some(sanitize_cmd(lines.next().unwrap_or(""))).filter(|v| !v.is_empty());
+    Some(Holder { pid, cmd, session })
 }
 
 /// Whether process `pid` still runs.
@@ -182,7 +187,7 @@ mod tests {
         assert_eq!(read_holder(dir.path(), 1), None);
         assert_eq!(holders_suffix(dir.path(), [1]), "");
         let long = format!("cargo\tbuild\n{}", "x".repeat(200));
-        write_holder(dir.path(), 1, std::process::id(), &long).unwrap();
+        write_holder(dir.path(), 1, std::process::id(), &long, None).unwrap();
         let h = read_holder(dir.path(), 1).unwrap();
         assert_eq!(h.pid, std::process::id());
         assert_eq!(h.cmd.chars().count(), HOLDER_CMD_MAX);
@@ -193,10 +198,24 @@ mod tests {
         let text = describe_holder(dir.path(), 1).unwrap();
         assert!(text.starts_with("dipegang: cargo build ") && text.ends_with(&format!("(pid {})", h.pid)), "{text}");
         assert_eq!(
-            holder_text(&Holder { pid: 42, cmd: "sccache --start-server".into() }, false),
+            holder_text(&Holder { pid: 42, cmd: "sccache --start-server".into(), session: None }, false),
             "dipegang: sccache --start-server (pid 42), proses induk sudah selesai"
         );
         assert_eq!(holders_suffix(dir.path(), [1, 2]), format!(" · {text}"));
+    }
+
+    #[test]
+    fn holder_session_is_optional_and_old_files_read_as_unknown() {
+        let dir = tempfile::tempdir().unwrap();
+        write_holder(dir.path(), 1, 7, "cargo test", Some("kerja")).unwrap();
+        let h = read_holder(dir.path(), 1).unwrap();
+        assert_eq!((h.cmd.as_str(), h.session.as_deref()), ("cargo test", Some("kerja")));
+        write_holder(dir.path(), 2, 8, "cargo test", None).unwrap();
+        assert_eq!(read_holder(dir.path(), 2).unwrap().session, None);
+        // Old format: pid and command only.
+        std::fs::write(holder_path(dir.path(), 3), "9\nsccache --start-server\n").unwrap();
+        let old = read_holder(dir.path(), 3).unwrap();
+        assert_eq!((old.pid, old.cmd.as_str(), old.session), (9, "sccache --start-server", None));
     }
 
     #[test]

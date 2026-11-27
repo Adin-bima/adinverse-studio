@@ -6,8 +6,12 @@
 	import { onDestroy, onMount, tick } from 'svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { AtIcon } from '@hugeicons/core-free-icons';
-	import { errorText, fsRead, onFileChanged, openExternal } from '../lib/api';
+	import { errorText, fsMeta, fsRead, onFileChanged, openExternal } from '../lib/api';
+	import { diagrams, runDiagrams } from '../lib/diagrams';
+	import { docImages } from '../lib/image-cache';
 	import { blockLines, headingId, imageBatches, pendingAnchors, registerView, resolveLink, scrollMounted, slug } from '../lib/links';
+	import { blockAt, firstEndingBelow, firstLineOffset, lastAtMost, MENTION_SIZE } from '../lib/block-search';
+	import { coalesced, fileChangeHandler } from '../lib/coalesce';
 	import type { FileContent } from '../lib/types';
 	import CodeView from './CodeView.svelte';
 
@@ -44,7 +48,10 @@
 	let box: HTMLDivElement | undefined = $state();
 	let codeView = $state<ReturnType<typeof CodeView> | null>(null);
 	let content = $state<FileContent | null>(null);
-	let html = $state('');
+	let article: HTMLElement | undefined = $state();
+	// Blocks on the page (null after a mount that could not pair blocks with elements).
+	let placed: import('../lib/md-dom').Placed[] | null = null;
+	let shown: import('../lib/markdown').Doc | null = null;
 	let removed = $state(false);
 	let failure = $state('');
 	let hover = $state<{ top: number; range: [number, number] } | null>(null);
@@ -54,26 +61,33 @@
 	let req = 0;
 	let post = 0;
 	let loadedOnce = false;
+	let lastText: string | null = null;
 
-	function topAnchor(): { line: number; offset: number } | null {
-		if (!box) return null;
+	const lineOf = (el: Element) => Number(el.getAttribute('data-line-start'));
+
+	/** The first block still visible at the top, and how far it is scrolled past. */
+	function topAnchor(): { el: Element; line: number; offset: number } | null {
+		if (!box || !article) return null;
 		const top = box.getBoundingClientRect().top;
-		let best: { line: number; offset: number } | null = null;
-		for (const el of box.querySelectorAll<HTMLElement>('[data-line-start]')) {
-			const r = el.getBoundingClientRect();
-			if (r.bottom <= top) continue;
-			best = { line: Number(el.dataset.lineStart), offset: top - r.top };
-			break;
-		}
-		return best;
+		const kids = article.children;
+		// Top-level blocks are in page order: binary search instead of measuring them all.
+		const i = firstEndingBelow(kids.length, (k) => kids[k].getBoundingClientRect().bottom, top);
+		const el = kids[i];
+		if (!el?.hasAttribute('data-line-start')) return null;
+		return { el, line: lineOf(el), offset: top - el.getBoundingClientRect().top };
 	}
 
-	function restoreAnchor(a: { line: number; offset: number }) {
-		if (!box) return;
-		let target: HTMLElement | null = null;
-		for (const el of box.querySelectorAll<HTMLElement>('[data-line-start]')) {
-			if (Number(el.dataset.lineStart) > a.line) break;
-			target = el;
+	/** Puts the anchor block back at the top: the same element when it was kept, else by line. */
+	function restoreAnchor(a: { el: Element; line: number; offset: number }) {
+		if (!box || !article) return;
+		let target: Element | null = a.el.isConnected && box.contains(a.el) ? a.el : null;
+		if (!target) {
+			const kids = article.children;
+			target = kids[lastAtMost(kids.length, (k) => lineOf(kids[k]), a.line)] ?? null;
+			for (const el of target?.querySelectorAll('[data-line-start]') ?? []) {
+				if (lineOf(el) > a.line) break;
+				target = el;
+			}
 		}
 		if (!target) return;
 		box.scrollTop += target.getBoundingClientRect().top - box.getBoundingClientRect().top + a.offset;
@@ -89,18 +103,25 @@
 			failure = '';
 			content = c;
 			if (c.kind !== 'text') return;
-			let render: typeof import('../lib/markdown').render;
+			// A change event for the same bytes (touch, editor save without edits) costs nothing.
+			if (c.text === lastText) return;
+			let md: typeof import('../lib/markdown');
+			let dom: typeof import('../lib/md-dom');
 			try {
-				({ render } = await import('../lib/markdown'));
+				[md, dom] = await Promise.all([import('../lib/markdown'), import('../lib/md-dom')]);
 			} catch (e) {
 				if (!dead && mine === req) failure = errorText(e);
 				return;
 			}
-			if (dead || mine !== req) return;
-			const next = render(c.text);
-			if (next === html) return;
+			if (dead || mine !== req || !article) return;
+			const doc = md.docBlocks(key, c.text);
+			lastText = c.text;
+			if (doc === shown) return;
 			const anchor = loadedOnceRendered ? topAnchor() : null;
-			html = next;
+			// Unchanged blocks keep their elements; only changed ones are created. Changed link
+			// references can change any block, so they replace the whole page.
+			placed = placed && shown && shown.refs === doc.refs ? dom.patchBlocks(article, placed, doc.blocks) : dom.mountBlocks(article, doc.blocks);
+			shown = doc;
 			await tick();
 			if (dead || mine !== req || !box) return;
 			if (anchor) restoreAnchor(anchor);
@@ -120,6 +141,15 @@
 	let loadedOnceRendered = false;
 	let renderTop = 0;
 	let wasSource = false;
+	// One load in flight at most; changes that arrive meanwhile make one more.
+	const reload = coalesced(load);
+	// A change seen while the source is shown; rendered when the view is toggled back.
+	let stale = false;
+
+	function request() {
+		if (source) stale = true;
+		else void reload();
+	}
 
 	let mermaidReady: Promise<typeof import('mermaid').default> | null = null;
 	function mermaidLib() {
@@ -149,35 +179,37 @@
 		const { load: batches, extra } = imageBatches(targets);
 		imgs.forEach((img, i) => targets[i] === null && off(img, img.alt || 'Gambar eksternal tidak dimuat'));
 		for (const i of extra) off(imgs[i], imgs[i].alt || targets[i]!);
+		const show = (img: HTMLImageElement, url: string) => {
+			if (img.getAttribute('src') !== url) img.src = url;
+		};
+		// Known images show at once (no blank while re-rendering); the cache then checks them.
 		for (const [file, at] of batches) {
-			fsRead(root, file).then(
-				(c) => {
-					if (post !== mine || dead) return;
-					for (const i of at) {
-						if (c.kind === 'image') imgs[i].src = c.dataUrl;
-						else off(imgs[i], imgs[i].alt || file);
-					}
-				},
-				() => {
-					if (post !== mine || dead) return;
-					for (const i of at) off(imgs[i], imgs[i].alt || file);
-				}
-			);
+			const url = docImages.peek(root, file);
+			if (url) for (const i of at) show(imgs[i], url);
 		}
-		const nodes = [...el.querySelectorAll<HTMLElement>('div.mermaid[data-src]')];
+		if (batches.size) {
+			void docImages.load(root, [...batches.keys()], { meta: fsMeta, read: fsRead }, (file, url) => {
+				if (post !== mine || dead) return;
+				for (const i of batches.get(file) ?? []) {
+					if (url) show(imgs[i], url);
+					else if (imgs[i].isConnected) off(imgs[i], imgs[i].alt || file);
+				}
+			});
+		}
+		// Diagrams kept from the previous render are skipped; known sources reuse their SVG.
+		const nodes = [...el.querySelectorAll<HTMLElement>('div.mermaid[data-src]:not([data-diagram])')];
 		if (!nodes.length) return;
 		try {
 			const mermaid = await mermaidLib();
-			for (const n of nodes) {
-				if (post !== mine || dead) return;
-				n.textContent = n.dataset.src ?? '';
-				try {
-					await mermaid.run({ nodes: [n] });
-				} catch (e) {
-					n.classList.add('mermaid-err');
-					n.textContent = `Diagram tidak valid: ${e instanceof Error ? e.message : String(e)}`;
-				}
-			}
+			await runDiagrams(
+				nodes,
+				{
+					run: (n) => mermaid.run({ nodes: [n] }),
+					live: () => post === mine && !dead,
+					idInUse: (id) => document.getElementById(id) !== null
+				},
+				diagrams
+			);
 		} catch {
 			for (const n of nodes) {
 				n.classList.add('mermaid-err');
@@ -197,6 +229,10 @@
 		if (!src && wasSource) {
 			void tick().then(() => {
 				if (box && !dead) box.scrollTop = renderTop;
+				if (stale && !dead) {
+					stale = false;
+					void reload();
+				}
 			});
 		}
 		wasSource = src;
@@ -248,35 +284,45 @@
 		if (!box) return;
 		let el = t.closest('[data-line-start]');
 		if (!el || !box.contains(el)) {
-			// Over the padding next to a block: pick the innermost block at this height.
+			// Over the padding next to a block: find the top-level block at this height by binary
+			// search, then the innermost block inside it.
 			el = null;
-			for (const b of box.querySelectorAll('[data-line-start]')) {
-				const r = b.getBoundingClientRect();
-				if (e.clientY >= r.top && e.clientY < r.bottom) el = b;
-				else if (el && r.top > e.clientY) break;
+			const kids = article?.children;
+			const i = kids ? blockAt(kids.length, (k) => kids[k].getBoundingClientRect(), e.clientY) : -1;
+			if (kids && i >= 0) {
+				el = kids[i];
+				for (const b of el.querySelectorAll('[data-line-start]')) {
+					const r = b.getBoundingClientRect();
+					if (e.clientY >= r.top && e.clientY < r.bottom) el = b;
+					else if (r.top > e.clientY) break;
+				}
 			}
 		}
 		const r = el && blockLines(el);
 		if (!r || !el) return (hover = null);
-		hover = { top: el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop, range: r };
+		// Centred on the block's first line (headings, code blocks and paragraphs differ).
+		const top = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop + firstLineOffset(getComputedStyle(el));
+		hover = { top, range: r };
 	}
 
 	onMount(async () => {
 		unregister = registerView(key, gi, scrollToAnchor);
 		try {
-			const un = await onFileChanged((e) => {
-				if (e.root !== root || e.rel !== rel) return;
-				if (e.kind === 'removed') {
-					req++;
-					removed = true;
-				} else load();
-			});
+			const un = await onFileChanged(
+				fileChangeHandler(root, rel, {
+					removed: () => {
+						req++;
+						removed = true;
+					},
+					changed: request
+				})
+			);
 			if (dead) un();
 			else unlisten = un;
 		} catch {
 			// Live reload is unavailable, the initial load must still run.
 		}
-		await load();
+		request();
 	});
 
 	onDestroy(() => {
@@ -311,11 +357,13 @@
 		{/if}
 		<!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
 		<div class="scroller" bind:this={box} onclick={click} onauxclick={click} onmousemove={move} onmouseleave={() => (hover = null)} hidden={content?.kind !== 'text'}>
-			<article class="doc">{@html html}</article>
+			<article class="doc" bind:this={article}></article>
 			{#if hover}
 				<button
-					class="mention"
+					class="mention icon-btn"
 					style:top="{hover.top}px"
+					style:width="{MENTION_SIZE}px"
+					style:height="{MENTION_SIZE}px"
 					title="Mention"
 					aria-label="Mention baris {hover.range[0]}–{hover.range[1]}"
 					onclick={() => hover && onMention(hover.range)}
@@ -378,14 +426,16 @@
 		padding: 16px 24px 48px 36px;
 		line-height: 1.6;
 		overflow-wrap: anywhere;
+		font-size: calc(13px * var(--viewer-zoom, 1));
 	}
 	.mention {
 		position: absolute;
 		left: 8px;
 		display: grid;
 		place-items: center;
-		width: 22px;
-		height: 22px;
+		box-sizing: border-box;
+		padding: 0;
+		line-height: 0;
 		border: 1px solid var(--line);
 		border-radius: 5px;
 		background: var(--chrome);
@@ -428,7 +478,7 @@
 		background: var(--chrome);
 		border-radius: 6px;
 		font-family: var(--mono);
-		font-size: 12.5px;
+		font-size: calc(12.5px * var(--viewer-zoom, 1));
 	}
 	.doc :global(code) {
 		font-family: var(--mono);

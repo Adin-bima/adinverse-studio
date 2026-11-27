@@ -42,6 +42,8 @@ pub const ALLOWED_METHODS: &[&str] = &[
     "pane.process_info",
     "layout.apply",
     "layout.export",
+    "workspace.move",
+    "workspace.move_block",
 ];
 
 pub const EV_VIEW: &str = "session-view";
@@ -130,10 +132,21 @@ pub trait Emitter: Send + Sync {
 
 /// Shows a desktop notification for an agent status change.
 pub trait Notifier: Send + Sync {
-    fn notify(&self, target: FocusTarget, title: String, body: String);
+    fn notify(&self, n: AgentNotice);
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// One agent notification, built only after `notify::suppress` let it through.
+#[derive(Debug, Clone)]
+pub struct AgentNotice {
+    pub target: FocusTarget,
+    pub kind: notify::NotifyKind,
+    pub title: String,
+    pub body: String,
+    /// "session › space"
+    pub place: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FocusTarget {
     pub name: String,
@@ -393,6 +406,17 @@ impl Registry {
             .map_err(|e| e.to_string())
     }
 
+    /// Writes just the render mode to the state file (tray menu pick).
+    pub async fn set_render_mode(&self, mode: &str) -> Result<(), String> {
+        let _guard = self.save_lock.lock().await;
+        let path = self.state_path();
+        let mode = mode.to_string();
+        tokio::task::spawn_blocking(move || persist::set_render_mode(&path, &mode))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())
+    }
+
     // ---- sessions ----
 
     pub async fn list_sessions(&self) -> Result<Vec<SessionInfo>, String> {
@@ -481,6 +505,16 @@ impl Registry {
             self.emit_status(name, Status::Error, Some(e.clone()));
         }
         result
+    }
+
+    /// Label of a space in the last view sent for `session`, when known.
+    pub fn space_label(&self, session: &str, workspace_id: &str) -> Option<String> {
+        let views = lock(&self.last_view);
+        let ws = views.get(session)?["view"]["workspaces"].as_array()?;
+        ws.iter()
+            .find(|w| w["id"].as_str() == Some(workspace_id))
+            .and_then(|w| w["label"].as_str())
+            .map(String::from)
     }
 
     /// Checkouts, repo roots and pane folders of every session view sent to the GUI.
@@ -860,7 +894,10 @@ impl Registry {
                 workspace_id: pane.workspace_id.clone(),
                 pane_id: pane.id.clone(),
             };
-            self.notifier.notify(target, title, body);
+            let place = format!("{name} › {space}");
+            // Sync is fine here: the append is one small file write, like the other stores
+            // updated from this loop.
+            self.notifier.notify(AgentNotice { target, kind, title, body, place });
         }
     }
 

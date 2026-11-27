@@ -3,7 +3,7 @@ import { beforeEach, expect, test, vi } from 'vitest';
 
 vi.mock('./api', () => ({ gitBranch: vi.fn() }));
 import * as api from './api';
-import { applyBranchChange, branches, loadBranches, missingPaths, syncWatched } from './branches';
+import { applyBranchChange, branches, FOCUS_DWELL_MS, FOCUS_FRESH_MS, focusRefresher, loadBranches, missingPaths, syncWatched } from './branches';
 
 beforeEach(() => branches.set({}));
 
@@ -55,4 +55,28 @@ test('branch-changed updates one path', async () => {
 	const before = get(branches);
 	applyBranchChange('/a', 'x');
 	expect(get(branches)).toBe(before);
+});
+
+test('focus refresh waits for the dwell, reads only the final path, skips fresh values', async () => {
+	vi.useFakeTimers();
+	try {
+		vi.mocked(api.gitBranch).mockReset().mockResolvedValue('main');
+		syncWatched([]);
+		const f = focusRefresher();
+		for (let i = 0; i < 10; i++) f.focus(`/f${i}`);
+		await vi.advanceTimersByTimeAsync(FOCUS_DWELL_MS);
+		expect(vi.mocked(api.gitBranch).mock.calls.map((c) => c[0])).toEqual(['/f9']);
+		vi.mocked(api.gitBranch).mockClear();
+		applyBranchChange('/w', 'dev');
+		f.focus('/w');
+		await vi.advanceTimersByTimeAsync(FOCUS_DWELL_MS);
+		expect(api.gitBranch).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(FOCUS_FRESH_MS);
+		f.focus('/w');
+		await vi.advanceTimersByTimeAsync(FOCUS_DWELL_MS);
+		expect(api.gitBranch).toHaveBeenCalledWith('/w');
+		f.cancel();
+	} finally {
+		vi.useRealTimers();
+	}
 });

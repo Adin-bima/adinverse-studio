@@ -2,6 +2,37 @@
 
 Semua perubahan penting pada Herdr Shell dicatat di sini. Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 
+## [0.3.0-alpha.1] - 2026-11-27
+
+Pra-rilis ketiga: penampil tabel CSV/Excel, zoom, multi-pilih space, dan alat lintas agent.
+
+### Ditambahkan
+- Penampil tabel read-only untuk CSV, TSV, xlsx, xlsm, xls, dan ods: virtualisasi baris dan kolom, tab sheet, urut dan cari di seluruh sheet, salin rentang, baris rumus, dan pemuatan ulang saat file berubah. Spreadsheet dibaca di proses terpisah yang dibatasi memori dan waktunya.
+- `Alt+K` pada seleksi tabel: mention rentang sel ke pane agent, dengan pratinjau dan opsi "Sertakan isi sel (TSV)".
+- Salin ID pane/space dan "Salin referensi untuk agent" (hanya baca atau boleh kirim), agar agent bisa saling berkomunikasi.
+- Pusat notifikasi (ikon lonceng) dengan riwayat yang tetap ada setelah aplikasi dimulai ulang.
+- Minimalkan terminal saat ada file terbuka di viewer.
+- Multi-pilih space di sidebar (`Ctrl`/`Cmd`+klik, `Shift`+klik) dengan aksi massal lewat klik kanan: tutup, hapus worktree, favorit, warna, salin ID/referensi, dan pindah urutan (ikut urutan herdr). Tombol urutkan per grup (nama, aktivitas terakhir, status).
+- Path di output terminal, termasuk format agent (`@file`, `Read(file)`, `file:12`, `#L12-L20`, dan lainnya), bisa di-`Ctrl`/`Cmd`+klik: file terbuka di viewer bawaan dengan baris terpilih, folder ditampilkan di penjelajah. Tautan OSC 8 ke file tidak lagi membuka file manager sistem.
+- Zoom global (`Ctrl+=`, `Ctrl+-`, `Ctrl+0`, `Ctrl`+scroll) dan zoom viewer yang terpisah.
+- Dialog "Pasang MCP…" yang mendeteksi agent terpasang (Claude Code, Codex, Gemini, opencode, Cursor, dan cuplikan manual untuk agent lain) dengan kotak centang.
+- Dialog Pengaturan: zoom, mode render Linux (Bawaan, Matikan DMA-BUF, Render CPU, Matikan compositing), dan pemasangan MCP.
+
+### Diubah
+- "Sedang jalan" dan "Agent butuh kamu" hanya menampilkan agent dari session yang aktif. Ringkasan session lain bisa diklik untuk pindah ke session itu.
+- Antrian tetap satu untuk seluruh sistem, tetapi task dari session lain hanya ditampilkan sebagai jumlah, tanpa judul, prompt, folder, atau perintah.
+- Teks terminal lebih tajam (ukuran sel piksel utuh) dan output PTY digabung agar render lebih ringan.
+
+### Diperbaiki
+- Penampil markdown jauh lebih cepat untuk file besar dan saat file sering berubah.
+- Penjelajah file tidak lagi memuat daftar file saat tertutup dan tidak berkedip saat agent bekerja.
+- Kedip pindah space saat aplikasi pertama kali dibuka.
+- Padding ikon tutup di tab session dan posisi tombol `@` di viewer markdown.
+
+### Keamanan
+- Pembaca spreadsheet berjalan di proses anak dengan batas memori dan CPU (Linux/macOS) atau Job Object (Windows), sehingga file rusak atau berbahaya tidak bisa menjatuhkan aplikasi.
+- Pemasang MCP hanya mengubah entri `herdr-shell`, membuat cadangan sekali, menulis secara atomik, dan menolak file konfigurasi yang tidak bisa dibaca.
+
 ## [0.2.0-alpha.1] - 2026-11-27
 
 Pra-rilis kedua: interaksi GUI, penjelajah file, dan alat untuk agent.

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { dirMarks, markOf, newerToken, visibleRows, type TreeNode } from './tree-state';
+import { dirMarks, forcedChain, listsForced, markOf, newerToken, visibleRows, withForced, type TreeNode } from './tree-state';
 
 test('folder inherits strongest mark', () => {
   expect(dirMarks({ 'src/a.ts': 'M', 'src/b.ts': 'U', 'docs/x.md': 'A' })).toMatchObject({ src: 'M', docs: 'A' });
@@ -30,4 +30,18 @@ test('newerToken keeps the largest watch token', () => {
   expect(newerToken(null, 3)).toBe(3);
   expect(newerToken(3, 5)).toBe(5);
   expect(newerToken(5, 3)).toBe(5);
+});
+
+test('a hidden path revealed from the terminal is shown alone, marked ignored', () => {
+  expect(forcedChain('.superpowers/sdd/x.md')).toEqual(['.superpowers', '.superpowers/sdd', '.superpowers/sdd/x.md']);
+  expect(forcedChain('')).toEqual([]);
+  const forced = new Set(forcedChain('.superpowers/sdd'));
+  expect(listsForced('', forced)).toBe(true);
+  expect(listsForced('.superpowers', forced)).toBe(true);
+  expect(listsForced('.superpowers/sdd', forced)).toBe(false);
+  expect(listsForced('src', forced)).toBe(false);
+  const e = (rel: string, ignored: boolean, isDir = true) => ({ name: rel.split('/').pop()!, rel, isDir, ignored, hidden: rel.startsWith('.') });
+  const full = [e('.git', true), e('.superpowers', true), e('src', false), e('node_modules', true), e('a.ts', false, false)];
+  expect(withForced(full, forced).map((x) => x.rel)).toEqual(['.superpowers', 'src', 'a.ts']);
+  expect(withForced(full, forced)[0].ignored).toBe(true);
 });

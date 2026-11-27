@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
+	bulkSpaceMenu,
 	closeSpaceNeedsConfirm,
 	closeTabNeedsConfirm,
 	groupMenu,
@@ -7,6 +8,7 @@ import {
 	paneMenu,
 	sessionTabMenu,
 	spaceAutoName,
+	sortMenu,
 	spaceMenu,
 	withDisabled,
 	type MenuModel
@@ -79,7 +81,7 @@ test('group menu: Space lain has no color nor new worktree', () => {
 });
 test('herdr tab menu', () => {
 	const tab: Tab = { id: 't1', workspaceId: 'w1', label: null, number: 2, paneCount: 1 };
-	expect(herdrTabMenu(tab).items.map((i) => i.id)).toEqual(['rename', 'newTab', 'saveLayout', 'sep', 'close']);
+	expect(herdrTabMenu(tab).items.map((i) => i.id)).toEqual(['rename', 'newTab', 'saveLayout', 'copyTabId', 'agentRef', 'sep', 'close']);
 });
 test('pane menu: move lists other tabs of the same space; layout lists presets and saved', () => {
 	const pane: Pane = {
@@ -147,4 +149,88 @@ test('space menu header uses the sidebar name', () => {
 	const auto = mk('w9', 'x', true);
 	expect(spaceMenu(auto, { branch: null, favorite: false, colorIndex: null }).header?.title).toBe('x');
 	expect(spaceMenu({ ...auto, label: '' }, { branch: null, favorite: false, colorIndex: null }).header?.title).toBe('x');
+});
+
+test('menus carry the copy items', () => {
+	const copyIds = (m: MenuModel) =>
+		m.items.flatMap((i) => ('label' in i ? [i.id, ...(i.children?.map((c) => c.id) ?? [])] : []));
+	const tabs: Tab[] = [{ id: 'w1:t1', workspaceId: 'w1', label: null, number: 1, paneCount: 1 }];
+	const p = pane('w1:p1', 'w1', 'w1:t1', 'idle');
+	const layouts = { presets: [], saved: [] };
+	expect(copyIds(paneMenu(p, { tabs, workspaces: [wsLinked], layouts }))).toEqual(
+		expect.arrayContaining(['copyPaneId', 'copySpaceId', 'agentRef:read', 'agentRef:send'])
+	);
+	expect(copyIds(spaceMenu(wsMain, { branch: null, favorite: false, colorIndex: null }))).toEqual(
+		expect.arrayContaining(['copySpaceId', 'agentRef:send'])
+	);
+	expect(copyIds(herdrTabMenu(tabs[0]))).toEqual(expect.arrayContaining(['copyTabId', 'agentRef:read']));
+});
+
+describe('bulkSpaceMenu', () => {
+	const move = { herdrOrder: true, top: true, bottom: true, before: [{ id: 'w9', label: 'other' }] };
+	type Item = Extract<MenuModel['items'][number], { label: string }>;
+	const find = (m: MenuModel, id: string): Item | undefined => {
+		const walk = (items: MenuModel['items']): Item | undefined => {
+			for (const i of items) {
+				if (!('label' in i)) continue;
+				if (i.id === id) return i;
+				const hit = i.children ? walk(i.children) : undefined;
+				if (hit) return hit;
+			}
+			return undefined;
+		};
+		return walk(m.items);
+	};
+	test('counts in labels and header', () => {
+		const m = bulkSpaceMenu([wsLinked, wsMain, mk('w3', 'x', null)], { allFavorite: false, colorIndex: null, move });
+		expect(m.header?.title).toBe('3 space dipilih');
+		expect(find(m, 'close')?.label).toBe('Tutup 3 space');
+		expect(find(m, 'removeWorktrees')?.label).toBe('Hapus 3 worktree…');
+		expect(find(m, 'favorite')?.label).toBe('Favoritkan');
+		expect(find(m, 'copyIds')?.label).toBe('Salin ID');
+		expect(find(m, 'agentRef')?.label).toBe('Salin referensi untuk agent');
+		expect(find(m, 'color:none')?.label).toBe('Tanpa warna');
+	});
+	test('worktree removal only when every selected space is a linked worktree', () => {
+		const mixed = bulkSpaceMenu([wsLinked, wsMain], { allFavorite: false, colorIndex: null, move });
+		expect(find(mixed, 'removeWorktrees')?.disabled).toBe(true);
+		const linked = bulkSpaceMenu([wsLinked, mk('w4', 'f2', true)], { allFavorite: true, colorIndex: 2, move });
+		expect(find(linked, 'removeWorktrees')?.disabled).toBe(false);
+		expect(find(linked, 'unfavorite')?.label).toBe('Hapus dari favorit');
+		expect(find(linked, 'color:2')?.disabled).toBe(true);
+	});
+	test('reorder items: targets, and disabled with a hint while the group is sorted', () => {
+		const m = bulkSpaceMenu([wsLinked], { allFavorite: false, colorIndex: null, move: { ...move, top: false } });
+		expect(find(m, 'moveTop')).toMatchObject({ label: 'Pindah ke atas grup', disabled: true });
+		expect(find(m, 'moveBottom')).toMatchObject({ label: 'Pindah ke bawah grup', disabled: false });
+		expect(find(m, 'moveBefore:w9')?.label).toBe('other');
+		const sorted = bulkSpaceMenu([wsLinked], {
+			allFavorite: false,
+			colorIndex: null,
+			move: { ...move, herdrOrder: false }
+		});
+		for (const id of ['moveTop', 'moveBottom', 'moveBefore']) {
+			expect(find(sorted, id)).toMatchObject({ disabled: true, title: "Ubah urutan ke 'Urutan herdr' dulu" });
+		}
+		expect(find(sorted, 'moveBefore:w9')).toBeUndefined();
+	});
+});
+
+describe('sortMenu', () => {
+	test('four modes, current disabled', () => {
+		const m = sortMenu('name');
+		expect(m.items.map((i) => ('label' in i ? i.label : '-'))).toEqual([
+			'Urutan herdr',
+			'Nama A–Z',
+			'Aktivitas terakhir',
+			'Status'
+		]);
+		expect(m.items.map((i) => ('disabled' in i ? !!i.disabled : false))).toEqual([false, true, false, false]);
+	});
+});
+
+test('agent reference item warns about local paths', () => {
+	const m = spaceMenu(wsMain, { branch: null, favorite: false, colorIndex: null });
+	const item = m.items.find((i) => i.id === 'agentRef');
+	expect(item && 'title' in item ? item.title : '').toMatch(/path lokal/);
 });

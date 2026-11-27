@@ -196,9 +196,9 @@ test('palette commands follow the pause state', () => {
 test('slot lines name the holder or say it is unknown', () => {
 	expect(
 		slotLines([
-			{ slot: 2, holder: null },
-			{ slot: 1, holder: 'dipegang: sccache --start-server (pid 42), proses induk sudah selesai' }
-		])
+			{ slot: 2, holder: null, session: null },
+			{ slot: 1, holder: 'dipegang: sccache --start-server (pid 42), proses induk sudah selesai', session: 's1' }
+		], 's1')
 	).toEqual([
 		'Slot 1 · dipegang: sccache --start-server (pid 42), proses induk sudah selesai',
 		'Slot 2 · pemegang tidak diketahui'

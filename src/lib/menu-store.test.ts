@@ -1,6 +1,6 @@
 import { get } from 'svelte/store';
 import { expect, test } from 'vitest';
-import { askConfirm, askConfirmLive, confirmRequest } from './menu-store';
+import { askConfirm, askConfirmLive, confirmBlocked, confirmRequest } from './menu-store';
 
 const req = { title: 'T', body: 'B', confirmLabel: 'OK', status: 'Memeriksa perubahan…' };
 
@@ -22,4 +22,10 @@ test('an update after the dialog was replaced leaves the new one alone', async (
 	expect(get(confirmRequest)?.warning).toBeUndefined();
 	get(confirmRequest)?.resolve(null);
 	expect(await second).toBeNull();
+});
+
+test('confirm stays blocked while the status line shows a running check', () => {
+	expect(confirmBlocked({ status: 'Memeriksa perubahan…' })).toBe(true);
+	expect(confirmBlocked({ status: undefined })).toBe(false);
+	expect(confirmBlocked({})).toBe(false);
 });

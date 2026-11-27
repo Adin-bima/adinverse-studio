@@ -52,7 +52,7 @@ fn handle_sync(svc: &ReminderService, memory: Option<&MemoryWatch>, queue: Optio
             }
         }),
         Request::Notify { title, body } => {
-            svc.notify_plain(&title, body.as_deref().unwrap_or(""));
+            svc.notify_message(&title, body.as_deref().unwrap_or(""));
             Reply::Ok
         }
         Request::MemoryStatus => match memory {

@@ -157,6 +157,10 @@ impl MemoryWatch {
 /// Desktop alert without a target (entering LOW or CRITICAL).
 pub trait MemoryNotifier: Send + Sync {
     fn alert(&self, title: &str, body: &str);
+    /// Like `alert`, filed under `kind` in the notification inbox where that is supported.
+    fn alert_kind(&self, _kind: crate::inbox::EntryKind, title: &str, body: &str) {
+        self.alert(title, body);
+    }
 }
 
 /// Process tree by parent link. Only processes that stay in the shell's tree are counted:

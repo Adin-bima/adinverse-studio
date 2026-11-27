@@ -5,6 +5,8 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixListener;
 use tokio::sync::mpsc::unbounded_channel;
 
+use crate::notify::NotifyKind;
+
 const NAME: &str = "hs-unit";
 
 #[derive(Default)]
@@ -24,10 +26,11 @@ impl VecEmitter {
 }
 
 #[derive(Default)]
-struct VecNotifier(Mutex<Vec<(FocusTarget, String, String)>>);
+struct VecNotifier(Mutex<Vec<(FocusTarget, String, String)>>, Mutex<Vec<(NotifyKind, String)>>);
 impl Notifier for VecNotifier {
-    fn notify(&self, target: FocusTarget, title: String, body: String) {
-        self.0.lock().unwrap().push((target, title, body));
+    fn notify(&self, n: AgentNotice) {
+        self.1.lock().unwrap().push((n.kind, n.place));
+        self.0.lock().unwrap().push((n.target, n.title, n.body));
     }
 }
 
@@ -141,7 +144,7 @@ fn disallowed_method_rejected() {
         assert!(check_method(m).is_ok());
     }
     // `pane.send_keys` sends Enter after an explorer mention.
-    assert_eq!(ALLOWED_METHODS.len(), 22);
+    assert_eq!(ALLOWED_METHODS.len(), 24);
     assert!(check_method("pane.send_text").is_ok());
     assert!(check_method("pane.send_keys").is_ok());
     assert!(check_method("pane.send_input").is_err());
@@ -240,6 +243,7 @@ async fn transitions_notify_unless_pane_visible_and_window_focused() {
         assert_eq!(t, &FocusTarget { name: NAME.into(), workspace_id: "w1".into(), pane_id: "w1:p1".into() });
         assert_eq!(title, "Agent butuh kamu");
         assert_eq!(body, "hs-unit › tmp.9jKBTF11vb\nw1:p1");
+        assert_eq!(no.1.lock().unwrap()[0], (NotifyKind::NeedsInput, "hs-unit › tmp.9jKBTF11vb".to_string()));
     }
 
     // Visible pane in focused window: suppressed.
@@ -598,17 +602,17 @@ async fn pty_size_follows_attach_and_resize() {
 }
 
 #[test]
-fn new_methods_allowed_moves_not() {
+fn new_methods_allowed_tab_moves_not() {
     for m in [
         "workspace.rename", "tab.rename", "pane.rename", "pane.split", "pane.zoom", "pane.move",
         "pane.close", "pane.read", "layout.apply", "layout.export", "pane.send_text",
-        "pane.process_info", "pane.send_keys",
+        "pane.process_info", "pane.send_keys", "workspace.move", "workspace.move_block",
     ] {
         assert!(check_method(m).is_ok(), "{m}");
     }
-    // Not used by the GUI, so not reachable from it.
+    // Not used by the GUI, so not reachable from it. Spaces are reordered (spec point 29).
     for m in [
-        "workspace.move", "workspace.move_block", "tab.move", "server.stop", "pane.layout",
+        "tab.move", "server.stop", "pane.layout",
         "pane.send_input", "agent.list", "worktree.open",
     ] {
         assert!(check_method(m).is_err(), "{m}");

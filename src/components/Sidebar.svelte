@@ -1,10 +1,12 @@
 <script lang="ts">
 	import { onDestroy, tick, untrack } from 'svelte';
+	import { get } from 'svelte/store';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
 	import { PlusSignIcon, Search01Icon } from '@hugeicons/core-free-icons';
 	import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 	import * as api from '../lib/api';
-	import { branches, loadBranches, syncWatched } from '../lib/branches';
+	import { copyAgentRef, copyId, copyIds, copySpacesRef } from '../lib/agent-ref';
+	import { branches, focusRefresher, syncWatched } from '../lib/branches';
 	import { colorKey, colorOf, visibleColors } from '../lib/colors';
 	import { favoriteIds, toggleFavorite } from '../lib/favorites';
 	import { placeOf } from '../lib/places';
@@ -14,7 +16,9 @@
 	import { askConfirm, askConfirmLive, openMenu, updateOpenMenu } from '../lib/menu-store';
 	import {
 		closeSpaceNeedsConfirm,
+		bulkSpaceMenu,
 		groupMenu,
+		sortMenu,
 		spaceAutoName,
 		spaceMenu,
 		spacePath
@@ -22,13 +26,30 @@
 	import { resizeDelta } from '../lib/panels';
 	import { renameParams } from '../lib/rename';
 	import { toast } from '../lib/toast';
+	import { closeBody, dirtyWarning, runSequential, settleLimited, stoppedText, usesBulkMenu } from '../lib/space-bulk';
+	import { planMove, SORT_FIRST, type MoveWhere } from '../lib/space-move';
 	import {
+		clickMode,
+		extendSelect,
+		NO_SELECTION,
+		pruneSelection,
+		rangeSelect,
+		selectedIn,
+		toggleSelect,
+		type Selection
+	} from '../lib/space-select';
+	import { groupSortOf, noteActivity, parseSortMode, sortGroup, type SortMode } from '../lib/space-sort';
+	import {
+		activeBlockedAgents,
 		blockedAgents,
+		workingAgents,
 		focusSpace,
 		jumpToAgent,
 		navError,
-		workingAgents
+		activeWorkingAgents
 	} from '../lib/navigate';
+	import { countBySession } from '../lib/other-sessions';
+	import OtherSessions from './OtherSessions.svelte';
 	import { filterGroups } from '../lib/search';
 	import {
 		activeSpaceCwd,
@@ -43,13 +64,14 @@
 		prefs,
 		seenMap,
 		sessions,
+		setGroupSort,
 		setSidebarWidth,
 		sidebarWidth,
 		toggleCollapsed,
 		updatePrefs,
 		views
 	} from '../lib/stores';
-	import type { Workspace } from '../lib/types';
+	import type { SessionView, Workspace } from '../lib/types';
 	import AgentList from './AgentList.svelte';
 	import FavoritesList from './FavoritesList.svelte';
 	import SpaceGroup from './SpaceGroup.svelte';
@@ -58,7 +80,7 @@
 	import ReminderForm from './ReminderForm.svelte';
 	import RemindersList from './RemindersList.svelte';
 	import { reminderForm } from '../lib/reminders';
-	import { formTarget, openQueueForm, queue, queuePanelOpen, queuedCount, runningCount } from '../lib/queue';
+	import { formTarget, openQueueForm, queue, queueBadge, queuePanelOpen } from '../lib/queue';
 
 	const FILTERS: { id: StatusFilter; label: string }[] = [
 		{ id: 'all', label: 'Semua' },
@@ -67,6 +89,10 @@
 	];
 
 	let query = $state('');
+	const badge = $derived(queueBadge($queue.tasks, $active));
+	const otherBlocked = $derived(countBySession($blockedAgents, $active));
+	const otherWorking = $derived(countBySession($workingAgents, $active));
+	const sum = (c: { count?: number }[]) => c.reduce((a, x) => a + (x.count ?? 0), 0);
 	let filter = $state<StatusFilter>('all');
 	let showWorktreeForm = $state(false);
 	/** Space the worktree form branches from; null = the focused space. */
@@ -78,7 +104,7 @@
 	let worktreeBtn = $state<HTMLButtonElement | null>(null);
 	let windowWidth = $state(0);
 	// Stored width, held to half the window when the window is narrow.
-	const width = $derived(clampWidth($sidebarWidth, windowWidth));
+	const width = $derived(clampWidth($sidebarWidth, windowWidth / $uiZoom));
 
 	async function closeWorktreeForm() {
 		showWorktreeForm = false;
@@ -115,6 +141,34 @@
 	);
 	const favIds = $derived(session ? favoriteIds(favSpaces, session, view ?? undefined) : new Set<string>());
 
+	// "Aktivitas terakhir": when each space last changed status or got focus, per session
+	// (memory only). One pass per view update, no polling.
+	let activity = $state<Record<string, Record<string, number>>>({});
+	let lastViews: Record<string, SessionView> = {};
+	$effect(() => {
+		const all = $views;
+		untrack(() => {
+			let next = activity;
+			const now = Date.now();
+			for (const [name, v] of Object.entries(all)) {
+				const prev = next[name] ?? {};
+				const upd = noteActivity(prev, lastViews[name], v, now);
+				if (upd !== prev) next = { ...next, [name]: upd };
+			}
+			lastViews = all;
+			if (next !== activity) activity = next;
+		});
+	});
+
+	const groupSortMap = $derived($prefs.groupSort);
+	const sortModeOf = (key: string): SortMode =>
+		session ? groupSortOf(groupSortMap, session, key) : 'herdr';
+	/** Groups as shown: filtered, then each sorted by its own mode (GUI view only). */
+	const sorted = $derived.by(() => {
+		const ctx = { activity: (session && activity[session]) || {}, unseen: unseenIds };
+		return shown.map((g) => sortGroup(g, sortModeOf(g.key), ctx));
+	});
+
 	// Checkouts of the active session: watched for HEAD changes, branch read once.
 	const wtPathsKey = $derived(
 		[...new Set((view?.workspaces ?? []).flatMap((w) => (w.worktree ? [w.worktree.checkoutPath] : [])))].join('\n')
@@ -131,9 +185,11 @@
 	const focusedPath = $derived(
 		view?.workspaces.find((w) => w.id === activeId)?.worktree?.checkoutPath ?? null
 	);
+	// After a short dwell, and only when the HEAD watcher has not reported it recently.
+	const branchRefresh = focusRefresher();
 	$effect(() => {
 		const path = focusedPath;
-		if (path) untrack(() => loadBranches([path], true));
+		untrack(() => branchRefresh.focus(path));
 	});
 
 	/** Runs a menu action; a failure becomes a toast. */
@@ -147,8 +203,10 @@
 
 	/** `place` is the space folder for a `ws:` key (see refreshColors). */
 	function setColor(key: string, pick: string, place: string | null = null) {
-		const colors = { ...$prefs.colors };
-		const colorPaths = { ...$prefs.colorPaths };
+		// Read fresh: a bulk colour change calls this once per key in a row.
+		const cur = get(prefs);
+		const colors = { ...cur.colors };
+		const colorPaths = { ...cur.colorPaths };
 		if (pick === 'none') delete colors[key];
 		else colors[key] = Number(pick);
 		if (pick === 'none' || !place) delete colorPaths[key];
@@ -160,6 +218,7 @@
 
 	const branchTimers = new Set<ReturnType<typeof setTimeout>>();
 	onDestroy(() => {
+		branchRefresh.cancel();
 		branchTimers.forEach(clearTimeout);
 		branchTimers.clear();
 	});
@@ -196,14 +255,37 @@
 	}
 
 	/** Space ids in list order, as shown (collapsed groups keep only their main checkout). */
-	const visibleIds = $derived(
-		shown.flatMap((g) => {
-			const closed = !ignoreCollapse && collapsedKeys.has(g.key);
-			const ids = g.main ? [g.main.id] : [];
-			if (!closed) ids.push(...g.worktrees.map((w) => w.id), ...g.others.map((w) => w.id));
-			return ids;
-		})
+	const groupOrders = $derived(
+		new Map(
+			sorted.map((g) => {
+				const closed = !ignoreCollapse && collapsedKeys.has(g.key);
+				const ids = g.main ? [g.main.id] : [];
+				if (!closed) ids.push(...g.worktrees.map((w) => w.id), ...g.others.map((w) => w.id));
+				return [g.key, ids] as const;
+			})
+		)
 	);
+	const visibleIds = $derived([...groupOrders.values()].flat());
+	const orderOf = (key: string) => groupOrders.get(key) ?? [];
+
+	// Multi-selection (spec point 29): one group at a time, only visible spaces.
+	let sel = $state<Selection>(NO_SELECTION);
+	const selSet = $derived(new Set(sel.ids));
+	const NONE = new Set<string>();
+	const isMac = typeof navigator !== 'undefined' && navigator.platform.startsWith('Mac');
+	const groupKeyOf = (ws: Workspace) => ws.worktree?.repoKey ?? '';
+	$effect(() => {
+		void session;
+		untrack(() => (sel = NO_SELECTION));
+	});
+	$effect(() => {
+		const live = new Set(visibleIds);
+		untrack(() => {
+			const next = pruneSelection(sel, live);
+			if (next !== sel) sel = next;
+		});
+	});
+	const clearSelection = () => (sel = NO_SELECTION);
 	let listEl = $state<HTMLUListElement | null>(null);
 	/** After a close or worktree removal: where focus goes once the space is gone. */
 	let focusAfterGone: { gone: string; next: string | null } | null = null;
@@ -230,6 +312,212 @@
 		});
 	});
 
+	function focusItem(id: string) {
+		listEl?.querySelector<HTMLElement>(`[data-ws="${CSS.escape(id)}"]`)?.focus();
+	}
+
+	/** herdr call moving `ids` of group `key` (server order, spec point 12). */
+	function planFor(key: string, ids: string[], where: MoveWhere) {
+		if (!view) return null;
+		const g = groupSpaces(view.workspaces).find((x) => x.key === key);
+		if (!g) return null;
+		const members = [...g.worktrees, ...g.others].map((w) => w.id);
+		return planMove(view.workspaces.map((w) => w.id), members, ids, where);
+	}
+
+	function runMove(key: string, ids: string[], where: MoveWhere) {
+		const s = session;
+		if (!s) return;
+		if (sortModeOf(key) !== 'herdr') {
+			toast(SORT_FIRST);
+			return;
+		}
+		const plan = planFor(key, ids, where);
+		// No optimistic reorder: the list follows herdr's snapshot.
+		if (plan) attempt(() => api.herdrCall(s, plan.method, plan.params));
+	}
+
+	function rememberNeighbourOf(ids: string[]) {
+		const gone = new Set(ids);
+		const last = visibleIds.indexOf(ids[ids.length - 1]);
+		const after = visibleIds.slice(last + 1).find((id) => !gone.has(id));
+		const before = visibleIds.slice(0, Math.max(0, last)).filter((id) => !gone.has(id)).pop();
+		focusAfterGone = { gone: ids[ids.length - 1], next: after ?? before ?? null };
+	}
+
+	function bulkMenuAt(at: { x: number; y: number }) {
+		const s = session;
+		const v = view;
+		const key = sel.group;
+		if (!s || !v || key === null) return;
+		const ids = selectedIn(sel, key, orderOf(key));
+		const spaces = ids.flatMap((id) => v.workspaces.find((w) => w.id === id) ?? []);
+		if (spaces.length === 0) return;
+		const colorsOf = new Set(spaces.map((w) => colorOf(colorMap, s, w)));
+		const g = groupSpaces(v.workspaces).find((x) => x.key === key);
+		const picked = new Set(ids);
+		const before = [...(g?.worktrees ?? []), ...(g?.others ?? [])]
+			.filter((w) => !picked.has(w.id) && planFor(key, ids, { kind: 'before', id: w.id }))
+			.map((w) => ({ id: w.id, label: spaceName(w) }));
+		const model = bulkSpaceMenu(spaces, {
+			allFavorite: spaces.every((w) => favIds.has(w.id)),
+			colorIndex: colorsOf.size === 1 ? [...colorsOf][0] : null,
+			move: {
+				herdrOrder: sortModeOf(key) === 'herdr',
+				top: !!planFor(key, ids, { kind: 'top' }),
+				bottom: !!planFor(key, ids, { kind: 'bottom' }),
+				before
+			}
+		});
+		openMenu(model, at, (id) => onBulkPick(s, key, spaces, id));
+	}
+
+	function onBulkPick(s: string, key: string, spaces: Workspace[], id: string) {
+		const v = $views[s];
+		if (!v) return;
+		const ids = spaces.map((w) => w.id);
+		if (id.startsWith('color:')) {
+			const pick = id.slice(6);
+			const seen = new Set<string>();
+			for (const w of spaces) {
+				const k = colorKey(s, w);
+				if (seen.has(k)) continue;
+				seen.add(k);
+				setColor(k, pick, k.startsWith('ws:') ? placeOf(v, w) : null);
+			}
+			return;
+		}
+		if (id === 'agentRef:read' || id === 'agentRef:send') {
+			void copySpacesRef(s, v, ids, id === 'agentRef:read' ? 'read' : 'send');
+			return;
+		}
+		if (id.startsWith('moveBefore:')) {
+			runMove(key, ids, { kind: 'before', id: id.slice(11) });
+			return;
+		}
+		switch (id) {
+			case 'favorite':
+			case 'unfavorite': {
+				const want = id === 'favorite';
+				let favs = favSpaces;
+				for (const w of spaces) {
+					if (favIds.has(w.id) !== want) favs = toggleFavorite(favs, s, w, placeOf(v, w), v);
+				}
+				updatePrefs({ favoriteSpaces: favs });
+				break;
+			}
+			case 'copyIds':
+				void copyIds(ids);
+				break;
+			case 'moveTop':
+				runMove(key, ids, { kind: 'top' });
+				break;
+			case 'moveBottom':
+				runMove(key, ids, { kind: 'bottom' });
+				break;
+			case 'close':
+				attempt(() => closeSpaces(s, spaces));
+				break;
+			case 'removeWorktrees':
+				attempt(() => removeWorktrees(s, spaces));
+				break;
+		}
+	}
+
+	async function closeSpaces(s: string, spaces: Workspace[]) {
+		const v = $views[s];
+		const working = spaces.reduce((n, w) => n + (v ? (closeSpaceNeedsConfirm(v, w.id)?.working ?? 0) : 0), 0);
+		const n = spaces.length;
+		const ok = await askConfirm({
+			title: `Tutup ${n} space?`,
+			body: closeBody(working),
+			detail: spaces.map(spaceName).join('\n'),
+			confirmLabel: `Tutup ${n} space`,
+			danger: true
+		});
+		if (!ok) return;
+		sel = NO_SELECTION;
+		rememberNeighbourOf(spaces.map((w) => w.id));
+		const r = await runSequential(spaces, (w) => api.herdrCall(s, 'workspace.close', { workspace_id: w.id }));
+		if (r.failed) {
+			focusAfterGone = null;
+			toast(stoppedText(r.done, n, spaceName(r.failed.item), api.errorText(r.failed.error)));
+		}
+	}
+
+	async function removeWorktrees(s: string, spaces: Workspace[]) {
+		const list = spaces.filter((w) => w.worktree?.isLinkedWorktree);
+		if (list.length !== spaces.length || list.length === 0) return;
+		const n = list.length;
+		const ask = askConfirmLive({
+			title: `Hapus ${n} worktree?`,
+			body: 'Folder worktree berikut akan dihapus dan space-nya ditutup.',
+			detail: list.map((w) => w.worktree!.checkoutPath).join('\n'),
+			status: 'Memeriksa perubahan…',
+			confirmLabel: `Hapus ${n} worktree`,
+			danger: true,
+			checkbox: { label: 'Paksa hapus (force)', checked: false }
+		});
+		settleLimited(list, 4, (w) => api.gitDirty(w.worktree!.checkoutPath)).then((res) => {
+			const dirty = list.filter((_, i) => res[i].status === 'fulfilled' && (res[i] as PromiseFulfilledResult<boolean>).value);
+			const bad = list.filter((_, i) => res[i].status === 'rejected');
+			ask.update({ status: undefined, warning: dirtyWarning(dirty.map(spaceName), bad.map(spaceName)) });
+		});
+		const ok = await ask.answer;
+		if (!ok) return;
+		sel = NO_SELECTION;
+		rememberNeighbourOf(list.map((w) => w.id));
+		const r = await runSequential(list, (w) =>
+			api.herdrCall(s, 'worktree.remove', { workspace_id: w.id, force: ok.checked })
+		);
+		if (r.failed) {
+			focusAfterGone = null;
+			toast(stoppedText(r.done, n, spaceName(r.failed.item), api.errorText(r.failed.error)));
+		}
+	}
+
+	function sortMenuAt(g: Group, at: { x: number; y: number }) {
+		const s = session;
+		if (!s) return;
+		openMenu(sortMenu(sortModeOf(g.key)), at, (id) => {
+			if (id.startsWith('sort:')) setGroupSort(s, g.key, parseSortMode(id.slice(5)));
+		});
+	}
+
+	function onSpaceKey(ws: Workspace, e: KeyboardEvent): boolean {
+		const key = groupKeyOf(ws);
+		if (e.key === 'Escape') {
+			if (sel.ids.length === 0) return false;
+			sel = NO_SELECTION;
+			return true;
+		}
+		if (e.code === 'Space' && e.ctrlKey && !e.altKey && !e.shiftKey) {
+			sel = toggleSelect(sel, key, ws.id);
+			return true;
+		}
+		const arrow = e.key === 'ArrowUp' || e.key === 'ArrowDown';
+		if (arrow && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+			// Plain arrows walk the visible spaces, across groups.
+			const i = visibleIds.indexOf(ws.id);
+			const next = visibleIds[i + (e.key === 'ArrowUp' ? -1 : 1)];
+			if (i >= 0 && next) focusItem(next);
+			return i >= 0;
+		}
+		if (arrow && e.shiftKey && !e.ctrlKey && !e.metaKey) {
+			const dir = e.key === 'ArrowUp' ? -1 : 1;
+			if (e.altKey) {
+				const block = sel.ids.includes(ws.id) ? sel.ids : [ws.id];
+				runMove(key, block, { kind: dir < 0 ? 'up' : 'down' });
+				return true;
+			}
+			const r = extendSelect(sel, key, orderOf(key), ws.id, dir);
+			sel = r.sel;
+			if (r.focus) focusItem(r.focus);
+			return true;
+		}
+		return false;
+	}
+
 	function onSpacePick(s: string, ws: Workspace, id: string) {
 		const v = $views[s];
 		if (!v) return;
@@ -238,8 +526,15 @@
 			setColor(key, id.slice(6), key.startsWith('ws:') ? placeOf(v, ws) : null);
 			return;
 		}
+		if (id === 'agentRef:read' || id === 'agentRef:send') {
+			void copyAgentRef({ kind: 'space', session: s, view: v, workspaceId: ws.id }, id === 'agentRef:read' ? 'read' : 'send');
+			return;
+		}
 		const path = spacePath(v, ws);
 		switch (id) {
+			case 'copySpaceId':
+				void copyId(ws.id);
+				break;
 			case 'favorite':
 			case 'unfavorite':
 				spaceActions.toggleFavorite(ws);
@@ -343,8 +638,24 @@
 	}
 
 	const spaceActions: SpaceActions = {
-		select: (ws) => select(ws),
-		menu: (ws, at) => spaceMenuAt(ws, at),
+		select: (ws, e) => {
+			const key = groupKeyOf(ws);
+			const mode = clickMode(e, isMac);
+			if (mode === 'toggle') sel = toggleSelect(sel, key, ws.id);
+			else if (mode === 'range') sel = rangeSelect(sel, key, orderOf(key), ws.id, activeId);
+			else {
+				sel = NO_SELECTION;
+				select(ws);
+			}
+		},
+		key: (ws, e) => onSpaceKey(ws, e),
+		menu: (ws, at) => {
+			if (usesBulkMenu(sel.ids, ws.id)) bulkMenuAt(at);
+			else {
+				sel = NO_SELECTION;
+				spaceMenuAt(ws, at);
+			}
+		},
 		startRename: (ws) => (renamingId = ws.id),
 		cancelRename: () => (renamingId = null),
 		toggleFavorite: (ws) => {
@@ -414,6 +725,9 @@
 	// Which window edge the sidebar sits on; the handle is on the inner side.
 	const { edge = 'left' }: { edge?: 'left' | 'right' } = $props();
 
+	import { dragDelta } from '../lib/uiscale';
+	import { uiZoom } from '../lib/zoom';
+
 	// Resize handle: pointer drag or arrow keys.
 	let drag: { x: number; w: number } | null = null;
 
@@ -422,7 +736,9 @@
 		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
 	}
 	function onHandleMove(e: PointerEvent) {
-		if (drag) setSidebarWidth(clampWidth(drag.w + resizeDelta(edge, e.clientX - drag.x), windowWidth));
+		if (drag) setSidebarWidth(
+				clampWidth(drag.w + resizeDelta(edge, dragDelta(e.clientX - drag.x, $uiZoom)), windowWidth / $uiZoom)
+			);
 	}
 	function onHandleUp() {
 		drag = null;
@@ -431,7 +747,7 @@
 		const step = resizeDelta(edge, e.key === 'ArrowLeft' ? -16 : e.key === 'ArrowRight' ? 16 : 0);
 		if (!step) return;
 		e.preventDefault();
-		setSidebarWidth(clampWidth(width + step, windowWidth));
+		setSidebarWidth(clampWidth(width + step, windowWidth / $uiZoom));
 	}
 </script>
 
@@ -474,11 +790,11 @@
 
 			{#if !view}
 				<p class="empty">Menunggu data session…</p>
-			{:else if shown.length === 0}
+			{:else if sorted.length === 0}
 				<p class="empty">{query.trim() ? 'Tidak ada space yang cocok' : 'Tidak ada space'}</p>
 			{:else}
 				<ul class="groups" aria-label="Space" tabindex="-1" bind:this={listEl}>
-					{#each shown as group, index (group.key)}
+					{#each sorted as group, index (group.key)}
 						<SpaceGroup
 							{group}
 							{index}
@@ -492,6 +808,10 @@
 							colors={colorMap}
 							{favIds}
 							{unseenIds}
+							selectedIds={sel.group === group.key ? selSet : NONE}
+							sortMode={sortModeOf(group.key)}
+							onSort={sortMenuAt}
+							onClearSelection={clearSelection}
 							actions={spaceActions}
 						/>
 					{/each}
@@ -527,8 +847,8 @@
 			{/if}
 		{/if}
 
-		<AgentList title="Agent butuh kamu" status="blocked" rows={$blockedAgents} onPick={jumpToAgent} />
-		<AgentList title="Sedang jalan" status="working" rows={$workingAgents} onPick={jumpToAgent} />
+		<AgentList title="Agent butuh kamu" status="blocked" rows={$activeBlockedAgents} onPick={jumpToAgent} showSession={false} others={otherBlocked} othersLabel="{sum(otherBlocked)} butuh kamu di sesi lain" />
+		<AgentList title="Sedang jalan" status="working" rows={$activeWorkingAgents} onPick={jumpToAgent} showSession={false} others={otherWorking} othersLabel="{sum(otherWorking)} jalan di sesi lain" />
 
 		{#if $reminderForm}
 			{#key $reminderForm.mode === 'edit' ? $reminderForm.id : 'new'}
@@ -540,6 +860,7 @@
 		{/if}
 		<RemindersList />
 		<!-- Pengingat sits right under "Sedang jalan"; the queue entry closes the list. -->
+		<div class="queue-row">
 		<button
 			class="queue"
 			class:on={$queuePanelOpen}
@@ -547,13 +868,15 @@
 			onclick={() => queuePanelOpen.update((o) => !o)}
 		>
 			<span>Antrian</span>
-			{#if queuedCount($queue.tasks) > 0}
-				<span class="badge">{queuedCount($queue.tasks)} antre</span>
-			{:else if runningCount($queue.tasks) > 0}
-				<span class="count">{runningCount($queue.tasks)} jalan</span>
+			{#if badge && !badge.sessions}
+				<span class={badge.kind}>{badge.text}</span>
 			{/if}
 			{#if $queue.paused}<span class="count">dijeda</span>{/if}
 		</button>
+		{#if badge?.sessions}
+			<span class="other-badge"><OtherSessions text={badge.text} sessions={badge.sessions} /></span>
+		{/if}
+		</div>
 	</div>
 
 	<!-- A focusable separator is a widget (ARIA window splitter); Svelte's check treats it as static. -->
@@ -714,6 +1037,21 @@
 		font-weight: 600;
 		text-align: left;
 		cursor: pointer;
+	}
+	.queue-row {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		margin-top: 12px;
+	}
+	.queue-row .queue {
+		flex: 1;
+		width: auto;
+		margin-top: 0;
+	}
+	.other-badge {
+		padding-right: 8px;
+		font-family: var(--mono);
 	}
 	.queue:hover,
 	.queue.on {

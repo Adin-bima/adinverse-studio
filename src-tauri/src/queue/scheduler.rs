@@ -11,6 +11,7 @@ use crate::app::{Emitter, Registry};
 use crate::control::ReplySink;
 use crate::datafile::{self, Stamp, read_json, update_json_with};
 use crate::gate::{GateService, Need, Outcome, gate_level, gb};
+use crate::inbox::{EntryKind, InboxSink, NewEntry};
 use crate::memory::{Level, MemoryNotifier, Sample};
 use crate::model::{AgentStatus, SessionView};
 use chrono::Local;
@@ -96,6 +97,7 @@ pub struct QueueService {
     wake: Notify,
     cache: Mutex<Cache>,
     alert: Mutex<Option<Arc<dyn MemoryNotifier>>>,
+    inbox: Mutex<Option<Arc<dyn InboxSink>>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -110,12 +112,31 @@ impl QueueService {
             wake: Notify::new(),
             cache: Mutex::default(),
             alert: Mutex::new(None),
+            inbox: Mutex::new(None),
         })
     }
 
     /// Desktop notification when `queue.json` turns out corrupt.
     pub fn set_alert(&self, n: Arc<dyn MemoryNotifier>) {
         *lock(&self.alert) = Some(n);
+    }
+
+    /// Finished tasks are filed in the notification inbox (no desktop popup).
+    pub fn set_inbox(&self, sink: Arc<dyn InboxSink>) {
+        *lock(&self.inbox) = Some(sink);
+    }
+
+    // Sync write on purpose: `update` right above does the same file IO on this task.
+    fn record_done(&self, title: &str, session: &str) {
+        if let Some(sink) = lock(&self.inbox).clone() {
+            sink.record(NewEntry {
+                kind: EntryKind::QueueDone,
+                title: "Task antrian selesai".into(),
+                body: title.into(),
+                place: Some(session.into()),
+                target: None,
+            });
+        }
     }
 
     pub fn path(&self) -> &Path {
@@ -486,16 +507,26 @@ impl Scheduler {
             return false;
         }
         let r = self.svc.update(|f| {
+            let mut done = Vec::new();
             for c in changes {
                 if let Some(t) = f.get_mut(&c.id)
                     && t.state.is_running()
                 {
+                    if c.state == TaskState::Done {
+                        done.push((c.spec.title.clone(), c.spec.session.clone()));
+                    }
                     *t = c;
                 }
             }
+            done
         });
-        if let Err(e) = r {
-            eprintln!("antrian: {e}");
+        match r {
+            Ok(done) => {
+                for (title, session) in done {
+                    self.svc.record_done(&title, &session);
+                }
+            }
+            Err(e) => eprintln!("antrian: {e}"),
         }
         true
     }
@@ -661,7 +692,7 @@ impl Scheduler {
                     });
                 }
                 if let Some(e) = problem {
-                    self.notifier.alert("Task antrian gagal", &format!("{title}: {e}"));
+                    self.notifier.alert_kind(EntryKind::QueueFailed, "Task antrian gagal", &format!("{title}: {e}"));
                 }
             }
         }
@@ -690,6 +721,14 @@ mod tests {
             });
             1_000_000 + base.elapsed().as_millis() as u64
         })
+    }
+
+    #[derive(Default)]
+    struct Sink(Mutex<Vec<NewEntry>>);
+    impl InboxSink for Sink {
+        fn record(&self, e: NewEntry) {
+            self.0.lock().unwrap().push(e);
+        }
     }
 
     #[derive(Default)]
@@ -1016,6 +1055,8 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn working_then_idle_between_snapshots_is_done() {
         let f = fx(10_240);
+        let sink = Arc::new(Sink::default());
+        f.svc.set_inbox(sink.clone());
         f.add("satu");
         // Not attached: only snapshots, which never catch it working.
         f.api.set("session.snapshot", Ok(snapshot_with(&[("w1:p1", "idle")])));
@@ -1034,6 +1075,11 @@ mod tests {
         f.at(15, 10_240).await;
         assert_eq!(f.states()[0], TaskState::Done);
         assert_eq!(f.running(), 0);
+        let got = sink.0.lock().unwrap();
+        assert_eq!(got.len(), 1, "one inbox entry, no more");
+        assert_eq!(got[0].kind, EntryKind::QueueDone);
+        assert_eq!((got[0].title.as_str(), got[0].body.as_str()), ("Task antrian selesai", "satu"));
+        assert_eq!(got[0].place.as_deref(), Some("hs-p2c"));
     }
 
     #[tokio::test(start_paused = true)]

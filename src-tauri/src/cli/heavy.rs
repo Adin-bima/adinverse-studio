@@ -161,7 +161,7 @@ pub async fn run_heavy_with(args: HeavyArgs, data_dir: &Path, control: &str, mut
 /// Names this CLI as the holder of slot `n`, so a wait elsewhere can show who has it. A
 /// failure only loses that display.
 fn record_holder(dir: &Path, n: u8, label: &str) {
-    if let Err(e) = slots::write_holder(dir, n, std::process::id(), label) {
+    if let Err(e) = slots::write_holder(dir, n, std::process::id(), label, std::env::var("HERDR_SESSION").ok().filter(|v| !v.is_empty()).as_deref()) {
         eprintln!("{PREFIX} gagal mencatat pemegang slot {n}: {e}");
     }
 }

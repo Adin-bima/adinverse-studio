@@ -2,6 +2,8 @@ import { writable } from 'svelte/store';
 import type { SlotHolder } from './api';
 import type { Limits } from './limits';
 import { actionItem, type PaletteItem } from './palette';
+import type { SessionLoad } from './memory';
+import { countBySession, type SessionCount } from './other-sessions';
 import type { SessionView } from './types';
 
 export type TaskSpec = {
@@ -220,11 +222,121 @@ export function chartGeometry(
 	};
 }
 
-/** One line per heavy slot in use for the queue panel, lowest slot first. */
-export function slotLines(list: SlotHolder[]): string[] {
+const OTHER_HOLDER = 'dipakai sesi lain';
+
+/** One line per heavy slot in use for the queue panel, lowest slot first. The command is
+ * shown only when its caller ran in the active session; another or unknown session reads
+ * `dipakai sesi lain`. */
+export function slotLines(list: SlotHolder[], activeSession: string | null): string[] {
+	return slotRows(list, activeSession).map((r) => r.text);
+}
+
+export type SlotRow = { text: string; /** Another session that is known, to jump to. */ other: string | null };
+
+export function slotRows(list: SlotHolder[], activeSession: string | null): SlotRow[] {
 	return [...list]
 		.sort((a, b) => a.slot - b.slot)
-		.map((s) => `Slot ${s.slot} · ${s.holder ?? 'pemegang tidak diketahui'}`);
+		.map((s) => {
+			if (s.holder === null) return { text: `Slot ${s.slot} · pemegang tidak diketahui`, other: null };
+			const mine = activeSession !== null && s.session === activeSession;
+			return {
+				text: `Slot ${s.slot} · ${mine ? s.holder : OTHER_HOLDER}`,
+				other: mine ? null : s.session
+			};
+		});
+}
+
+export type ScopedRow = QueueRow & {
+	/** Queued tasks of other sessions ahead of this one. */
+	ahead: number;
+};
+
+export type OtherSummary = { running: number; queued: number; sessions: number };
+
+export type ScopedQueue = {
+	/** Rows of the active session only; positions and wait text are system-wide. */
+	rows: ScopedRow[];
+	other: OtherSummary;
+	otherRunningText: string | null;
+	otherQueuedText: string | null;
+	/** Which other sessions the summary lines stand for, to jump to them. */
+	otherRunningSessions: SessionCount[];
+	otherQueuedSessions: SessionCount[];
+};
+
+/** `(2 dari sesi lain di depan)`, empty when none is ahead. */
+export function aheadText(n: number): string {
+	return n > 0 ? `(${n} dari sesi lain di depan)` : '';
+}
+
+/** The queue is system-wide: split it into the active session's rows and an anonymous
+ * count of what other sessions run or wait for. Finished tasks of other sessions vanish. */
+export function scopeQueue(
+	tasks: QueuedTask[],
+	activeSession: string | null,
+	now = new Date(),
+	maxActive?: number
+): ScopedQueue {
+	const own = (t: QueuedTask) => activeSession !== null && t.spec.session === activeSession;
+	const queuedOrder = tasks.filter((t) => t.state.kind === 'queued');
+	const rows: ScopedRow[] = [];
+	for (const r of queueRows(tasks, now, maxActive)) {
+		if (!own(r.task)) continue;
+		const ahead =
+			r.group === 'queued'
+				? queuedOrder.slice(0, (r.position ?? 1) - 1).filter((t) => !own(t)).length
+				: 0;
+		rows.push({ ...r, ahead });
+	}
+	const others = tasks.filter((t) => !own(t));
+	const running = others.filter((t) => RUNNING.has(t.state.kind));
+	const queued = others.filter((t) => t.state.kind === 'queued');
+	const sessions = new Set([...running, ...queued].map((t) => t.spec.session)).size;
+	return {
+		rows,
+		other: { running: running.length, queued: queued.length, sessions },
+		otherRunningText: running.length ? `${running.length} jalan dari sesi lain` : null,
+		otherQueuedText: queued.length ? `${queued.length} dari sesi lain menunggu` : null,
+		otherRunningSessions: countBySession(running.map((t) => t.spec), activeSession),
+		otherQueuedSessions: countBySession(queued.map((t) => t.spec), activeSession)
+	};
+}
+
+export type QueueBadge = {
+	kind: 'badge' | 'count';
+	text: string;
+	/** Set for the `N sesi lain` state: the sessions it stands for. */
+	sessions?: SessionCount[];
+};
+
+/** Sidebar "Antrian" badge: own counts first; otherwise a muted count of busy other sessions. */
+export function queueBadge(tasks: QueuedTask[], activeSession: string | null): QueueBadge | null {
+	const own = tasks.filter((t) => activeSession !== null && t.spec.session === activeSession);
+	if (queuedCount(own) > 0) return { kind: 'badge', text: `${queuedCount(own)} antre` };
+	if (runningCount(own) > 0) return { kind: 'count', text: `${runningCount(own)} jalan` };
+	const sessions = countBySession(
+		tasks.filter((t) => t.state.kind === 'queued' || RUNNING.has(t.state.kind)).map((t) => t.spec),
+		activeSession
+	);
+	return sessions.length > 0 ? { kind: 'count', text: `${sessions.length} sesi lain`, sessions } : null;
+}
+
+export type LoadLine = { label: string; rssMb: number; /** On the `Sesi lain` line: the sessions summed. */ sessions?: SessionCount[] };
+
+/** Memory per session for the panel: the active session by name, all others summed as one
+ * `Sesi lain` line. */
+export function loadLines(sessions: SessionLoad[], activeSession: string | null): LoadLine[] {
+	const lines: LoadLine[] = [];
+	const mine = sessions.find((x) => x.session === activeSession);
+	if (mine) lines.push({ label: mine.session, rssMb: mine.rssMb });
+	const rest = sessions.filter((x) => x.session !== activeSession);
+	if (rest.length > 0)
+		lines.push({
+			label: 'Sesi lain',
+			rssMb: rest.reduce((a, x) => a + x.rssMb, 0),
+			sessions: rest.map((x) => ({ session: x.session })).sort((a, b) => a.session.localeCompare(b.session))
+		});
+	return lines;
 }
 
 /** Command palette entries (`PaletteCtx.extra`). */

@@ -98,7 +98,7 @@
 <div class="backdrop">
 	<section class="panel" aria-label="Session baru">
 		{#if canClose}
-			<button class="close" onclick={close} aria-label="Tutup" title="Tutup">
+			<button class="close icon-btn" onclick={close} aria-label="Tutup" title="Tutup">
 				<HugeiconsIcon icon={Cancel01Icon} size={18} strokeWidth={1.8} />
 			</button>
 		{/if}
@@ -123,7 +123,7 @@
 							<span class="row-status">{s.status === 'running' ? 'running' : 'stopped'}</span>
 						</button>
 						<button
-							class="star"
+							class="star icon-btn"
 							aria-pressed={!!favOf(s.name)}
 							aria-label={favOf(s.name) ? `Hapus ${s.name} dari favorit` : `Favoritkan ${s.name}`}
 							title={favOf(s.name) ? 'Hapus dari favorit' : 'Favoritkan'}

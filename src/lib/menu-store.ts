@@ -1,5 +1,6 @@
 import { get, writable } from 'svelte/store';
 import type { MenuModel } from './menus';
+import { viewportRect } from './uiscale';
 
 export type OpenMenu = {
 	/** Same id = same menu; a new id resets the menu's state and focus. */
@@ -41,7 +42,7 @@ export function closeMenu(): void {
 
 /** Where a menu opened from the keyboard appears: below the start of `el`. */
 export function anchorBelow(el: Element): { x: number; y: number } {
-	const r = el.getBoundingClientRect();
+	const r = viewportRect(el);
 	return { x: r.left, y: r.bottom };
 }
 
@@ -64,6 +65,9 @@ export type ConfirmRequest = {
 	checkbox?: { label: string; checked: boolean };
 	resolve: (r: { checked: boolean } | null) => void;
 };
+
+/** The confirm button stays off while a check (`status`) is still running. */
+export const confirmBlocked = (req: Pick<ConfirmRequest, 'status'>): boolean => !!req.status;
 
 /** The confirmation dialog on screen, or null. */
 export const confirmRequest = writable<ConfirmRequest | null>(null);

@@ -5,6 +5,8 @@ use std::path::Path;
 pub const STATE_FILE: &str = "state.json";
 /// Most `seen` entries (all sessions together) kept on save.
 pub const MAX_SEEN: usize = 500;
+/// Cap on stored group sort entries (all sessions together).
+pub const MAX_GROUP_SORT: usize = 500;
 const MAX_COLOR: u8 = 7;
 
 /// Bad entries are skipped; a value of the wrong shape gives an empty map.
@@ -63,6 +65,31 @@ where
         .collect())
 }
 
+/// Sidebar group sort modes other than the default "herdr" (spec point 29).
+const GROUP_SORTS: &[&str] = &["name", "activity", "status"];
+
+/// Per session, group key to a sort mode; unknown modes, "herdr" and bad shapes are skipped.
+fn lenient_group_sort<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<HashMap<String, HashMap<String, String>>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(v.as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(session, groups)| {
+            let groups: HashMap<String, String> = groups
+                .as_object()?
+                .iter()
+                .filter_map(|(k, m)| {
+                    let m = m.as_str().filter(|m| GROUP_SORTS.contains(m))?;
+                    Some((k.clone(), m.to_string()))
+                })
+                .collect();
+            (!groups.is_empty()).then(|| (session.clone(), groups))
+        })
+        .collect())
+}
+
 /// Keeps at most `MAX_SEEN` entries: open and favorite sessions first, then by name.
 fn prune_seen(p: &Persisted) -> HashMap<String, HashMap<String, u64>> {
     let total: usize = p.seen.values().map(HashMap::len).sum();
@@ -81,6 +108,31 @@ fn prune_seen(p: &Persisted) -> HashMap<String, HashMap<String, u64>> {
         let mut panes: Vec<(&String, &u64)> = p.seen[name].iter().collect();
         panes.sort();
         let keep: HashMap<String, u64> = panes.into_iter().take(left).map(|(k, v)| (k.clone(), *v)).collect();
+        left -= keep.len();
+        out.insert(name.clone(), keep);
+    }
+    out
+}
+
+/// Keeps at most `MAX_GROUP_SORT` entries: open and favorite sessions first, then by name.
+fn prune_group_sort(p: &Persisted) -> HashMap<String, HashMap<String, String>> {
+    let total: usize = p.group_sort.values().map(HashMap::len).sum();
+    if total <= MAX_GROUP_SORT {
+        return p.group_sort.clone();
+    }
+    let preferred: Vec<&String> = p.open_tabs.iter().chain(p.favorite_sessions.iter().map(|f| &f.name)).collect();
+    let mut names: Vec<&String> = p.group_sort.keys().collect();
+    names.sort_by_key(|n| (!preferred.contains(n), n.as_str()));
+    let mut out = HashMap::new();
+    let mut left = MAX_GROUP_SORT;
+    for name in names {
+        if left == 0 {
+            break;
+        }
+        let mut groups: Vec<(&String, &String)> = p.group_sort[name].iter().collect();
+        groups.sort();
+        let keep: HashMap<String, String> =
+            groups.into_iter().take(left).map(|(k, v)| (k.clone(), v.clone())).collect();
         left -= keep.len();
         out.insert(name.clone(), keep);
     }
@@ -132,6 +184,21 @@ pub struct Persisted {
     /// Mention reference format: "path" or "at".
     #[serde(deserialize_with = "mention_format_de")]
     pub mention_format: String,
+    /// Sidebar sort per session and group key ("" = "Space lain"); absent = herdr order.
+    #[serde(deserialize_with = "lenient_group_sort")]
+    pub group_sort: HashMap<String, HashMap<String, String>>,
+    /// Terminal shrunk to a strip while a file is open in the viewer.
+    #[serde(deserialize_with = "lenient_bool")]
+    pub terminal_minimized: bool,
+    /// Whole-window zoom factor, 0.5–2.0.
+    #[serde(deserialize_with = "zoom_de")]
+    pub ui_zoom: f32,
+    /// Viewer-area zoom factor, 0.5–2.0.
+    #[serde(deserialize_with = "zoom_de")]
+    pub viewer_zoom: f32,
+    /// Linux WebKitGTK compatibility: "default", "no-dmabuf", "cpu" or "no-compositing".
+    #[serde(deserialize_with = "render_mode_de")]
+    pub render_mode: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -187,6 +254,11 @@ impl Default for Persisted {
             viewer_ratio: 0.5,
             mention_include_lines: false,
             mention_format: "path".into(),
+            group_sort: HashMap::new(),
+            terminal_minimized: false,
+            ui_zoom: 1.0,
+            viewer_zoom: 1.0,
+            render_mode: "default".into(),
         }
     }
 }
@@ -216,6 +288,16 @@ pub fn load(path: &Path) -> Persisted {
 
 pub fn clamp_ratio(r: f32) -> f32 {
     if r.is_finite() { r.clamp(0.2, 0.8) } else { 0.5 }
+}
+
+/// Zoom factor in 0.5–2.0; non-finite gives 1.0.
+pub fn clamp_zoom(z: f32) -> f32 {
+    if z.is_finite() { z.clamp(0.5, 2.0) } else { 1.0 }
+}
+
+fn zoom_de<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(v.as_f64().map_or(1.0, |f| clamp_zoom(f as f32)))
 }
 
 fn ratio_de<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f32, D::Error> {
@@ -256,11 +338,44 @@ fn mention_format_de<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D
     one_of(d, &["path", "at"])
 }
 
+fn render_mode_de<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    one_of(d, &["default", "no-dmabuf", "cpu", "no-compositing"])
+}
+
 impl Persisted {
     fn sanitized(mut self) -> Self {
         self.viewer_ratio = clamp_ratio(self.viewer_ratio);
+        self.ui_zoom = clamp_zoom(self.ui_zoom);
+        self.viewer_zoom = clamp_zoom(self.viewer_zoom);
         self
     }
+}
+
+/// Sets only `renderMode` in the state file, keeping every other field as written (the tray
+/// menu uses this so a pick survives a dead webview). A missing file is created; an
+/// unreadable or non-object one is left alone.
+pub fn set_render_mode(path: &Path, mode: &str) -> std::io::Result<()> {
+    let mut root = match std::fs::read_to_string(path) {
+        Ok(text) => match serde_json::from_str::<serde_json::Value>(&text) {
+            Ok(serde_json::Value::Object(o)) => o,
+            _ => return Err(std::io::Error::other("state file is not a JSON object")),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => serde_json::Map::new(),
+        Err(e) => return Err(e),
+    };
+    root.insert("renderMode".into(), mode.into());
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = std::path::PathBuf::from(tmp);
+    let json = serde_json::to_vec_pretty(&serde_json::Value::Object(root)).map_err(std::io::Error::other)?;
+    let mut f = std::fs::File::create(&tmp)?;
+    std::io::Write::write_all(&mut f, &json)?;
+    f.sync_all()?;
+    drop(f);
+    std::fs::rename(&tmp, path)
 }
 
 /// Writes `<path>.tmp` then renames it over `path`.
@@ -272,8 +387,10 @@ pub fn save(path: &Path, p: &Persisted) -> std::io::Result<()> {
     tmp.push(".tmp");
     let tmp = std::path::PathBuf::from(tmp);
     let pruned;
-    let p = if p.seen.values().map(HashMap::len).sum::<usize>() > MAX_SEEN {
-        pruned = Persisted { seen: prune_seen(p), ..p.clone() };
+    let too_many_seen = p.seen.values().map(HashMap::len).sum::<usize>() > MAX_SEEN;
+    let too_many_sorts = p.group_sort.values().map(HashMap::len).sum::<usize>() > MAX_GROUP_SORT;
+    let p = if too_many_seen || too_many_sorts {
+        pruned = Persisted { seen: prune_seen(p), group_sort: prune_group_sort(p), ..p.clone() };
         &pruned
     } else {
         p
@@ -290,6 +407,29 @@ pub fn save(path: &Path, p: &Persisted) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn persisted_terminal_minimized_defaults_false() {
+        let p: Persisted = serde_json::from_str(r#"{"openTabs":["x"]}"#).unwrap();
+        assert!(!p.terminal_minimized);
+        let p: Persisted = serde_json::from_str(r#"{"terminalMinimized":true}"#).unwrap();
+        assert!(p.terminal_minimized);
+        let v = serde_json::to_value(&p).unwrap();
+        assert_eq!(v["terminalMinimized"], true);
+    }
+
+    #[test]
+    fn zoom_is_lenient_and_clamped() {
+        let p: Persisted = serde_json::from_str(r#"{"openTabs":[]}"#).unwrap();
+        assert_eq!((p.ui_zoom, p.viewer_zoom), (1.0, 1.0));
+        let p: Persisted = serde_json::from_str(r#"{"uiZoom":9,"viewerZoom":0.1}"#).unwrap();
+        assert_eq!((p.ui_zoom, p.viewer_zoom), (2.0, 0.5));
+        let p: Persisted = serde_json::from_str(r#"{"uiZoom":"big","viewerZoom":null}"#).unwrap();
+        assert_eq!((p.ui_zoom, p.viewer_zoom), (1.0, 1.0));
+        assert_eq!(clamp_zoom(f32::NAN), 1.0);
+        assert_eq!(clamp_zoom(f32::INFINITY), 1.0);
+        assert_eq!(serde_json::to_value(&p).unwrap()["uiZoom"], 1.0);
+    }
 
     #[test]
     fn viewer_ratio_is_clamped_on_load_and_save() {
@@ -341,6 +481,11 @@ mod tests {
             viewer_ratio: 0.65,
             mention_include_lines: true,
             mention_format: "at".into(),
+            group_sort: HashMap::from([("s".into(), HashMap::from([("".into(), "name".into())]))]),
+            terminal_minimized: true,
+            ui_zoom: 1.25,
+            viewer_zoom: 0.75,
+            render_mode: "cpu".into(),
         };
         save(&path, &p).unwrap();
         assert_eq!(load(&path), p);
@@ -451,6 +596,47 @@ mod tests {
     }
 
     #[test]
+    fn set_render_mode_keeps_other_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(STATE_FILE);
+        std::fs::write(&path, r#"{"sidebarWidth":311,"renderMode":"default","future":{"a":1}}"#).unwrap();
+        set_render_mode(&path, "cpu").unwrap();
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!((v["renderMode"].as_str(), v["sidebarWidth"].as_u64()), (Some("cpu"), Some(311)));
+        assert_eq!(v["future"]["a"], 1);
+        assert_eq!(load(&path).render_mode, "cpu");
+        // a missing file is created, a corrupt one is not touched
+        let fresh = dir.path().join("new").join(STATE_FILE);
+        set_render_mode(&fresh, "no-dmabuf").unwrap();
+        assert_eq!(load(&fresh).render_mode, "no-dmabuf");
+        let bad = dir.path().join("bad.json");
+        std::fs::write(&bad, "{oops").unwrap();
+        assert!(set_render_mode(&bad, "cpu").is_err());
+        assert_eq!(std::fs::read_to_string(&bad).unwrap(), "{oops");
+    }
+
+    #[test]
+    fn group_sort_is_pruned_on_save_keeping_open_sessions() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(STATE_FILE);
+        let many = |n: usize| -> HashMap<String, String> {
+            (0..n).map(|i| (format!("g{i}"), "name".to_string())).collect()
+        };
+        let mut p = Persisted::default();
+        p.open_tabs = vec!["open".into()];
+        p.group_sort.insert("open".into(), many(10));
+        p.group_sort.insert("gone".into(), many(600));
+        save(&path, &p).unwrap();
+        let back = load(&path);
+        let total: usize = back.group_sort.values().map(HashMap::len).sum();
+        assert!(total <= MAX_GROUP_SORT, "{total}");
+        assert_eq!(back.group_sort["open"].len(), 10);
+        let small = Persisted { group_sort: HashMap::from([("x".into(), many(3))]), ..Persisted::default() };
+        save(&path, &small).unwrap();
+        assert_eq!(load(&path), small);
+    }
+
+    #[test]
     fn seen_is_pruned_on_save_keeping_open_and_favorite_sessions() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(STATE_FILE);
@@ -511,5 +697,35 @@ mod tests {
         assert_eq!(p.favorite_sessions.len(), 1);
         let p: Persisted = serde_json::from_str(r#"{"viewerSplit":"column","mentionFormat":"at","treeWidth":333}"#).unwrap();
         assert_eq!((p.viewer_split.as_str(), p.mention_format.as_str(), p.tree_width), ("column", "at", 333));
+    }
+
+    #[test]
+    fn group_sort_is_lenient() {
+        let p: Persisted = serde_json::from_str(
+            r#"{"groupSort":{"s":{"rk":"name","":"status","x":"bogus","y":"herdr","z":3},"t":"no","u":{}}}"#,
+        )
+        .unwrap();
+        assert_eq!(p.group_sort.len(), 1);
+        let s = &p.group_sort["s"];
+        assert_eq!((s["rk"].as_str(), s[""].as_str(), s.len()), ("name", "status", 2));
+        let p: Persisted = serde_json::from_str(r#"{"groupSort":[1],"openTabs":["a"]}"#).unwrap();
+        assert!(p.group_sort.is_empty());
+        assert_eq!(p.open_tabs, vec!["a"]);
+        let v = serde_json::to_value(Persisted {
+            group_sort: HashMap::from([("s".into(), HashMap::from([("rk".into(), "activity".into())]))]),
+            ..Persisted::default()
+        })
+        .unwrap();
+        assert_eq!(v["groupSort"]["s"]["rk"], "activity");
+    }
+
+    #[test]
+    fn render_mode_is_lenient() {
+        let mode = |j: &str| serde_json::from_str::<Persisted>(j).unwrap().render_mode;
+        assert_eq!(mode("{}"), "default");
+        assert_eq!(mode(r#"{"renderMode":"cpu"}"#), "cpu");
+        assert_eq!(mode(r#"{"renderMode":"no-dmabuf"}"#), "no-dmabuf");
+        assert_eq!(mode(r#"{"renderMode":"warp"}"#), "default");
+        assert_eq!(mode(r#"{"renderMode":null}"#), "default");
     }
 }

@@ -164,3 +164,14 @@ export function mentionRef(
 }
 
 export const FALLBACK_NOTICE = 'Nama file berisi karakter khusus, dikirim sebagai path berkutip';
+
+/** The reference for a table range: the file reference, a space, then the sanitized range text. */
+export function tableMentionRef(
+	rel: string,
+	suffix: string,
+	fmt: RefFormat,
+	windows: boolean
+): { text: string; fallback: boolean } | null {
+	const r = mentionRef(rel, null, fmt, windows);
+	return r === null ? null : { text: `${r.text} ${sanitize(suffix)}`, fallback: r.fallback };
+}

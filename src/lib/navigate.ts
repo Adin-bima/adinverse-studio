@@ -1,6 +1,6 @@
 import { derived, get, writable } from 'svelte/store';
 import * as api from './api';
-import { agentsNeedingYou, agentsWorking, type AgentRow } from './agents';
+import { agentsNeedingYou, agentsNeedingYouIn, agentsWorking, agentsWorkingIn, type AgentRow } from './agents';
 import { activate, active, openTabs, views } from './stores';
 import { markPendingClick, setLastActiveFromClick, spacePane, type PaneRef } from './last-pane';
 import type { SessionView } from './types';
@@ -59,3 +59,7 @@ export const openViews = derived([openTabs, views], ([$tabs, $views]) =>
 );
 export const blockedAgents = derived(openViews, ($v) => agentsNeedingYou($v));
 export const workingAgents = derived(openViews, ($v) => agentsWorking($v));
+/** "Agent butuh kamu" in the sidebar and its collapsed rail: only the active session tab. */
+export const activeBlockedAgents = derived([openViews, active], ([$v, $a]) => agentsNeedingYouIn($v, $a));
+/** "Sedang jalan" in the sidebar: only the active session tab. */
+export const activeWorkingAgents = derived([openViews, active], ([$v, $a]) => agentsWorkingIn($v, $a));

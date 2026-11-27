@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { confirmBlocked } from '../lib/menu-store';
 
 	let {
 		title,
@@ -60,7 +61,7 @@
 
 <dialog
 	bind:this={dialog}
-	class="dialog"
+	class="dialog ui-zoom"
 	aria-labelledby="{uid}-title"
 	aria-describedby="{uid}-body"
 	oncancel={onDialogCancel}
@@ -79,7 +80,7 @@
 	{/if}
 	<div class="actions">
 		<button bind:this={cancelBtn} class="ghost" onclick={() => answer(false)}>Batal</button>
-		<button class={danger ? 'danger' : 'primary'} onclick={() => answer(true)}>
+		<button class={danger ? 'danger' : 'primary'} disabled={confirmBlocked({ status })} onclick={() => answer(true)}>
 			{confirmLabel}
 		</button>
 	</div>
@@ -114,6 +115,11 @@
 		color: var(--dim);
 		font-family: var(--mono);
 		font-size: 12px;
+		/* A bulk action lists one name or path per line. */
+		white-space: pre-line;
+		overflow-wrap: anywhere;
+		max-height: 40vh;
+		overflow-y: auto;
 	}
 	.status {
 		margin: 0;
@@ -175,5 +181,11 @@
 	}
 	.danger:hover {
 		filter: brightness(1.08);
+	}
+	.danger:disabled,
+	.primary:disabled {
+		opacity: 0.5;
+		cursor: not-allowed;
+		filter: none;
 	}
 </style>

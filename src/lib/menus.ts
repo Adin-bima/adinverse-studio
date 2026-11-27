@@ -4,6 +4,8 @@ import type { SpaceGroup } from './grouping';
 import { SPACE_COLORS } from './colors';
 import { paneName } from './pane-actions';
 import { spaceName } from './sidebar';
+import { SORT_FIRST } from './space-move';
+import { SORT_MODES, type SortMode } from './space-sort';
 
 export type MenuItem =
 	| {
@@ -11,6 +13,8 @@ export type MenuItem =
 			label: string;
 			icon?: IconSvgObject;
 			shortcut?: string;
+			/** Tooltip. */
+			title?: string;
 			disabled?: boolean;
 			danger?: boolean;
 			children?: MenuItem[];
@@ -23,6 +27,17 @@ export type MenuModel = { header?: { title: string; sub?: string }; items: MenuI
 type IconSvgObject = typeof ArrowRight01Icon;
 
 const SEP: MenuItem = { id: 'sep' };
+
+/** The text carries the folder and socket paths of this machine. */
+const AGENT_REF: MenuItem = {
+	id: 'agentRef',
+	label: 'Salin referensi untuk agent',
+	title: 'Berisi path lokal (folder dan socket)',
+	children: [
+		{ id: 'agentRef:read', label: 'Baca saja' },
+		{ id: 'agentRef:send', label: 'Bisa kirim' }
+	]
+};
 
 /** `model` with the items whose id is in `ids` (at any depth) disabled. */
 export function withDisabled(model: MenuModel, ids: string[]): MenuModel {
@@ -61,6 +76,8 @@ export function spaceMenu(
 		{ id: 'queue', label: 'Tambahkan ke antrian…', disabled: !ctx.queueable },
 		SEP,
 		{ id: 'copyPath', label: 'Salin path' },
+		{ id: 'copySpaceId', label: 'Salin ID space' },
+		AGENT_REF,
 		{ id: 'openFolder', label: 'Buka folder' },
 		ctx.favorite
 			? { id: 'unfavorite', label: 'Hapus dari favorit' }
@@ -72,6 +89,66 @@ export function spaceMenu(
 		items.push({ id: 'removeWorktree', label: 'Hapus worktree…', danger: true });
 	}
 	return { header: { title: spaceName(ws), sub: ctx.branch ?? undefined }, items };
+}
+
+export type BulkMoveTargets = {
+	/** The group shows herdr's order; otherwise reorder items are disabled. */
+	herdrOrder: boolean;
+	top: boolean;
+	bottom: boolean;
+	/** Spaces of the group the selection can go before (main checkout and selected ones excluded). */
+	before: { id: string; label: string }[];
+};
+
+const ALL_LINKED_ONLY = 'Hanya bila semua yang dipilih worktree';
+
+/** Right-click menu for several selected spaces (spec point 29). */
+export function bulkSpaceMenu(
+	spaces: Workspace[],
+	ctx: { allFavorite: boolean; colorIndex: number | null; move: BulkMoveTargets }
+): MenuModel {
+	const n = spaces.length;
+	const allLinked = n > 0 && spaces.every((w) => w.worktree?.isLinkedWorktree);
+	const m = ctx.move;
+	const moveItem = (id: string, label: string, ok: boolean, children?: MenuItem[]): MenuItem => ({
+		id,
+		label,
+		disabled: !m.herdrOrder || !ok,
+		...(m.herdrOrder ? {} : { title: SORT_FIRST }),
+		...(children ? { children } : {})
+	});
+	const before = m.before.map((b) => ({ id: `moveBefore:${b.id}`, label: b.label }));
+	const items: MenuItem[] = [
+		ctx.allFavorite
+			? { id: 'unfavorite', label: 'Hapus dari favorit' }
+			: { id: 'favorite', label: 'Favoritkan' },
+		{ id: 'color', label: 'Warna', children: colorChildren(ctx.colorIndex) },
+		SEP,
+		{ id: 'copyIds', label: 'Salin ID' },
+		AGENT_REF,
+		SEP,
+		moveItem('moveTop', 'Pindah ke atas grup', m.top),
+		moveItem('moveBottom', 'Pindah ke bawah grup', m.bottom),
+		moveItem('moveBefore', 'Pindah sebelum', before.length > 0, m.herdrOrder && before.length ? before : undefined),
+		SEP,
+		{ id: 'close', label: `Tutup ${n} space`, danger: true },
+		{
+			id: 'removeWorktrees',
+			label: `Hapus ${n} worktree…`,
+			danger: true,
+			disabled: !allLinked,
+			...(allLinked ? {} : { title: ALL_LINKED_ONLY })
+		}
+	];
+	return { header: { title: `${n} space dipilih` }, items };
+}
+
+/** "Urutkan" menu of a group; the current mode is shown disabled (like the colour picker). */
+export function sortMenu(current: SortMode): MenuModel {
+	return {
+		header: { title: 'Urutkan', sub: 'Hanya tampilan; urutan herdr tidak berubah' },
+		items: SORT_MODES.map((m) => ({ id: `sort:${m.id}`, label: m.label, disabled: m.id === current }))
+	};
 }
 
 export function groupMenu(
@@ -111,6 +188,8 @@ export function herdrTabMenu(tab: Tab): MenuModel {
 			{ id: 'rename', label: 'Rename…' },
 			{ id: 'newTab', label: 'Tab baru' },
 			{ id: 'saveLayout', label: 'Simpan layout ini…' },
+			{ id: 'copyTabId', label: 'Salin ID tab' },
+			AGENT_REF,
 			SEP,
 			{ id: 'close', label: 'Tutup tab', danger: true }
 		]
@@ -177,6 +256,9 @@ export function paneMenu(
 			{ id: 'layout', label: 'Layout', children: layout },
 			SEP,
 			{ id: 'copyScreen', label: 'Salin isi layar' },
+			{ id: 'copyPaneId', label: 'Salin ID pane' },
+			{ id: 'copySpaceId', label: 'Salin ID space' },
+			AGENT_REF,
 			{ id: 'paste', label: 'Tempel' },
 			SEP,
 			{ id: 'close', label: 'Tutup pane', danger: true }

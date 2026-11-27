@@ -25,6 +25,14 @@ export type MentionDraft = {
 	isDir: boolean;
 	/** Viewport point the popover opens near. */
 	at: { x: number; y: number };
+	/** Set for a table range; `range` stays null then. */
+	table?: {
+		suffix: string;
+		preview: string[][];
+		rowNames: string[];
+		colNames: string[];
+		include: () => Promise<string>;
+	};
 };
 
 /** The open popover, or null; the popover component exists only while this is set. */

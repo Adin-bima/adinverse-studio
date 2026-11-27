@@ -4,6 +4,8 @@
 	import { AlarmClockIcon, MoreHorizontalIcon } from '@hugeicons/core-free-icons';
 	import * as api from '../lib/api';
 	import { focusOrigin, reminderForm, reminderRows, reminders } from '../lib/reminders';
+	import { toLayout, viewportRect } from '../lib/uiscale';
+	import { uiZoom } from '../lib/zoom';
 
 	let now = $state(new Date());
 	let menu = $state<{ id: string; x: number; y: number; placed: boolean } | null>(null);
@@ -24,7 +26,7 @@
 		trigger = opener;
 		let { x, y } = at ?? { x: 0, y: 0 };
 		if (!at) {
-			const rect = (opener.closest('li') ?? opener).getBoundingClientRect();
+			const rect = viewportRect(opener.closest('li') ?? opener);
 			x = rect.left + 8;
 			y = rect.bottom;
 		}
@@ -32,8 +34,7 @@
 		await tick();
 		if (!menuEl) return;
 		// Keep the menu inside the window.
-		const w = menuEl.offsetWidth;
-		const h = menuEl.offsetHeight;
+		const { width: w, height: h } = viewportRect(menuEl);
 		menu = {
 			id,
 			x: Math.max(0, Math.min(x, window.innerWidth - w - 4)),
@@ -128,7 +129,7 @@
 						</span>
 					</button>
 					<button
-						class="more"
+						class="more icon-btn"
 						aria-label="Aksi pengingat"
 						aria-haspopup="menu"
 						onclick={(e) => {
@@ -152,8 +153,8 @@
 		class="menu"
 		role="menu"
 		tabindex="-1"
-		style:left="{menu.x}px"
-		style:top="{menu.y}px"
+		style:left="{toLayout(menu.x, $uiZoom)}px"
+		style:top="{toLayout(menu.y, $uiZoom)}px"
 		style:visibility={menu.placed ? 'visible' : 'hidden'}
 		onkeydown={onMenuKey}
 	>
@@ -196,7 +197,9 @@
 	}
 	.more {
 		flex-shrink: 0;
-		padding: 4px;
+		width: 24px;
+		height: 24px;
+		padding: 0;
 		border: 0;
 		border-radius: 6px;
 		background: none;

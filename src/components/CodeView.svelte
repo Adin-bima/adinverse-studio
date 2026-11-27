@@ -1,10 +1,12 @@
 <script lang="ts">
-	import { onDestroy, onMount, tick } from 'svelte';
+	import { onDestroy, onMount, tick, untrack } from 'svelte';
+	import { viewerZoom } from '../lib/zoom';
 	import { Compartment, EditorState } from '@codemirror/state';
 	import { EditorView } from '@codemirror/view';
 	import { get } from 'svelte/store';
 	import { pendingJump } from '../lib/stores';
 	import { errorText, fsRead, onFileChanged } from '../lib/api';
+	import { coalesced, fileChangeHandler } from '../lib/coalesce';
 	import { loadLanguage, readOnlyExtensions, sentChanged, setSelectedLines } from '../lib/cm-setup';
 	import { normalizeEol, textChange } from '../lib/text-diff';
 	import type { FileContent } from '../lib/types';
@@ -45,13 +47,18 @@
 		view?.dispatch({ effects: sentChanged.of(null) });
 	});
 
-	/** Scrolls to a line asked for by a terminal path, once, when it is for this file. */
+	/** Scrolls to a line (and picks a line range) asked for by a terminal path, once, when it is for this file. */
 	function applyJump() {
 		const j = get(pendingJump);
 		if (!view || !j || j.root !== root || j.rel !== rel) return;
 		pendingJump.set(null);
-		const n = Math.min(Math.max(j.line, 1), view.state.doc.lines);
-		view.dispatch({ effects: EditorView.scrollIntoView(view.state.doc.line(n).from, { y: 'start', yMargin: 40 }) });
+		const last = view.state.doc.lines;
+		const n = Math.min(Math.max(j.line, 1), last);
+		const effects = [EditorView.scrollIntoView(view.state.doc.line(n).from, { y: 'start', yMargin: 40 })];
+		// `a.ts#L12-L20`: the range is picked as if chosen in the gutter (ready for Alt+K).
+		const range: [number, number] | null = j.lineEnd ? [n, Math.min(Math.max(j.lineEnd, n), last)] : null;
+		view.dispatch({ effects: range ? [...effects, setSelectedLines.of(range)] : effects });
+		if (range) onSelect(range);
 	}
 
 	$effect(() => {
@@ -126,22 +133,32 @@
 		}
 	}
 
+	// Font size follows `--viewer-zoom` (CSS); CodeMirror re-measures once per change.
+	$effect(() => {
+		void $viewerZoom;
+		untrack(() => tick().then(() => view?.requestMeasure()));
+	});
+	// One load in flight at most; changes that arrive meanwhile make one more.
+	const reload = coalesced(load);
+
 	onMount(async () => {
 		try {
-			const un = await onFileChanged((e) => {
-				if (e.root !== root || e.rel !== rel) return;
-				if (e.kind === 'removed') {
-					// Invalidate in-flight reads so they cannot clear the removed notice.
-					req++;
-					removed = true;
-				} else load();
-			});
+			const un = await onFileChanged(
+				fileChangeHandler(root, rel, {
+					removed: () => {
+						// Invalidate in-flight reads so they cannot clear the removed notice.
+						req++;
+						removed = true;
+					},
+					changed: () => void reload()
+				})
+			);
 			if (dead) un();
 			else unlisten = un;
 		} catch {
 			// Live reload is unavailable, the initial load must still run.
 		}
-		await load();
+		await reload();
 	});
 
 	/** Viewport point under the first line of `line`, or null while it is not laid out. */

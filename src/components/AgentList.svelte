@@ -1,4 +1,6 @@
 <script lang="ts">
+	import OtherSessions from './OtherSessions.svelte';
+	import type { SessionCount } from '../lib/other-sessions';
 	import type { AgentRow } from '../lib/agents';
 	import { isUnseen, unseenText } from '../lib/seen';
 	import { statusMarker } from '../lib/sidebar';
@@ -9,9 +11,21 @@
 		title,
 		rows,
 		status,
-		onPick
-	}: { title: string; rows: AgentRow[]; status: AgentStatus; onPick: (r: AgentRow) => void } =
-		$props();
+		onPick,
+		showSession = true,
+		others = [],
+		othersLabel = ''
+	}: {
+		title: string;
+		rows: AgentRow[];
+		status: AgentStatus;
+		onPick: (r: AgentRow) => void;
+		/** Prefix rows with their session; off when the list is already one session. */
+		showSession?: boolean;
+		/** Other sessions with agents of this status, and the line's wording (`N … di sesi lain`). */
+		others?: SessionCount[];
+		othersLabel?: string;
+	} = $props();
 
 	const marker = $derived(statusMarker(status));
 	function unseenRow(r: AgentRow): boolean {
@@ -34,12 +48,15 @@
 						<span class="marker {marker.kind}" class:unseen aria-hidden="true"></span>
 						<span class="text">
 							<span class="desc" class:strong={status === 'blocked'}>{r.description}</span>
-							<span class="where">{r.session} › {r.spaceName}</span>
+							<span class="where">{showSession ? `${r.session} › ` : ''}{r.spaceName}</span>
 						</span>
 					</button>
 				</li>
 			{/each}
 		</ul>
+	{/if}
+	{#if others.length > 0}
+		<p class="others"><OtherSessions text={othersLabel} sessions={others} /></p>
 	{/if}
 </section>
 
@@ -63,6 +80,10 @@
 		padding: 0 6px;
 		color: var(--dim);
 		font-size: 12px;
+	}
+	.others {
+		margin: 4px 0 0;
+		padding: 0 6px;
 	}
 	ul {
 		margin: 0;

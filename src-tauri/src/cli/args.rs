@@ -1,3 +1,5 @@
+use std::ffi::OsString;
+
 use clap::{Args, CommandFactory, Parser, Subcommand};
 
 #[derive(Debug, Subcommand)]
@@ -13,6 +15,23 @@ pub enum Cmd {
     Queue(QueueCmd),
     /// Server MCP lewat stdio
     Mcp,
+    /// Internal: parse a spreadsheet into CSV inside the sandbox (started by the app)
+    #[command(hide = true)]
+    TableConvert(TableConvertArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct TableConvertArgs {
+    #[arg(long = "in")]
+    pub input: std::path::PathBuf,
+    /// Sheet index or `names`
+    #[arg(long)]
+    pub sheet: crate::fs::table::convert::SheetSel,
+    #[arg(long)]
+    pub out: std::path::PathBuf,
+    /// Memory limit in bytes applied by the child to itself as well
+    #[arg(long)]
+    pub max_mem: Option<u64>,
 }
 
 #[derive(Debug, Args)]
@@ -72,15 +91,15 @@ fn is_cli_word(word: &str) -> bool {
 
 /// `None` bila argv[1] bukan subperintah atau help/version (GUI). Help dan version dicetak
 /// clap lalu proses keluar dengan 0; salah parse keluar dengan 2.
-pub fn parse_cli(argv: &[String]) -> Option<Cmd> {
-    if !is_cli_word(argv.get(1)?) {
+pub fn parse_cli(argv: &[OsString]) -> Option<Cmd> {
+    if !is_cli_word(argv.get(1)?.to_str()?) {
         return None;
     }
     Some(Cli::parse_from(argv).cmd)
 }
 
 /// Untuk binary konsol: selalu CLI, tanpa argumen clap menampilkan error/usage dan keluar.
-pub fn parse_cli_or_exit(argv: &[String]) -> Cmd {
+pub fn parse_cli_or_exit(argv: &[OsString]) -> Cmd {
     Cli::parse_from(argv).cmd
 }
 
@@ -88,8 +107,8 @@ pub fn parse_cli_or_exit(argv: &[String]) -> Cmd {
 mod tests {
     use super::*;
 
-    fn argv(a: &[&str]) -> Vec<String> {
-        a.iter().map(|s| s.to_string()).collect()
+    fn argv(a: &[&str]) -> Vec<OsString> {
+        a.iter().map(OsString::from).collect()
     }
 
     #[test]
@@ -112,6 +131,22 @@ mod tests {
         assert!(is_cli_word("--help") && is_cli_word("--version"));
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn non_utf8_paths_survive_parsing() {
+        use std::os::unix::ffi::OsStringExt;
+        let bad = OsString::from_vec(b"/tmp/\xff\xfe.xlsx".to_vec());
+        let mut a = argv(&["herdr-shell", "table-convert", "--in"]);
+        a.push(bad.clone());
+        a.extend(argv(&["--sheet", "names", "--out", "/tmp/o"]));
+        match parse_cli(&a) {
+            Some(Cmd::TableConvert(t)) => assert_eq!(t.input.as_os_str(), bad.as_os_str()),
+            _ => panic!(),
+        }
+        // a non-UTF-8 first argument is not a subcommand: the GUI starts instead of a panic
+        assert!(parse_cli(&[OsString::from("herdr-shell"), bad]).is_none());
+    }
+
     #[test]
     fn remind_and_heavy_parse() {
         match parse_cli(&argv(&["herdr-shell", "remind", "--at", "+30m", "cek build"])) {
@@ -132,5 +167,12 @@ mod tests {
             parse_cli(&argv(&["herdr-shell", "queue", "cancel", "t1"])),
             Some(Cmd::Queue(QueueCmd::Cancel { .. }))
         ));
+        match parse_cli(&argv(&["herdr-shell", "table-convert", "--in", "a.xlsx", "--sheet", "2", "--out", "/tmp/o"])) {
+            Some(Cmd::TableConvert(t)) => {
+                assert_eq!(t.sheet, crate::fs::table::convert::SheetSel::Index(2));
+                assert_eq!(t.max_mem, None);
+            }
+            _ => panic!(),
+        }
     }
 }

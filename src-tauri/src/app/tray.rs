@@ -1,8 +1,9 @@
+use super::render::RenderMode;
 use super::{MAIN_WINDOW, Registry, show_main_window};
 use std::sync::Arc;
 use tauri::{
     AppHandle, Emitter, Manager,
-    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
+    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
     tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent},
 };
 use tauri_plugin_autostart::ManagerExt;
@@ -13,7 +14,35 @@ const ID_MIRROR: &str = "mirror";
 pub const EV_MIRROR: &str = "mirror-layout";
 const ID_AUTOSTART: &str = "autostart";
 const ID_MCP: &str = "mcp";
+/// Window event opening the "Pasang MCP" dialog.
+pub const EV_MCP_INSTALL: &str = "mcp-install-open";
 const ID_QUIT: &str = "quit";
+const ID_SETTINGS: &str = "settings";
+const ID_RENDER_PREFIX: &str = "render:";
+/// Window event asking the frontend to open the settings dialog.
+pub const EV_SETTINGS: &str = "open-settings";
+/// Window event carrying the render mode id picked in the tray.
+pub const EV_RENDER_MODE: &str = "render-mode-pick";
+
+/// Tray menu id of a render mode item.
+pub fn render_item_id(mode: RenderMode) -> String {
+    format!("{ID_RENDER_PREFIX}{}", mode.id())
+}
+
+/// The render mode a tray menu id stands for; `None` for any other id.
+pub fn render_mode_of_id(id: &str) -> Option<RenderMode> {
+    let rest = id.strip_prefix(ID_RENDER_PREFIX)?;
+    RenderMode::ALL.into_iter().find(|m| m.id() == rest)
+}
+
+/// Checks `mode` (radio behaviour) in the tray submenu; a no-op off Linux.
+pub fn set_render_checked(app: &AppHandle, mode: RenderMode) {
+    if let Some(state) = app.try_state::<TrayState>() {
+        for (m, item) in &state.render_items {
+            let _ = item.set_checked(*m == mode);
+        }
+    }
+}
 
 /// Whether a menu click on the autostart item should enable (true) or disable it.
 pub fn autostart_target(currently_enabled: bool) -> bool {
@@ -32,6 +61,9 @@ struct TrayState {
     mcp: MenuItem<tauri::Wry>,
     quit: MenuItem<tauri::Wry>,
     sep: PredefinedMenuItem<tauri::Wry>,
+    settings: MenuItem<tauri::Wry>,
+    render_menu: Option<Submenu<tauri::Wry>>,
+    render_items: Vec<(RenderMode, CheckMenuItem<tauri::Wry>)>,
 }
 
 pub fn init(app: &AppHandle) -> tauri::Result<()> {
@@ -40,10 +72,30 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
     let mirror = MenuItem::with_id(app, ID_MIRROR, "Tukar sisi", true, None::<&str>)?;
     let autostart =
         CheckMenuItem::with_id(app, ID_AUTOSTART, "Jalankan saat login", true, enabled, None::<&str>)?;
-    let mcp = MenuItem::with_id(app, ID_MCP, "Pasang MCP ke Claude Code", true, None::<&str>)?;
+    let mcp = MenuItem::with_id(app, ID_MCP, "Pasang MCP…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, ID_QUIT, "Keluar", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&open, &mirror, &autostart, &mcp, &sep, &quit])?;
+    let settings = MenuItem::with_id(app, ID_SETTINGS, "Pengaturan…", true, None::<&str>)?;
+    let mut render_items = Vec::new();
+    let mut render_menu = None;
+    if cfg!(target_os = "linux") {
+        let current = crate::control::cli_data_dir()
+            .map(|d| super::render::read_mode(&d.join(super::persist::STATE_FILE)))
+            .unwrap_or(RenderMode::Default);
+        for m in RenderMode::ALL {
+            let item = CheckMenuItem::with_id(app, render_item_id(m), m.label(), true, m == current, None::<&str>)?;
+            render_items.push((m, item));
+        }
+        let refs: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> =
+            render_items.iter().map(|(_, i)| i as &dyn tauri::menu::IsMenuItem<tauri::Wry>).collect();
+        render_menu = Some(Submenu::with_items(app, "Mode render (Linux)", true, &refs)?);
+    }
+    let menu = Menu::with_items(app, &[&open, &mirror, &autostart, &mcp, &settings])?;
+    if let Some(sub) = &render_menu {
+        menu.append(sub)?;
+    }
+    menu.append(&sep)?;
+    menu.append(&quit)?;
 
     let autostart_handle = autostart.clone();
     let mut builder = TrayIconBuilder::with_id("main")
@@ -52,6 +104,22 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| match event.id.as_ref() {
             ID_OPEN => show_main_window(app),
+            ID_SETTINGS => {
+                show_main_window(app);
+                let _ = app.emit_to(MAIN_WINDOW, EV_SETTINGS, ());
+            }
+            id if render_mode_of_id(id).is_some() => {
+                let mode = render_mode_of_id(id).unwrap_or(RenderMode::Default);
+                set_render_checked(app, mode);
+                // Saved here too: with a dead webview nothing else would write the pick.
+                let reg = app.state::<Arc<Registry>>().inner().clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(e) = reg.set_render_mode(mode.id()).await {
+                        eprintln!("render mode: {e}");
+                    }
+                });
+                let _ = app.emit_to(MAIN_WINDOW, EV_RENDER_MODE, mode.id());
+            }
             ID_MIRROR => {
                 let _ = app.emit_to(MAIN_WINDOW, EV_MIRROR, ());
             }
@@ -62,27 +130,8 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
                 let _ = autostart.set_checked(mgr.is_enabled().unwrap_or(false));
             }
             ID_MCP => {
-                static INSTALLING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-                // Releases the flag when dropped, also if the thread never starts.
-                struct Busy;
-                impl Drop for Busy {
-                    fn drop(&mut self) {
-                        INSTALLING.store(false, std::sync::atomic::Ordering::SeqCst);
-                    }
-                }
-                if INSTALLING.swap(true, std::sync::atomic::Ordering::SeqCst) {
-                    return;
-                }
-                let busy = Busy;
-                let app = app.clone();
-                let _ = std::thread::Builder::new().spawn(move || {
-                    let _busy = busy;
-                    use tauri_plugin_notification::NotificationExt;
-                    let body = match crate::mcp::install_into_claude_code() {
-                        Ok(m) | Err(m) => m,
-                    };
-                    let _ = app.notification().builder().title("Herdr Shell").body(body).show();
-                });
+                show_main_window(app);
+                let _ = app.emit_to(MAIN_WINDOW, EV_MCP_INSTALL, ());
             }
             ID_QUIT => {
                 let app = app.clone();
@@ -121,17 +170,38 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
         mcp,
         quit,
         sep,
+        settings,
+        render_menu,
+        render_items,
     });
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{EV_MIRROR, autostart_target};
+    use super::{
+        EV_MCP_INSTALL, EV_MIRROR, EV_RENDER_MODE, EV_SETTINGS, autostart_target, render_item_id, render_mode_of_id,
+    };
+    use crate::app::render::RenderMode;
+
+    #[test]
+    fn render_menu_ids_round_trip() {
+        for m in RenderMode::ALL {
+            assert_eq!(render_mode_of_id(&render_item_id(m)), Some(m));
+        }
+        assert_eq!(render_mode_of_id("render:gpu"), None);
+        assert_eq!(render_mode_of_id("quit"), None);
+    }
+
+    #[test]
+    fn event_names_match_frontend() {
+        assert_eq!((EV_SETTINGS, EV_RENDER_MODE), ("open-settings", "render-mode-pick"));
+    }
 
     #[test]
     fn mirror_event_name_matches_frontend() {
         assert_eq!(EV_MIRROR, "mirror-layout");
+        assert_eq!(EV_MCP_INSTALL, "mcp-install-open");
     }
 
     #[test]

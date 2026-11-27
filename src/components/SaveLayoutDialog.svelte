@@ -50,7 +50,7 @@
 
 <dialog
 	bind:this={dialog}
-	class="dialog"
+	class="dialog ui-zoom"
 	aria-labelledby="{uid}-title"
 	oncancel={(e) => {
 		e.preventDefault();

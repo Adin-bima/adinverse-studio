@@ -10,15 +10,19 @@
 	import { cellAt, hitPane, paneAtCell, paneRect, passthroughClick, rectToPx } from '../lib/hittest';
 	import { foregroundTakesMouse, isMenuKey, pasteData } from '../lib/pane-actions';
 	import { markPendingClick, setLastActiveFromClick, setLastActiveFromInput } from '../lib/last-pane';
-	import { matchShortcut } from '../lib/shortcuts';
-	import { openTerminalPath, paneForCell, previewPath, type CellRef } from '../lib/term-open';
-	import { findPaths, rowText } from '../lib/term-links';
+	import { canAttach, canFit } from '../lib/panels';
+	import { matchShortcut, matchZoom } from '../lib/shortcuts';
+	import { linkHint, openTerminalLink, openTerminalPath, oscHint, type CellRef } from '../lib/term-open';
+	import { findPaths, hitAtCell, rowText, type PathHit } from '../lib/term-links';
+	import { ModClicks, paneRow } from '../lib/mod-click';
 	import { panelOpen, ptySizes, setStatus, statuses, views } from '../lib/stores';
 	import { toast } from '../lib/toast';
+	import { termFontSize, uiZoom, ZOOM_REFIT_MS } from '../lib/zoom';
+	import { get } from 'svelte/store';
 	import PaneMenuLayer from './PaneMenuLayer.svelte';
 	import StoppedPanel from './StoppedPanel.svelte';
 
-	let { name, visible }: { name: string; visible: boolean } = $props();
+	let { name, visible, minimized = false }: { name: string; visible: boolean; minimized?: boolean } = $props();
 
 	const platform = navigator.platform.startsWith('Mac') ? 'mac' : 'other';
 	// Renderer switch: false falls back to xterm's DOM renderer.
@@ -75,20 +79,41 @@
 
 	async function init() {
 		try {
-			await document.fonts.load('400 13px "JetBrains Mono"');
+			await Promise.all([
+				document.fonts.load('400 13px "Herdr Term Mono"'),
+				document.fonts.load('600 13px "Herdr Term Mono"')
+			]);
 		} catch {
 			// Fallback font metrics still work.
 		}
 		if (destroyed) return;
 		const t = new Terminal({
 			scrollback: 0,
-			fontFamily: '"JetBrains Mono", monospace',
-			fontSize: 13,
+			fontFamily: '"Herdr Term Mono", "JetBrains Mono", monospace',
+			fontSize: termFontSize(get(uiZoom)),
 			fontWeight: 400,
 			fontWeightBold: 600,
 			lineHeight: 1,
 			cursorBlink: false,
 			allowProposedApi: true,
+			// OSC 8 hyperlinks (Claude Code prints file links this way). Without a handler xterm
+			// opens them in a new window; here they go to the viewer, http(s) to the browser.
+			linkHandler: {
+				allowNonHttpProtocols: true,
+				activate(e, uri, range) {
+					if (linkMod(e)) void openTerminalLink(name, uri, linkCell(t, range.start.x - 1, range.start.y));
+				},
+				hover(_e, uri, range) {
+					const at = linkCell(t, range.start.x - 1, range.start.y);
+					hoverLink(
+						() => void openTerminalLink(name, uri, at),
+						() => oscHint(name, at, uri)
+					);
+				},
+				leave() {
+					leaveLink();
+				}
+			},
 			theme: {
 				background: '#121614',
 				foreground: '#dfe6e1',
@@ -119,7 +144,8 @@
 				}
 				return false;
 			}
-			return matchShortcut(e, platform) === null;
+			// Zoom keys belong to the GUI (the TUI never sees them).
+			return matchShortcut(e, platform) === null && matchZoom(e, platform) === null;
 		});
 		t.onData(send);
 		term = t;
@@ -133,7 +159,8 @@
 		apply();
 		// The renderer may report cell size only after its first frame.
 		requestAnimationFrame(() => apply());
-		if (status?.status !== 'stopped' && status?.status !== 'error') start();
+		wantStart = status?.status !== 'stopped' && status?.status !== 'error';
+		maybeStart();
 	}
 
 	// Ctrl (Cmd on macOS) state, from the last key or mouse event over the terminal; links exist
@@ -142,6 +169,87 @@
 
 	function trackMod(e: KeyboardEvent | MouseEvent) {
 		modHeld = e.ctrlKey || e.metaKey;
+	}
+
+	/** Ctrl+click opens a link (Cmd+click on macOS, where Ctrl+click is the secondary click). */
+	function linkMod(e: MouseEvent): boolean {
+		return platform === 'mac' ? e.metaKey : e.ctrlKey || e.metaKey;
+	}
+
+	// The link under the pointer, set by xterm's hover (OSC 8 links always, path links while
+	// Ctrl/Cmd is held) and cleared on leave.
+	let hoveredLink: (() => void) | null = null;
+	// Ctrl/Cmd presses kept from xterm, with their release, click and auxclick.
+	const clicks = new ModClicks(platform === 'mac');
+	const info = (e: MouseEvent) => ({ button: e.button, ctrlKey: e.ctrlKey, metaKey: e.metaKey, x: e.clientX, y: e.clientY });
+
+	/** Remembers the hovered link; while Ctrl/Cmd is held its title says what a click does. */
+	function hoverLink(open: () => void, hint: () => Promise<string>) {
+		hoveredLink = open;
+		if (!modHeld) return;
+		hint().then(
+			(text) => {
+				if (hoveredLink === open) outer.title = text;
+			},
+			() => {}
+		);
+	}
+
+	function leaveLink() {
+		hoveredLink = null;
+		outer.removeAttribute('title');
+	}
+
+	/**
+	 * Every Ctrl/Cmd press and release on the terminal stays out of xterm, so it is never
+	 * reported to herdr or the pane program (one of them handed a Claude Code file link to the
+	 * OS opener). TUIs lose Ctrl+click; plain clicks and secondary clicks are untouched.
+	 */
+	function onModDown(e: MouseEvent): boolean {
+		if (!onTerminal(e) || !clicks.down(info(e))) return false;
+		e.preventDefault();
+		e.stopPropagation();
+		return true;
+	}
+
+	/** Only the release of a swallowed press is kept; an unmoved, still-modified primary click opens the link under the pointer. */
+	function onModUp(e: MouseEvent): boolean {
+		const r = clicks.up(info(e));
+		if (!r.swallow) return false;
+		e.preventDefault();
+		e.stopPropagation();
+		if (r.open) openLinkAt(e);
+		return true;
+	}
+
+	/** `click` / `auxclick` after a swallowed release (also stops X11 middle-click paste). */
+	function onModClick(e: MouseEvent) {
+		if (!clicks.click(e.button)) return;
+		e.preventDefault();
+		e.stopPropagation();
+	}
+
+	/** A release outside the terminal ends a swallowed press of that button. */
+	function onWindowUp(e: MouseEvent) {
+		if (!(e.target instanceof Node && outer?.contains(e.target))) clicks.cancel(e.button);
+	}
+
+	/** The hovered link (OSC 8 or path), else a path found on the clicked cell's row. */
+	function openLinkAt(e: MouseEvent) {
+		if (hoveredLink) return hoveredLink();
+		const t = term;
+		if (!t || cell.w === 0 || cell.h === 0) return;
+		const p = hostPoint(e);
+		const { col, row } = cellAt(p.x, p.y, cell, crop);
+		const buf = t.buffer.active;
+		const line = buf.getLine(buf.viewportY + row);
+		if (!line) return;
+		const { text, cellOf } = rowText((x) => line.getCell(x), line.length);
+		const hit = hitAtCell(findPaths(text, platform === 'other' && navigator.platform.startsWith('Win')), cellOf, col);
+		if (!hit) return;
+		// Same pane row as `linkCell`: scrollback rows have none (the focused pane stands in).
+		const pr = paneRow(buf.viewportY, buf.baseY, row);
+		void openTerminalPath(name, hit, pr === null ? null : { col: cellOf[hit.start], row: pr, crop });
 	}
 
 	/**
@@ -169,6 +277,8 @@
 		markPendingClick(name, focused);
 	}
 
+	let rowCache: { y: number; text: string; hits: PathHit[] } | null = null;
+
 	/** Paths in terminal output: the hovered row is scanned on demand, never the whole buffer. */
 	function registerPathLinks(t: Terminal) {
 		t.registerLinkProvider({
@@ -177,7 +287,13 @@
 				const line = t.buffer.active.getLine(y - 1);
 				if (!line) return done(undefined);
 				const { text, cellOf } = rowText((x) => line.getCell(x), line.length);
-				const hits = findPaths(text, platform === 'other' && navigator.platform.startsWith('Win'));
+				// Hovering along one row asks again for every cell: reuse its matches.
+				let hits: PathHit[];
+				if (rowCache && rowCache.y === y && rowCache.text === text) hits = rowCache.hits;
+				else {
+					hits = findPaths(text, platform === 'other' && navigator.platform.startsWith('Win'));
+					rowCache = { y, text, hits };
+				}
 				done(
 					hits.length === 0
 						? undefined
@@ -185,16 +301,18 @@
 								range: { start: { x: cellOf[h.start] + 1, y }, end: { x: cellOf[h.end - 1] + 1, y } },
 								text: text.slice(h.start, h.end),
 								decorations: { underline: true, pointerCursor: true },
-								// Which file a click opens, shown while hovering when the pane is a guess.
 								hover() {
 									const at = linkCell(t, cellOf[h.start], y);
-									if (!paneForCell(name, at).exact) outer.title = previewPath(name, at, h);
+									hoverLink(
+										() => void openTerminalPath(name, h, at),
+										() => linkHint(name, at, h)
+									);
 								},
 								leave() {
-									outer.removeAttribute('title');
+									leaveLink();
 								},
 								activate(e: MouseEvent) {
-									if (e.ctrlKey || e.metaKey) void openTerminalPath(name, h, linkCell(t, cellOf[h.start], y));
+									if (linkMod(e)) void openTerminalPath(name, h, linkCell(t, cellOf[h.start], y));
 								}
 							}))
 				);
@@ -210,7 +328,7 @@
 
 	/** Recomputes crop and terminal size from the visible area and `layoutArea`. */
 	function apply() {
-		if (!term || !fit || !visible || outerSize.w === 0 || outerSize.h === 0) return;
+		if (!term || !fit || !canFit({ visible, minimized, w: outerSize.w, h: outerSize.h })) return;
 		const c = cellSize(term);
 		if (!c) return;
 		cell = c;
@@ -229,7 +347,9 @@
 		if (term.cols !== next.ptyCols || term.rows !== next.ptyRows) {
 			term.resize(next.ptyCols, next.ptyRows);
 		}
+		sized = true;
 		scheduleResize();
+		maybeStart();
 	}
 
 	// Input goes out in order: one pty_write in flight at a time, and what
@@ -297,8 +417,23 @@
 		);
 	}
 
+	// An attach needs a measured size and a visible host: a host created while minimized
+	// waits for the first restore, so herdr's client is never resized to xterm's 80x24 default.
+	let wantStart = false;
+	let sized = false;
+
+	function maybeStart() {
+		if (wantStart && !attached && canAttach({ minimized, sized })) start();
+	}
+
+	function requestStart() {
+		wantStart = true;
+		maybeStart();
+	}
+
 	function start() {
 		if (!term) return;
+		wantStart = false;
 		attached = true;
 		const { cols, rows } = term;
 		lastSent = { cols, rows };
@@ -340,6 +475,43 @@
 		});
 	});
 
+	// Global zoom scales the xterm font (whole-pixel cell widths, see `termFontSize`). The
+	// option is set at once; the re-fit is one debounced `apply`, gated by `canFit`, so a
+	// minimized host sends no resize and the restore path fits once.
+	let zoomTimer: ReturnType<typeof setTimeout> | undefined;
+	let zoomSeen = get(uiZoom);
+	$effect(() => {
+		const z = $uiZoom;
+		if (!ready || !term || z === zoomSeen) return;
+		zoomSeen = z;
+		term.options.fontSize = termFontSize(z);
+		clearTimeout(zoomTimer);
+		zoomTimer = setTimeout(() => {
+			if (destroyed) return;
+			outerSize = { w: outer.clientWidth, h: outer.clientHeight };
+			apply();
+		}, ZOOM_REFIT_MS);
+	});
+
+	// Minimized: drop a pending pty_resize and send none until restore. Restore: fit once, focus.
+	let wasMinimized = false;
+	$effect(() => {
+		const m = minimized;
+		if (!ready || m === wasMinimized) return;
+		wasMinimized = m;
+		untrack(() => {
+			if (m) {
+				clearTimeout(resizeTimer);
+				return;
+			}
+			requestAnimationFrame(() => {
+				outerSize = { w: outer.clientWidth, h: outer.clientHeight };
+				apply();
+				focusTerm();
+			});
+		});
+	});
+
 	// New layout or PTY size from the backend: learn the chrome from it.
 	$effect(() => {
 		const a = area;
@@ -370,8 +542,10 @@
 	$effect(() => {
 		const s = status?.status;
 		if (!ready) return;
-		if (s === 'stopped' || s === 'error') attached = false;
-		else if (s === 'running' && !attached) untrack(start);
+		if (s === 'stopped' || s === 'error') {
+			attached = false;
+			wantStart = false;
+		} else if (s === 'running' && !attached) untrack(requestStart);
 	});
 
 	// Right-click on the terminal: the GUI pane menu, not herdr's. Handled in
@@ -499,6 +673,7 @@
 	onDestroy(() => {
 		destroyed = true;
 		clearTimeout(resizeTimer);
+		clearTimeout(zoomTimer);
 		clearTimeout(settleTimer);
 		clearTimeout(swallowTimer);
 		observer?.disconnect();
@@ -507,7 +682,15 @@
 	});
 </script>
 
-<svelte:window onkeydown={trackMod} onkeyup={trackMod} onblur={() => (modHeld = false)} />
+<svelte:window
+	onkeydown={trackMod}
+	onkeyup={trackMod}
+	onmouseupcapture={onWindowUp}
+	onblur={() => {
+		modHeld = false;
+		clicks.reset();
+	}}
+/>
 
 <!-- Pointer handling only: keyboard menus go through xterm's key handler. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -516,8 +699,10 @@
 	role="presentation"
 	bind:this={outer}
 	hidden={!visible}
-	onmousedowncapture={onRightDown}
-	onmouseupcapture={onRightUp}
+	onmousedowncapture={(e) => onModDown(e) || onRightDown(e)}
+	onmouseupcapture={(e) => onModUp(e) || onRightUp(e)}
+	onclickcapture={onModClick}
+	onauxclickcapture={onModClick}
 	oncontextmenucapture={onContextMenu}
 	onmousemovecapture={trackMod}
 	onmousedown={onLeftDown}
@@ -547,7 +732,7 @@
 		onDone={focusTerm}
 	/>
 	{#if showStopped}
-		<StoppedPanel {name} message={status?.message} error={status?.status === 'error'} onStart={start} />
+		<StoppedPanel {name} message={status?.message} error={status?.status === 'error'} onStart={requestStart} />
 	{/if}
 </div>
 

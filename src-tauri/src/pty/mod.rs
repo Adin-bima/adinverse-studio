@@ -10,6 +10,10 @@ pub type OnData = Box<dyn Fn(Vec<u8>) + Send + Sync>;
 type SharedOnData = Arc<dyn Fn(Vec<u8>) + Send + Sync>;
 
 const READ_BUF: usize = 64 * 1024;
+/// Reads queued between the reader and the sender thread.
+const OUT_QUEUE: usize = 64;
+/// Upper bound of one merged `on_data` message (never exceeded).
+const MAX_MERGE: usize = 512 * 1024;
 /// How long the exit notifier waits for the reader to drain after the child
 /// is gone (ConPTY may not deliver EOF until the master is dropped).
 const DRAIN_GRACE: Duration = Duration::from_secs(2);
@@ -55,6 +59,10 @@ impl PtyHost {
         let cb = on_data.clone();
         let (done_tx, done_rx) = mpsc::channel::<()>();
 
+        // Reader -> sender: the first chunk goes out at once; while a delivery is still
+        // running, later reads pile up in the channel and leave as one message. No timer.
+        // Bounded: a slow consumer blocks the reader, so the kernel PTY buffer pushes back on the child.
+        let (out_tx, out_rx) = mpsc::sync_channel::<Vec<u8>>(OUT_QUEUE);
         std::thread::spawn(move || {
             let mut buf = vec![0u8; READ_BUF];
             loop {
@@ -63,10 +71,33 @@ impl PtyHost {
                     Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
                     Err(_) => break,
                     Ok(n) => {
-                        let f = cb.lock().unwrap_or_else(|p| p.into_inner()).clone();
-                        f(buf[..n].to_vec());
+                        if out_tx.send(buf[..n].to_vec()).is_err() {
+                            break;
+                        }
                     }
                 }
+            }
+        });
+        std::thread::spawn(move || {
+            let mut carry: Option<Vec<u8>> = None;
+            loop {
+                let mut data = match carry.take() {
+                    Some(c) => c,
+                    None => match out_rx.recv() {
+                        Ok(d) => d,
+                        Err(_) => break,
+                    },
+                };
+                // A read that would push the message past MAX_MERGE starts the next one.
+                while let Ok(more) = out_rx.try_recv() {
+                    if data.len() + more.len() > MAX_MERGE {
+                        carry = Some(more);
+                        break;
+                    }
+                    data.extend(more);
+                }
+                let f = cb.lock().unwrap_or_else(|p| p.into_inner()).clone();
+                f(data);
             }
             let _ = done_tx.send(());
         });
@@ -214,6 +245,54 @@ mod tests {
             host.write(format!("{i:06}\n").as_bytes()).unwrap();
         }
         assert!(wait_until(|| text().replace('\r', "").contains(&expected), 5), "got {}", text());
+    }
+
+    #[test]
+    fn slow_consumer_gets_merged_output_in_order() {
+        let ys = Arc::new(AtomicUsize::new(0));
+        let max = Arc::new(AtomicUsize::new(0));
+        let (y, m) = (ys.clone(), max.clone());
+        let _host = PtyHost::spawn(
+            sh("yes | head -c 1000000"),
+            80,
+            24,
+            Box::new(move |d| {
+                y.fetch_add(d.iter().filter(|b| **b == b'y').count(), Ordering::SeqCst);
+                m.fetch_max(d.len(), Ordering::SeqCst);
+                std::thread::sleep(Duration::from_millis(30));
+            }),
+            Box::new(|| {}),
+        )
+        .unwrap();
+        assert!(wait_until(|| ys.load(Ordering::SeqCst) == 500_000, 20));
+        let m = max.load(Ordering::SeqCst);
+        assert!(m > 8 * 1024 && m <= MAX_MERGE, "reads were not merged or exceeded the cap: {m}");
+    }
+
+    #[test]
+    fn stalled_consumer_blocks_the_reader() {
+        let release = Arc::new(AtomicBool::new(false));
+        let exited = Arc::new(AtomicUsize::new(0));
+        let (r, e) = (release.clone(), exited.clone());
+        let _host = PtyHost::spawn(
+            sh("yes | head -c 60000000"),
+            80,
+            24,
+            Box::new(move |_| {
+                while !r.load(Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }),
+            Box::new(move || {
+                e.fetch_add(1, Ordering::SeqCst);
+            }),
+        )
+        .unwrap();
+        // Unbounded queueing would let the child finish 60 MB at once; backpressure keeps it blocked.
+        std::thread::sleep(Duration::from_millis(1500));
+        assert_eq!(exited.load(Ordering::SeqCst), 0, "child ran ahead of a stalled consumer");
+        release.store(true, Ordering::SeqCst);
+        assert!(wait_until(|| exited.load(Ordering::SeqCst) == 1, 30));
     }
 
     #[test]

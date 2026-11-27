@@ -1,7 +1,7 @@
 pub mod args;
 pub mod heavy;
 
-pub use args::{Cmd, HeavyArgs, QueueCmd, RemindArgs, parse_cli, parse_cli_or_exit};
+pub use args::{Cmd, HeavyArgs, QueueCmd, RemindArgs, TableConvertArgs, parse_cli, parse_cli_or_exit};
 
 use crate::control::{self, Reply, Request};
 use crate::queue;
@@ -13,6 +13,9 @@ use std::path::PathBuf;
 /// Menjalankan subperintah dan mengembalikan exit code. Runtime tokio dibuat sendiri
 /// (current_thread) supaya proses CLI ringan.
 pub fn run(cmd: Cmd) -> i32 {
+    if let Cmd::TableConvert(args) = cmd {
+        return run_table_convert(&args);
+    }
     let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
         Ok(rt) => rt,
         Err(e) => {
@@ -21,6 +24,26 @@ pub fn run(cmd: Cmd) -> i32 {
         }
     };
     rt.block_on(dispatch(cmd))
+}
+
+/// Sandboxed spreadsheet conversion (no runtime, no app data dir). Exit 0 = done,
+/// `EXIT_HANDLED` = message on stderr; anything else (abort on the memory limit, signal)
+/// is reported by the parent as a generic failure.
+fn run_table_convert(args: &TableConvertArgs) -> i32 {
+    use crate::fs::table::{convert, sandbox};
+    if let Some(mem) = args.max_mem
+        && let Err(e) = sandbox::limit_self(mem)
+    {
+        eprintln!("batas memori gagal dipasang: {e}");
+        return sandbox::EXIT_HANDLED;
+    }
+    match convert::run(&args.input, args.sheet, &args.out) {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("{e}");
+            sandbox::EXIT_HANDLED
+        }
+    }
 }
 
 /// Lingkungan satu pemanggilan CLI: folder data app, nama kanal kontrol GUI, env, waktu.
@@ -73,7 +96,7 @@ async fn dispatch(cmd: Cmd) -> i32 {
         Cmd::Remind(args) => run_remind(&args, &ctx).await,
         Cmd::Reminders => run_reminders(&ctx).await,
         Cmd::Queue(q) => run_queue(q, &ctx).await,
-        Cmd::Mcp => unreachable!("handled above"),
+        Cmd::Mcp | Cmd::TableConvert(_) => unreachable!("handled above"),
     };
     match result {
         Ok(out) => {
