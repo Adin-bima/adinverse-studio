@@ -23,6 +23,18 @@ pub fn try_lock_slot(dir: &Path, gate: &GateName, n: u8) -> io::Result<Option<Fi
     }
 }
 
+/// Locks a slot the gate granted. A GUI probe holds a file for an instant, so retry
+/// briefly (20 × 50 ms) before giving up; `None` when someone else keeps it.
+pub async fn lock_granted(dir: &Path, gate: &GateName, n: u8) -> io::Result<Option<File>> {
+    for _ in 0..20 {
+        if let Some(f) = try_lock_slot(dir, gate, n)? {
+            return Ok(Some(f));
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    Ok(None)
+}
+
 /// Who took slot `n`: `<gate>.slot<n>.holder` next to the lock file. A separate file because
 /// Windows locks are mandatory: the locked file itself cannot be read while it is held.
 pub fn holder_path(dir: &Path, gate: &GateName, n: u8) -> PathBuf {

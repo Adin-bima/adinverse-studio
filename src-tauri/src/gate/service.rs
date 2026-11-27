@@ -10,6 +10,8 @@
 //! (local-mode CLIs, or CLIs granted by an earlier GUI run). Those are probed on every
 //! sample and once more before a grant.
 
+use super::lease::LeaseBook;
+use super::lease_ops::LeaseRes;
 use super::slots;
 use super::GateName;
 use super::rules::{Decision, GateState, HoldReason, Need, decide, gate_level, override_confirms, reason_text, swap_info};
@@ -25,7 +27,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock, Weak};
 use std::time::Duration;
-use tokio::sync::{oneshot, watch};
+use tokio::sync::{Notify, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
@@ -109,8 +111,8 @@ pub struct GateService {
     waiters: Mutex<Vec<Waiter>>,
     limits: RwLock<Limits>,
     sample: watch::Receiver<Sample>,
-    emitter: Arc<dyn Emitter>,
-    data_dir: PathBuf,
+    pub(super) emitter: Arc<dyn Emitter>,
+    pub(super) data_dir: PathBuf,
     clock: fn() -> u64,
     notifier: Mutex<Option<Arc<dyn LimitNotifier>>>,
     last_notified_ms: Mutex<Option<u64>>,
@@ -119,6 +121,11 @@ pub struct GateService {
     slots: Mutex<BTreeMap<GateName, SlotBook>>,
     /// The GUI's one `limits.json` cache, refreshed by the sampler.
     shared_limits: Mutex<Option<Arc<SharedLimits>>>,
+    /// Slot and account leases held by panes. Locked after `slots`; resources that leave
+    /// the book are dropped after this lock is released (dropping a `SlotGuard` pumps).
+    pub(super) leases: Mutex<LeaseBook<LeaseRes>>,
+    /// An account lease left the book: account waiters pick again.
+    pub(super) accounts_changed: Notify,
 }
 
 #[derive(Default)]
@@ -139,7 +146,7 @@ impl SlotBook {
     }
 }
 
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+pub(super) fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
@@ -244,6 +251,8 @@ impl GateService {
             seq: AtomicU64::new(0),
             slots: Mutex::new(BTreeMap::new()),
             shared_limits: Mutex::new(None),
+            leases: Mutex::new(LeaseBook::default()),
+            accounts_changed: Notify::new(),
         })
     }
 
@@ -252,8 +261,9 @@ impl GateService {
         *lock(&self.shared_limits) = Some(l);
     }
 
-    /// Re-evaluates the waiters on every new sample; also picks up `limits.json` edits.
-    /// Slot files are probed on every sample only while someone waits, else every 15 s.
+    /// Re-evaluates the waiters on every new sample; also picks up `limits.json` edits and
+    /// ends expired leases. Slot files are probed on every sample only while someone waits,
+    /// else every 15 s.
     /// Holds only a weak reference, so it ends with the service or the sampler.
     pub fn spawn_watch(self: &Arc<Self>) -> JoinHandle<()> {
         let weak: Weak<Self> = Arc::downgrade(self);
@@ -278,6 +288,7 @@ impl GateService {
                     svc.refresh_external();
                     probed = Some(Instant::now());
                 }
+                svc.expire_leases();
                 svc.pump();
             }
         })

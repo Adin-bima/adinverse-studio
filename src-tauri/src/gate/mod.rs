@@ -2,6 +2,7 @@
 
 pub mod accounts;
 pub mod lease;
+pub mod lease_ops;
 pub mod names;
 pub mod rules;
 pub mod service;

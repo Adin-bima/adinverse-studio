@@ -9,7 +9,7 @@
 
 use super::args::HeavyArgs;
 use crate::control::{self, ControlConn, Reply, Request};
-use crate::gate::slots::{self, try_lock_slot};
+use crate::gate::slots::{self, lock_granted, try_lock_slot};
 use crate::gate::{Decision, GateName, GateState, HoldReason, Need, decide, reason_text};
 use crate::memory::{Limits, LimitsCache, Sample, level, sample_once};
 use std::fs::File;
@@ -175,18 +175,6 @@ fn record_holder(dir: &Path, gate: &GateName, n: u8, label: &str) {
     if let Err(e) = slots::write_holder(dir, gate, n, std::process::id(), label, std::env::var("HERDR_SESSION").ok().filter(|v| !v.is_empty()).as_deref()) {
         eprintln!("{PREFIX} gagal mencatat pemegang slot {n}: {e}");
     }
-}
-
-/// Locks the slot the GUI granted. A GUI probe holds a file for an instant, so retry
-/// briefly before giving up.
-async fn lock_granted(dir: &Path, gate: &GateName, n: u8) -> io::Result<Option<File>> {
-    for _ in 0..20 {
-        if let Some(f) = try_lock_slot(dir, gate, n)? {
-            return Ok(Some(f));
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    Ok(None)
 }
 
 async fn gui_acquire(conn: &mut ControlConn, gate: &GateName, expect_mb: Option<u64>, label: String, printer: &mut Printer) -> Gui {
