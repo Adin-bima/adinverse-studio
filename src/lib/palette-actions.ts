@@ -30,7 +30,7 @@ function applyTree(tree: LayoutNode) {
 }
 
 /** Palette handlers that reuse the app's own actions; `ui` covers what lives in components. */
-export function paletteHandlers(ui: { newSpace: () => void; newWorktree: () => void }): PaletteHandlers {
+export function paletteHandlers(ui: { newSpace: () => void; newWorktree: () => void; newTeam: () => void }): PaletteHandlers {
 	return {
 		focusSpace: (session, id) => {
 			if (get(active) !== session) activate(session);
@@ -41,6 +41,7 @@ export function paletteHandlers(ui: { newSpace: () => void; newWorktree: () => v
 		focusTab: (session, tabId) => call(session, 'tab.focus', { tab_id: tabId }),
 		newSpace: ui.newSpace,
 		newWorktree: ui.newWorktree,
+		newTeam: ui.newTeam,
 		newTab: () => {
 			const c = current();
 			const ws = c?.view.focusedWorkspaceId;

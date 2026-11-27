@@ -161,7 +161,8 @@ export function groupMenu(
 	if (g.key !== '') {
 		items.push(
 			{ id: 'color', label: 'Warna', children: colorChildren(ctx.colorIndex) },
-			{ id: 'newWorktree', label: 'Worktree baru…' }
+			{ id: 'newWorktree', label: 'Worktree baru…' },
+			{ id: 'newTeam', label: 'Tim baru…' }
 		);
 	}
 	return { header: { title: g.name }, items };

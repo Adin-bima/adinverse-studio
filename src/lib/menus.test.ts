@@ -78,8 +78,12 @@ test('group menu: Space lain has no color nor new worktree', () => {
 	expect(groupMenu(repo, { collapsed: true, colorIndex: null }).items.map((i) => i.id)).toEqual([
 		'toggle',
 		'color',
-		'newWorktree'
+		'newWorktree',
+		'newTeam'
 	]);
+	expect(groupMenu(repo, { collapsed: true, colorIndex: null }).items.find((i) => i.id === 'newTeam')).toMatchObject({
+		label: 'Tim baru…'
+	});
 	expect(groupMenu(repo, { collapsed: true, colorIndex: null }).items[0]).toMatchObject({ label: 'Buka grup' });
 });
 test('herdr tab menu', () => {

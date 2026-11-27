@@ -26,6 +26,7 @@ export type PaletteHandlers = {
 	focusTab: (session: string, tabId: string) => void;
 	newSpace: () => void;
 	newWorktree: () => void;
+	newTeam: () => void;
 	newTab: () => void;
 	splitRight: () => void;
 	splitDown: () => void;
@@ -104,6 +105,7 @@ export function buildItems(ctx: PaletteCtx): PaletteItem[] {
 	};
 	action('newSpace', 'Space baru', h.newSpace);
 	action('newWorktree', 'Worktree baru…', h.newWorktree);
+action('newTeam', 'Tim baru…', h.newTeam);
 	action('newTab', 'Tab baru', h.newTab);
 	action('splitRight', 'Split ke kanan', h.splitRight);
 	action('splitDown', 'Split ke bawah', h.splitDown);

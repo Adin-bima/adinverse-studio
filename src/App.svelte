@@ -90,6 +90,9 @@
 	import ErrorScreen from './components/ErrorScreen.svelte';
 	import ContextMenu from './components/ContextMenu.svelte';
 	import ConfirmDialog from './components/ConfirmDialog.svelte';
+	import TeamNewDialog from './components/TeamNewDialog.svelte';
+	import { closeTeamItems } from './lib/team-new';
+	import { spacePath } from './lib/menus';
 	import type SettingsDialogT from './components/SettingsDialog.svelte';
 	import Toast from './components/Toast.svelte';
 	import type CommandPaletteType from './components/CommandPalette.svelte';
@@ -97,7 +100,7 @@
 	import { viewPaletteCommands } from './lib/palette-view';
 	import { paletteHandlers } from './lib/palette-actions';
 	import { explorerItems } from './lib/palette-explorer';
-	import { confirmRequest, menu } from './lib/menu-store';
+	import { askConfirm, confirmRequest, menu } from './lib/menu-store';
 	// The explorer, viewer (CodeMirror), file search and mention popover load on first use.
 	import type ExplorerPanelT from './components/ExplorerPanel.svelte';
 	import type FileSearchT from './components/FileSearch.svelte';
@@ -430,11 +433,13 @@
 			api.onMemorySample((s) => memory.set(s)),
 			api.onLimitReached((e) => pendingLimits.update((l) => addPending(l, e))),
 			api.onLimitCleared((id) => pendingLimits.update((l) => removePending(l, id))),
-			api.onQueueChanged((q) => queue.set(q))
+			api.onQueueChanged((q) => queue.set(q)),
+			api.onTeams((v) => (teams = v.teams))
 		]);
 		stopInbox = await initInbox().catch(() => () => {});
 		api.uiState('visible', document.visibilityState !== 'hidden');
 		api.queueList().then((q) => queue.set(q)).catch(() => {});
+		api.teamsList().then((f) => (teams = f.teams)).catch(() => {});
 		loadReminders().catch(() => {});
 		loadMemory().catch(() => {});
 		await load();
@@ -540,8 +545,29 @@
 	}
 	const handlers = paletteHandlers({
 		newSpace: () => withSidebar((s) => s.createSpace()),
-		newWorktree: () => withSidebar((s) => s.openWorktreeForm())
+		newWorktree: () => withSidebar((s) => s.openWorktreeForm()),
+		newTeam: () => {
+			const ws = activeView?.workspaces.find((w) => w.id === activeView?.focusedWorkspaceId);
+			const cwd = activeView && ws ? spacePath(activeView, ws) : null;
+			if ($active && cwd) openTeamDialog($active, cwd);
+			else toast('Buka space dulu: tim dibuat di folder space itu');
+		}
 	});
+	let teams = $state.raw<api.Team[]>([]);
+	let teamDialog = $state<{ session: string; cwd: string } | null>(null);
+	function openTeamDialog(session: string, cwd: string) {
+		teamDialog = { session, cwd };
+	}
+	async function closeTeamAsk(session: string, name: string) {
+		const ok = await askConfirm({
+			title: `Tutup tim ${name}?`,
+			body: 'Semua pane tim ditutup, folder hasil tetap.',
+			confirmLabel: 'Tutup tim',
+			danger: true
+		});
+		if (!ok) return;
+		await api.teamClose(session, name).catch((e) => toast(api.errorText(e)));
+	}
 	function addToQueue(session: string | null, workspaceId: string | null) {
 		const view = session ? ($views[session] ?? null) : null;
 		if (!openQueueForm(view, workspaceId)) toast('Buka space dulu: task memakai session dan folder space itu');
@@ -559,6 +585,7 @@
 		...refPaletteItems($active, activeView),
 		...reminderPaletteCommands({ create: createReminder }),
 		...mcpPaletteCommands(() => mcpInstallOpen.set(true)),
+		...closeTeamItems(teams, $active, closeTeamAsk),
 		...viewPaletteCommands(
 			{ viewerOpen: $viewerTabCount > 0, minimized, viewerHidden: $viewerHidden },
 			{ toggleTerminal, toggleViewer, zoom: zoomBy, openInbox: () => inboxOpen.set(true) }
@@ -643,7 +670,7 @@
 		<div class="body">
 			{#if $sidebarOpen}
 				<div id="sidebar" class="sidebar-wrap ui-zoom" style:order={panelSlot(mirrored, 'sidebar')}>
-					<Sidebar bind:this={sidebar} {edge} />
+					<Sidebar bind:this={sidebar} {edge} onNewTeam={(cwd) => $active && openTeamDialog($active, cwd)} />
 				</div>
 			{:else}
 				<button
@@ -749,6 +776,9 @@
 	<ContextMenu />
 	{#if paletteOpen && CommandPalette}
 		<CommandPalette items={paletteItems} onClose={() => (paletteOpen = false)} />
+	{/if}
+	{#if teamDialog}
+		<TeamNewDialog session={teamDialog.session} cwd={teamDialog.cwd} onClose={() => (teamDialog = null)} />
 	{/if}
 	{#if $confirmRequest}
 		{@const req = $confirmRequest}

@@ -1,0 +1,222 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import * as api from '../lib/api';
+	import {
+		defaultSeniors,
+		estimateGb,
+		seniorChoices,
+		teamNameHint,
+		validateTeamNew,
+		type TeamNewForm
+	} from '../lib/team-new';
+
+	let { session, cwd, onClose }: { session: string; cwd: string; onClose: () => void } = $props();
+
+	const uid = $props.id();
+	let dialog: HTMLDialogElement;
+	let view = $state.raw<api.TeamSettingsView | null>(null);
+	let kind = $state<api.TeamKind>('epic');
+	let epicKey = $state('');
+	let seniors = $state<string[]>([]);
+	let error = $state('');
+	let busy = $state(false);
+
+	const form = $derived<TeamNewForm>({ kind, epicKey, seniors });
+	const choices = $derived(view ? seniorChoices(view) : []);
+	const enabled = $derived(view?.settings.enabled === true);
+
+	onMount(() => {
+		const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+		dialog.showModal();
+		api.teamSettingsGet().then(
+			(v) => {
+				view = v;
+				seniors = defaultSeniors(kind, v);
+			},
+			(e) => (error = api.errorText(e))
+		);
+		return () => {
+			if (before?.isConnected) before.focus();
+		};
+	});
+
+	function pickKind(k: api.TeamKind) {
+		kind = k;
+		if (view) seniors = defaultSeniors(k, view);
+	}
+
+	function toggle(id: string, on: boolean) {
+		seniors = on ? [...seniors, id] : seniors.filter((s) => s !== id);
+	}
+
+	async function submit(e: SubmitEvent) {
+		e.preventDefault();
+		const bad = validateTeamNew(form);
+		if (bad) {
+			error = bad;
+			return;
+		}
+		busy = true;
+		error = '';
+		try {
+			await api.teamCreate({
+				kind,
+				epicKey: kind === 'epic' ? epicKey.trim() : null,
+				seniors,
+				session,
+				cwd
+			});
+			onClose();
+		} catch (err) {
+			error = api.errorText(err);
+		} finally {
+			busy = false;
+		}
+	}
+</script>
+
+<dialog
+	bind:this={dialog}
+	class="dialog ui-zoom"
+	aria-labelledby="{uid}-title"
+	oncancel={(e) => {
+		e.preventDefault();
+		onClose();
+	}}
+	onclose={onClose}
+>
+	<h2 id="{uid}-title" class="title">Tim baru</h2>
+	<form onsubmit={submit}>
+		<fieldset class="kinds">
+			<legend>Jenis tim</legend>
+			<label><input type="radio" name="{uid}-kind" checked={kind === 'epic'} onchange={() => pickKind('epic')} /> Epic</label>
+			<label><input type="radio" name="{uid}-kind" checked={kind === 'bugfix'} onchange={() => pickKind('bugfix')} /> Bugfix</label>
+		</fieldset>
+		{#if kind === 'epic'}
+			<label class="field">
+				<span>Kunci epic</span>
+				<input bind:value={epicKey} autocomplete="off" spellcheck="false" />
+			</label>
+		{/if}
+		{#if choices.length}
+			<fieldset class="seniors">
+				<legend>Senior</legend>
+				{#each choices as c (c.id)}
+					<label>
+						<input
+							type="checkbox"
+							checked={seniors.includes(c.id)}
+							onchange={(e) => toggle(c.id, e.currentTarget.checked)}
+						/>
+						{c.label}
+					</label>
+				{/each}
+			</fieldset>
+		{/if}
+		{#if view && !enabled}
+			<p class="warn">Fitur tim belum aktif. Aktifkan di Pengaturan → Tim.</p>
+		{/if}
+		<p class="hint">Nama tim: {teamNameHint(form)} · RAM {estimateGb(form)}</p>
+		{#if error}<p class="error" role="alert">{error}</p>{/if}
+		<div class="actions">
+			<button type="button" class="ghost" onclick={onClose}>Batal</button>
+			<button type="submit" class="primary" disabled={busy || !enabled}>Buat tim</button>
+		</div>
+	</form>
+</dialog>
+
+<style>
+	.dialog {
+		width: min(440px, calc(100vw - 32px));
+		padding: 18px;
+		border: 1px solid var(--line);
+		border-radius: 10px;
+		background: var(--chrome);
+		color: var(--text);
+	}
+	.dialog::backdrop {
+		background: rgb(0 0 0 / 0.5);
+	}
+	.title {
+		margin: 0 0 10px;
+		font-size: 15px;
+		font-weight: 600;
+	}
+	form {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+	}
+	fieldset {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 4px 14px;
+		margin: 0;
+		padding: 0;
+		border: 0;
+	}
+	legend {
+		padding: 0;
+		margin-bottom: 4px;
+		font-size: 12px;
+		color: var(--dim);
+	}
+	label {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		cursor: pointer;
+	}
+	.field {
+		flex-direction: column;
+		align-items: stretch;
+		gap: 3px;
+		font-size: 12px;
+		color: var(--dim);
+	}
+	.field input {
+		padding: 5px 8px;
+		border: 1px solid var(--line);
+		border-radius: 6px;
+		background: var(--bg);
+		color: var(--text);
+		font: inherit;
+	}
+	.hint {
+		margin: 0;
+		font-size: 12px;
+		color: var(--dim);
+	}
+	.warn {
+		margin: 0;
+		color: var(--warn);
+		font-weight: 600;
+	}
+	.error {
+		margin: 0;
+		color: var(--danger);
+	}
+	.actions {
+		display: flex;
+		justify-content: flex-end;
+		gap: 8px;
+		margin-top: 4px;
+	}
+	.ghost {
+		padding: 7px 12px;
+		border: 0;
+		border-radius: 6px;
+		background: none;
+		color: var(--dim);
+		font: inherit;
+		cursor: pointer;
+	}
+	.ghost:hover {
+		color: var(--text);
+		background: var(--line);
+	}
+	.primary:disabled {
+		opacity: 0.5;
+		cursor: not-allowed;
+	}
+</style>

@@ -929,6 +929,10 @@
 			else if (id === 'newWorktree' && first) {
 				worktreeFrom = first.id;
 				showWorktreeForm = true;
+			} else if (id === 'newTeam' && first && view) {
+				const cwd = spacePath(view, first);
+				if (cwd) onNewTeam?.(cwd);
+				else toast('Folder grup tidak diketahui');
 			}
 		});
 	}
@@ -1020,7 +1024,7 @@
 	}
 
 	// Which window edge the sidebar sits on; the handle is on the inner side.
-	const { edge = 'left' }: { edge?: 'left' | 'right' } = $props();
+	const { edge = 'left', onNewTeam }: { edge?: 'left' | 'right'; onNewTeam?: (cwd: string) => void } = $props();
 
 	import { dragDelta, scaleFor, viewportRect } from '../lib/uiscale';
 	import { uiZoom } from '../lib/zoom';

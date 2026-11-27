@@ -31,7 +31,7 @@ test('sub text matches too', () => {
 const handlers = (): PaletteHandlers =>
 	Object.fromEntries(
 		[
-			'focusSpace', 'jumpToAgent', 'openSession', 'focusTab', 'newSpace', 'newWorktree', 'newTab',
+			'focusSpace', 'jumpToAgent', 'openSession', 'focusTab', 'newSpace', 'newWorktree', 'newTeam', 'newTab',
 			'splitRight', 'splitDown', 'zoomPane', 'closePane', 'applyPreset', 'applySaved',
 			'stopSession', 'toggleMirror', 'toggleSidebar'
 		].map((k) => [k, vi.fn()])
@@ -61,7 +61,7 @@ test('buildItems covers spaces, agents, sessions, tabs, actions, saved layouts a
 	expect(titles).toContain('dev › as-1-thing');
 	expect(items.filter((i) => i.kind === 'agent')[0].title).toBe('Working on as-0');
 	expect(items.filter((i) => i.kind === 'tab')).toHaveLength(1);
-	for (const t of ['Space baru', 'Worktree baru…', 'Tab baru', 'Split ke kanan', 'Split ke bawah', 'Zoom pane', 'Tutup pane', 'Terapkan layout: punyaku', 'Terapkan layout: 2 kolom', 'Stop session…', 'Tukar sisi layout', 'Tampil/sembunyikan sidebar']) {
+	for (const t of ['Space baru', 'Worktree baru…', 'Tim baru…', 'Tab baru', 'Split ke kanan', 'Split ke bawah', 'Zoom pane', 'Tutup pane', 'Terapkan layout: punyaku', 'Terapkan layout: 2 kolom', 'Stop session…', 'Tukar sisi layout', 'Tampil/sembunyikan sidebar']) {
 		expect(titles).toContain(t);
 	}
 	expect(titles).not.toContain('Terapkan layout: rusak');
