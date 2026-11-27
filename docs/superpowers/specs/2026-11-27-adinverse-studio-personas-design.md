@@ -196,7 +196,9 @@ Tidak ada panel baru. Sidebar yang ada (daftar space) mendapat toggle mode di pa
   - bagian "Agent butuh kamu" tetap; di bawahnya bagian kecil **Kuota** (heavy, browser, asisten, pool akun), baris yang penuh diberi warna peringatan.
 - Klik item → fokus ke pane itu. Asisten yang dipensiunkan hilang dari daftar.
 - Mode tersimpan per session. Mode Studio hanya muncul kalau fitur tim aktif di Pengaturan.
-- Data dari state agent herdr, event lease Studio, dan label tugas dari amplop pesan. Berbasis event, tanpa polling tambahan, tanpa ilustrasi atau animasi.
+- Data dari state agent herdr, event lease Studio, dan label tugas dari amplop pesan. Berbasis event, tanpa polling tambahan, tanpa ilustrasi.
+- **Animasi pesan:** setiap `send_message` memunculkan titik kecil yang bergerak di garis pohon dari baris pengirim ke baris penerima (±500 ms, turun = tugas, naik = laporan), lalu baris penerima berkedip sekali. Hanya CSS `transform`/`opacity`, tanpa loop JS. Posisi diukur sekali per pesan. Maksimal 3 animasi bersamaan (sisanya dilewati). Hanya saat mode Studio aktif dan grup tim terbuka.
+- Fallback tanpa gerakan (chip `↑ <penerima>` / `↓ <penerima>` di baris pengirim, memudar ±2 detik) bila `prefers-reduced-motion`, atau mode render Linux "Render CPU" / "Matikan compositing".
 
 ## Bagian 4 — Lapisan project
 
