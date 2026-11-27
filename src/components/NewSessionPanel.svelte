@@ -1,8 +1,15 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { homeDir } from '@tauri-apps/api/path';
+	import { open as openDialog } from '@tauri-apps/plugin-dialog';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
-	import { Cancel01Icon, Folder01Icon, PlusSignIcon, StarIcon } from '@hugeicons/core-free-icons';
+	import {
+		Cancel01Icon,
+		Folder01Icon,
+		FolderOpenIcon,
+		PlusSignIcon,
+		StarIcon
+	} from '@hugeicons/core-free-icons';
 	import * as api from '../lib/api';
 	import { sortSessionsForPanel, toggleFavoriteSession } from '../lib/favorites';
 	import {
@@ -81,6 +88,21 @@
 			formError = api.errorText(err);
 		} finally {
 			creating = false;
+		}
+	}
+
+	// Native folder picker, opened at the folder already typed (else home).
+	async function pickFolder() {
+		try {
+			const picked = await openDialog({
+				directory: true,
+				multiple: false,
+				defaultPath: folder.trim() || undefined,
+				title: 'Pilih folder awal'
+			});
+			if (typeof picked === 'string') folder = picked;
+		} catch (err) {
+			formError = api.errorText(err);
 		}
 	}
 
@@ -163,13 +185,22 @@
 			{#if nameProblem}
 				<p class="error">{nameProblem}</p>
 			{/if}
-			<label>
-				<span>Folder awal</span>
+			<div class="field">
+				<label for="new-session-folder">Folder awal</label>
 				<span class="with-icon">
 					<HugeiconsIcon icon={Folder01Icon} size={16} strokeWidth={1.8} />
-					<input bind:value={folder} autocomplete="off" spellcheck="false" />
+					<input id="new-session-folder" bind:value={folder} autocomplete="off" spellcheck="false" />
+					<button
+						type="button"
+						class="icon-btn"
+						onclick={pickFolder}
+						aria-label="Pilih folder"
+						title="Pilih folder"
+					>
+						<HugeiconsIcon icon={FolderOpenIcon} size={16} strokeWidth={1.8} />
+					</button>
 				</span>
-			</label>
+			</div>
 			{#if formError && formError !== nameProblem}
 				<p class="error">{formError}</p>
 			{/if}
@@ -331,9 +362,18 @@
 		flex-direction: column;
 		gap: 4px;
 	}
-	label > span:first-child {
+	label > span:first-child,
+	.field > label {
 		color: var(--dim);
 		font-size: 12px;
+	}
+	.field {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+	}
+	.with-icon > .icon-btn {
+		flex-shrink: 0;
 	}
 	input {
 		width: 100%;
