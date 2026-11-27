@@ -8,6 +8,8 @@ use std::fmt;
 
 pub const LEASE_TTL_MS: u64 = 15 * 60_000;
 pub const PANE_GONE_GRACE_MS: u64 = 30_000;
+/// Pane prefix of a holder that stands in before its pane exists; never reaped as gone.
+pub const PENDING_PREFIX: &str = "pending:";
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -154,13 +156,23 @@ impl<T> LeaseBook<T> {
         n
     }
 
+    /// Moves lease `id` from `from` to `to`: the grace and the lifetime start over.
+    pub fn reassign(&mut self, id: &str, from: &LeaseHolder, to: LeaseHolder, now_ms: u64) -> Result<LeaseInfo, String> {
+        let key = self.check(id, from)?;
+        let (info, _) = self.leases.get_mut(&key).expect("checked");
+        info.holder = to;
+        info.acquired_ms = now_ms;
+        info.expires_ms = now_ms + LEASE_TTL_MS;
+        Ok(info.clone())
+    }
+
     fn drain_where(&mut self, mut pred: impl FnMut(&LeaseInfo) -> bool) -> Vec<(LeaseInfo, T)> {
         let keys: Vec<u64> = self.leases.iter().filter(|(_, (i, _))| pred(i)).map(|(k, _)| *k).collect();
         keys.into_iter().filter_map(|k| self.leases.remove(&k)).collect()
     }
 
     pub fn expire(&mut self, now_ms: u64) -> Vec<(LeaseInfo, T)> {
-        self.drain_where(|i| i.expires_ms <= now_ms)
+        self.drain_where(|i| i.expires_ms <= now_ms && !i.is_assistant_slot())
     }
 
     pub fn release_holder(&mut self, holder: &LeaseHolder, include_assistant: bool) -> Vec<(LeaseInfo, T)> {
@@ -170,6 +182,7 @@ impl<T> LeaseBook<T> {
     pub fn release_gone(&mut self, session: &str, present: &[String], now_ms: u64) -> Vec<(LeaseInfo, T)> {
         self.drain_where(|i| {
             i.holder.session == session
+                && !i.holder.pane.starts_with(PENDING_PREFIX)
                 && !present.contains(&i.holder.pane)
                 && now_ms.saturating_sub(i.acquired_ms) >= PANE_GONE_GRACE_MS
         })
@@ -302,6 +315,39 @@ mod tests {
         let gone = b.release_gone("kerja", &present, i.acquired_ms + 30_000);
         assert_eq!(gone.len(), 1);
         assert_eq!(gone[0].0.id, "s1");
+        assert_eq!(b.list().len(), 1);
+    }
+
+    #[test]
+    fn reassign_moves_and_restarts_grace() {
+        let mut b = LeaseBook::<()>::default();
+        b.insert(h("A"), slot("assistant:fe", 1), 0, ());
+        assert_eq!(b.reassign("s1", &h("C"), h("B"), 10).unwrap_err(), "lease s1 milik pane lain");
+        let info = b.reassign("s1", &h("A"), h("B"), 100_000).unwrap();
+        assert_eq!(info.holder, h("B"));
+        assert_eq!(info.acquired_ms, 100_000);
+        assert_eq!(info.expires_ms, 100_000 + LEASE_TTL_MS);
+        assert!(b.release_gone("kerja", &[], 100_000 + PANE_GONE_GRACE_MS - 1).is_empty());
+        assert_eq!(b.reassign("s1", &h("C"), h("B"), 100_001).unwrap_err(), "lease s1 milik pane lain");
+        assert_eq!(b.reassign("s9", &h("B"), h("C"), 100_001).unwrap_err(), "lease s9 tidak dikenal");
+    }
+
+    #[test]
+    fn pending_holder_is_not_reaped() {
+        let mut b = LeaseBook::<()>::default();
+        let i = b.insert(h("pending:queue-t1"), slot("assistant:fe", 1), 0, ());
+        assert!(b.release_gone("kerja", &[], i.acquired_ms + 60_000).is_empty());
+        assert_eq!(b.list().len(), 1);
+    }
+
+    #[test]
+    fn assistant_slots_never_expire() {
+        let mut b = LeaseBook::<()>::default();
+        b.insert(h("a"), slot("assistant:fe", 1), 0, ());
+        b.insert(h("a"), slot("browser", 1), 0, ());
+        let gone = b.expire(10 * LEASE_TTL_MS);
+        assert_eq!(gone.len(), 1);
+        assert_eq!(gone[0].0.id, "s2");
         assert_eq!(b.list().len(), 1);
     }
 

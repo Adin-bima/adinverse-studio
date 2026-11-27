@@ -183,6 +183,25 @@ impl GateService {
         Ok(())
     }
 
+    /// Moves lease `id` from `from` to `to` (in-app API: allowed for `assistant:*` slots)
+    /// and rewrites the slot holder file for the new holder's session.
+    pub fn reassign_lease(self: &Arc<Self>, id: &str, from: &LeaseHolder, to: LeaseHolder) -> Result<LeaseInfo, String> {
+        let info = lock(&self.leases).reassign(id, from, to.clone(), self.now_ms())?;
+        if let LeaseKind::Slot { gate, slot } = &info.kind {
+            let cmd = format!("lease {} {to}", info.id);
+            if let Err(e) = slots::write_holder(&self.data_dir, gate, *slot, std::process::id(), &cmd, Some(&to.session)) {
+                // Only the holder display is stale.
+                eprintln!("{}: {e}", slots::holder_path(&self.data_dir, gate, *slot).display());
+            }
+        }
+        self.emit_leases();
+        Ok(info)
+    }
+
+    pub fn holder_leases(&self, holder: &LeaseHolder) -> Vec<LeaseInfo> {
+        lock(&self.leases).list().into_iter().filter(|l| l.holder == *holder).collect()
+    }
+
     /// Extends lease `id` and every other lease of `holder` by `LEASE_TTL_MS` from now.
     /// A client path: an `assistant:*` slot is refused.
     pub fn renew_lease(self: &Arc<Self>, id: &str, holder: &LeaseHolder) -> Result<LeaseInfo, String> {
@@ -510,6 +529,22 @@ mod tests {
         // The in-app API still ends it.
         f.svc.release_lease(&a.id, &h("A")).unwrap();
         assert!(!slots::is_held(f.dir.path(), &fe, 1));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn reassign_updates_holder_file() {
+        let f = fx(Limits::default());
+        let fe = GateName::parse("assistant:fe").unwrap();
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        let a = f.svc.lease_slot(fe.clone(), None, h("A"), 120, &out).await.unwrap();
+        let b = LeaseHolder { session: "lain".into(), pane: "B".into() };
+        let moved = f.svc.reassign_lease(&a.id, &h("A"), b.clone()).unwrap();
+        assert_eq!(moved.holder, b);
+        let sh = f.svc.slot_holders().into_iter().find(|s| s.gate == fe).unwrap();
+        assert_eq!(sh.session.as_deref(), Some("lain"));
+        assert_eq!(f.svc.holder_leases(&b), vec![moved]);
+        assert!(f.svc.holder_leases(&h("A")).is_empty());
+        assert_eq!(f.svc.reassign_lease(&a.id, &h("A"), h("C")).unwrap_err(), format!("lease {} milik pane lain", a.id));
     }
 
     #[tokio::test(start_paused = true)]
