@@ -18,7 +18,7 @@ pub fn run(cmd: Cmd) -> i32 {
     }
     match crate::migrate::prepare_default() {
         Some(Ok(crate::migrate::Startup::LegacyRunning)) => {
-            eprintln!("Herdr Shell lama masih berjalan. Tutup dulu, lalu ulangi perintah ini.");
+            eprintln!("Herdr Shell lama masih berjalan. Keluar lewat menu tray Herdr Shell (Keluar), lalu ulangi perintah ini.");
             return 1;
         }
         Some(Err(e)) => {

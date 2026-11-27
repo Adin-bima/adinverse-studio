@@ -121,6 +121,15 @@ pub fn mode_from_state_text(text: &str) -> RenderMode {
         .unwrap_or(RenderMode::Default)
 }
 
+/// Where the saved pref lives right now: before the one-time migration has copied it,
+/// still in the legacy "Herdr Shell" dir.
+pub fn state_dir(new: &Path, legacy: Option<std::path::PathBuf>) -> std::path::PathBuf {
+    match legacy {
+        Some(old) if !new.join(crate::migrate::MARKER).exists() && old.exists() => old,
+        _ => new.to_path_buf(),
+    }
+}
+
 pub fn read_mode(state_file: &Path) -> RenderMode {
     use std::io::Read;
     let Ok(f) = std::fs::File::open(state_file) else { return RenderMode::Default };
@@ -141,6 +150,7 @@ pub fn apply_early() {
         return;
     }
     let Some(dir) = crate::control::cli_data_dir() else { return };
+    let dir = state_dir(&dir, crate::migrate::legacy_data_dir());
     let mode = read_mode(&dir.join(super::persist::STATE_FILE));
     let p = plan(mode, true, |n| std::env::var(n).ok());
     // SAFETY: called first thing in `main`, before any thread is spawned.
@@ -178,6 +188,22 @@ mod tests {
         assert_eq!(mode_from_state_text("{}"), RenderMode::Default);
         assert_eq!(mode_from_state_text("not json {"), RenderMode::Default);
         assert_eq!(read_mode(Path::new("/definitely/missing/state.json")), RenderMode::Default);
+    }
+
+    #[test]
+    fn state_dir_falls_back_to_legacy_until_migrated() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (new, old) = (tmp.path().join("new"), tmp.path().join("old"));
+        // Legacy present, new not migrated yet: read the legacy state.
+        std::fs::create_dir_all(&old).unwrap();
+        assert_eq!(state_dir(&new, Some(old.clone())), old);
+        // No legacy dir resolvable or present: the new dir.
+        assert_eq!(state_dir(&new, None), new);
+        assert_eq!(state_dir(&new, Some(tmp.path().join("missing"))), new);
+        // Migrated: always the new dir.
+        std::fs::create_dir_all(&new).unwrap();
+        std::fs::write(new.join(crate::migrate::MARKER), "{}").unwrap();
+        assert_eq!(state_dir(&new, Some(old)), new);
     }
 
     #[test]

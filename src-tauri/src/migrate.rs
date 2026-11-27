@@ -23,6 +23,9 @@ pub enum Outcome {
     AlreadyDone,
     Fresh,
     Copied { files: usize },
+    /// The new app is running on a marker-less data dir: merging now would overwrite its
+    /// live files. Nothing was changed; the next start retries.
+    Deferred,
 }
 
 pub fn legacy_data_dir() -> Option<PathBuf> {
@@ -65,7 +68,17 @@ fn write_marker(dir: &Path, mcp: bool) -> io::Result<()> {
     }
 }
 
+/// The MCP move is due only after the data migration finished (marker present).
+pub fn mcp_pending(new: &Path) -> bool {
+    new.join(MARKER).exists() && !mcp_done(new)
+}
+
+/// Flips `mcp` on an existing marker. Without one it refuses: writing a marker here would
+/// mark an unfinished data migration as done.
 pub fn mark_mcp_done(new: &Path) -> io::Result<()> {
+    if !new.join(MARKER).exists() {
+        return Err(io::Error::new(io::ErrorKind::NotFound, "migrasi data belum selesai"));
+    }
     write_marker(new, true)
 }
 
@@ -76,7 +89,8 @@ fn skipped(name: &str) -> bool {
 /// Copies `src` into `dst`, skipping locks, the control socket and symlinks.
 /// Existing files in `dst` are overwritten: legacy data wins. Returns the number of files written.
 fn copy_tree(src: &Path, dst: &Path) -> io::Result<usize> {
-    fs::create_dir_all(dst)?;
+    // Private like the data dir itself: the temp root is renamed into place as-is.
+    crate::control::ensure_private_dir(dst)?;
     let mut count = 0;
     for entry in fs::read_dir(src)? {
         let entry = entry?;
@@ -137,20 +151,32 @@ pub enum Startup {
 
 /// Migrates unless the legacy app is still running (its files may be mid-write).
 /// Once the marker exists the legacy app is irrelevant.
-pub fn prepare(old: &Path, new: &Path, legacy_alive: impl Fn() -> bool) -> io::Result<Startup> {
+pub fn prepare(
+    old: &Path,
+    new: &Path,
+    legacy_alive: impl Fn() -> bool,
+    new_alive: impl Fn() -> bool,
+) -> io::Result<Startup> {
     if !new.join(MARKER).exists() && legacy_alive() {
         return Ok(Startup::LegacyRunning);
     }
-    migrate_dir(old, new).map(Startup::Ready)
+    migrate_dir_guarded(old, new, new_alive).map(Startup::Ready)
 }
 
 /// True when a legacy "Herdr Shell" GUI answers a ping on its control socket.
 pub fn legacy_alive() -> bool {
+    crate::control::legacy_control_name(&crate::control::current_user()).is_some_and(answers_ping)
+}
+
+/// True when an Adinverse Studio GUI answers a ping on its control socket.
+pub fn new_app_alive() -> bool {
+    crate::control::cli_data_dir()
+        .map(|d| crate::control::control_name(&d, &crate::control::current_user()))
+        .is_some_and(answers_ping)
+}
+
+fn answers_ping(name: String) -> bool {
     use crate::control::{client, proto::Request};
-    use std::time::Duration;
-    let Some(name) = crate::control::legacy_control_name(&crate::control::current_user()) else {
-        return false;
-    };
     let ping = async move {
         let Some(mut conn) = client::connect(&name).await else {
             return false;
@@ -178,10 +204,15 @@ pub fn prepare_default_with(alive: impl Fn() -> bool) -> Option<io::Result<Start
     let new = crate::control::cli_data_dir()?;
     // No legacy dir resolvable: point at a sibling that never exists, which yields Fresh.
     let old = legacy_data_dir().unwrap_or_else(|| new.with_extension("legacy-none"));
-    Some(prepare(&old, &new, alive))
+    Some(prepare(&old, &new, alive, new_app_alive))
 }
 
 pub fn migrate_dir(old: &Path, new: &Path) -> io::Result<Outcome> {
+    migrate_dir_guarded(old, new, || false)
+}
+
+/// `new_alive` is asked only before merging into an existing marker-less `new`.
+pub fn migrate_dir_guarded(old: &Path, new: &Path, new_alive: impl Fn() -> bool) -> io::Result<Outcome> {
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     if new.join(MARKER).exists() {
         return Ok(Outcome::AlreadyDone);
@@ -208,6 +239,10 @@ pub fn migrate_dir(old: &Path, new: &Path) -> io::Result<Outcome> {
         if !new.exists() {
             let _ = fs::remove_dir_all(&tmp);
             return Err(e);
+        }
+        if new_alive() {
+            let _ = fs::remove_dir_all(&tmp);
+            return Ok(Outcome::Deferred);
         }
         let merged = merge_into(&tmp, new);
         let _ = fs::remove_dir_all(&tmp);
@@ -267,7 +302,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let (old, new) = (tmp.path().join("old"), tmp.path().join("new"));
         write(&old.join("state.json"), "s");
-        assert_eq!(prepare(&old, &new, || true).unwrap(), Startup::LegacyRunning);
+        assert_eq!(prepare(&old, &new, || true, || false).unwrap(), Startup::LegacyRunning);
         assert!(!new.exists());
     }
 
@@ -277,7 +312,7 @@ mod tests {
         let (old, new) = (tmp.path().join("old"), tmp.path().join("new"));
         write(&old.join("state.json"), "s");
         migrate_dir(&old, &new).unwrap();
-        assert_eq!(prepare(&old, &new, || true).unwrap(), Startup::Ready(Outcome::AlreadyDone));
+        assert_eq!(prepare(&old, &new, || true, || false).unwrap(), Startup::Ready(Outcome::AlreadyDone));
     }
 
     #[test]
@@ -411,6 +446,72 @@ mod tests {
         migrate_dir(&old, &new).unwrap();
         mark_mcp_done(&new).unwrap();
         assert!(mcp_done(&new));
+    }
+
+    #[test]
+    fn mcp_mark_without_data_marker_keeps_data_migration_open() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (old, new) = (tmp.path().join("old"), tmp.path().join("new"));
+        write(&old.join("state.json"), "s");
+        // A failed data migration left `new` without a marker.
+        write(&new.join("inbox.json"), "x");
+        assert!(!mcp_pending(&new));
+        assert!(mark_mcp_done(&new).is_err());
+        assert!(!new.join(MARKER).exists());
+        assert_eq!(migrate_dir(&old, &new).unwrap(), Outcome::Copied { files: 1 });
+        assert!(mcp_pending(&new));
+        mark_mcp_done(&new).unwrap();
+        assert!(!mcp_pending(&new));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn migrated_dir_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let (old, new) = (tmp.path().join("old"), tmp.path().join("new"));
+        write(&old.join("state.json"), "s");
+        write(&old.join("localstorage/a.db"), "db");
+        assert_eq!(migrate_dir(&old, &new).unwrap(), Outcome::Copied { files: 2 });
+        for d in [new.clone(), new.join("localstorage")] {
+            assert_eq!(fs::metadata(&d).unwrap().permissions().mode() & 0o777, 0o700, "{d:?}");
+        }
+    }
+
+    #[test]
+    fn merge_deferred_while_new_app_runs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (old, new) = (tmp.path().join("old"), tmp.path().join("new"));
+        write(&old.join("a.db"), "lama");
+        write(&new.join("a.db"), "baru");
+        assert_eq!(migrate_dir_guarded(&old, &new, || true).unwrap(), Outcome::Deferred);
+        assert_eq!(fs::read_to_string(new.join("a.db")).unwrap(), "baru");
+        assert!(!new.join(MARKER).exists());
+        let leftovers = fs::read_dir(tmp.path())
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().contains(".migrating-"))
+            .count();
+        assert_eq!(leftovers, 0);
+        // Once the new app is gone the merge runs and legacy wins.
+        assert_eq!(migrate_dir_guarded(&old, &new, || false).unwrap(), Outcome::Copied { files: 1 });
+        assert_eq!(fs::read_to_string(new.join("a.db")).unwrap(), "lama");
+    }
+
+    #[test]
+    fn new_app_check_only_guards_merge() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (old, new) = (tmp.path().join("old"), tmp.path().join("new"));
+        write(&old.join("a.db"), "lama");
+        // Rename path: `new` missing, so the alive check is irrelevant.
+        assert_eq!(migrate_dir_guarded(&old, &new, || true).unwrap(), Outcome::Copied { files: 1 });
+        let new2 = tmp.path().join("new2");
+        // Fresh path.
+        assert_eq!(migrate_dir_guarded(&tmp.path().join("none"), &new2, || true).unwrap(), Outcome::Fresh);
+        assert_eq!(
+            prepare(&old, &tmp.path().join("new3"), || false, || true).unwrap(),
+            Startup::Ready(Outcome::Copied { files: 1 })
+        );
     }
 
     #[test]

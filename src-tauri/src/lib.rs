@@ -33,10 +33,13 @@ fn notify_desktop_titled(title: &str, body: &str) {
     eprintln!("{title}: {body}");
 }
 
-/// Once, in the background: moves the legacy `herdr-shell` MCP entries over, then marks it
-/// done (partial failures included; they are in the notice).
+/// Once, in the background, after the data migration finished: moves the legacy
+/// `herdr-shell` MCP entries over, then marks it done. Definite failures are reported in the
+/// notice and still mark it done; transient ones (timeout, spawn error) leave it for the next start.
 fn spawn_mcp_migration(data_dir: std::path::PathBuf) {
-    if migrate::mcp_done(&data_dir) {
+    // No data marker yet (migration failed or deferred): marking MCP done now would mark
+    // the data migration done too.
+    if !migrate::mcp_pending(&data_dir) {
         return;
     }
     std::thread::spawn(move || {
@@ -68,7 +71,7 @@ fn startup_migration() {
     let prepare = || migrate::prepare_default_with(|| false);
     let result = migrate::wait_for_legacy(
         || prepare().unwrap_or_else(|| Err(std::io::Error::other("folder data aplikasi tidak ditemukan"))),
-        || notify_desktop("Herdr Shell lama masih berjalan. Tutup dulu, Adinverse Studio akan terbuka sendiri."),
+        || notify_desktop("Herdr Shell lama masih berjalan. Keluar lewat menu tray Herdr Shell (Keluar), Adinverse Studio akan terbuka sendiri."),
         std::thread::sleep,
     );
     if let Err(e) = result {

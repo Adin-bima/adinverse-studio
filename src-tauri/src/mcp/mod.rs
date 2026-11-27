@@ -302,7 +302,7 @@ pub fn migration_notice(results: &[agents::ChangeResult]) -> Option<(String, Str
     let moved: Vec<String> = results.iter().filter(|r| r.ok).map(|r| label(&r.id)).collect();
     let mut lines = Vec::new();
     if !moved.is_empty() {
-        lines.push(format!("Data dan MCP ({}) sudah dipindah. Herdr Shell lama boleh di-uninstall.", moved.join(", ")));
+        lines.push(format!("Data dan MCP ({}) sudah dipindah. Herdr Shell lama boleh di-uninstall bila masih terpasang.", moved.join(", ")));
     }
     for r in results.iter().filter(|r| !r.ok) {
         lines.push(format!("Gagal: {} \u{2014} {}", label(&r.id), r.message));
@@ -519,7 +519,7 @@ mod tests {
         assert_eq!(t, "Pindah dari Herdr Shell");
         assert_eq!(
             b,
-            "Data dan MCP (Claude Code, Cursor) sudah dipindah. Herdr Shell lama boleh di-uninstall.\nGagal: Gemini CLI \u{2014} boom"
+            "Data dan MCP (Claude Code, Cursor) sudah dipindah. Herdr Shell lama boleh di-uninstall bila masih terpasang.\nGagal: Gemini CLI \u{2014} boom"
         );
         let (_, b) = migration_notice(&[r("codex", false, "x")]).unwrap();
         assert_eq!(b, "Gagal: Codex CLI \u{2014} x");
