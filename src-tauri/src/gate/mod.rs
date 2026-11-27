@@ -1,5 +1,6 @@
 //! Capacity gate for heavy commands and the agent task queue.
 
+pub mod lease;
 pub mod names;
 pub mod rules;
 pub mod service;
