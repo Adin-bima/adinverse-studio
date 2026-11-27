@@ -391,3 +391,13 @@ Pengukuran otomatis (Linux, release; xlsx lewat child `table-convert` dari build
 | herdr sudah terpasang (PATH atau `~/.local/bin`): app langsung terbuka, installer tidak jalan | belum | belum | belum |
 | Offline tanpa herdr: layar "herdr belum terpasang" berisi pesan error, tombol "Pasang herdr", dan perintah manual; setelah online "Pasang herdr" berhasil | belum | belum | belum |
 | Setelah dipasang app, `herdr --version` dan `herdr update` jalan di terminal baru | belum | belum | belum |
+
+## Folder awal session baru (0.3.0-alpha.5)
+
+| Skenario | Linux | macOS | Windows |
+| --- | --- | --- | --- |
+| Buka panel "Session baru": "Folder awal" terisi folder home, bukan folder session aktif | belum | belum | belum |
+| Tombol folder membuka dialog OS di folder yang terisi; folder yang dipilih mengisi input; batal tidak mengubah apa pun | belum | belum | belum |
+| Ketik `~/Wo`: muncul saran subfolder; panah memilih, `Tab` masuk folder dan saran berganti ke isinya, `Enter` memakai folder terpilih | belum | belum | belum |
+| `Esc` saat saran tampil hanya menutup daftar (panel tetap terbuka); `Esc` kedua menutup panel | belum | belum | belum |
+| `Enter` tanpa saran terpilih tetap membuat session; klik saran masuk ke folder itu | belum | belum | belum |

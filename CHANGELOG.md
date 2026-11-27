@@ -6,9 +6,12 @@ Semua perubahan penting pada Herdr Shell dicatat di sini. Format mengikuti [Keep
 
 ### Ditambahkan
 - herdr tidak perlu dipasang dulu: saat dibuka, Herdr Shell mencari herdr, dan kalau belum ada langsung memasangnya lewat installer resmi herdr.dev (`install.sh` di Linux/macOS ke `~/.local/bin`, `install.ps1` di Windows), lalu memuat daftar session. Kalau gagal (misalnya offline), layar "herdr belum terpasang" menampilkan pesan error, tombol "Pasang herdr", dan perintah manual.
+- Panel "Session baru": tombol di samping "Folder awal" membuka dialog pilih folder bawaan OS.
+- "Folder awal" menyarankan subfolder yang cocok saat diketik (`~` dibaca sebagai home, folder tersembunyi muncul setelah mengetik `.`). Panah atas/bawah memilih, `Tab` masuk ke folder dan lanjut menyarankan isinya, `Enter` memakai folder terpilih, `Esc` menutup daftar tanpa menutup panel.
 
 ### Diubah
 - Paket `.deb` ikut memasang `curl` (dipakai installer herdr).
+- "Folder awal" di panel "Session baru" kini selalu terisi folder home, tidak lagi folder session yang aktif.
 
 ### Diperbaiki
 - herdr yang baru dipasang saat aplikasi berjalan kini langsung ditemukan ("Coba lagi" tidak lagi butuh restart). Di Windows, pencarian memakai PATH user terbaru dari registry.
