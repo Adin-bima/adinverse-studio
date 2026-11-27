@@ -10,6 +10,14 @@ Semua perubahan penting pada Adinverse Studio dicatat di sini. Format mengikuti 
 - Lease slot lintas perintah lewat MCP (`acquire_slot`, `release_slot`, `renew_lease`, `release_by_holder`, `list_leases`): lepas saat pane ditutup atau 15 menit tanpa pemakaian.
 - Pool akun dari `pools.json` (`lease_account`, `release_account`): satu akun hanya dipegang satu pane.
 - Kuota gate di status bar (mis. `browser 1/4`) dan panel antrean menampilkan slot semua gate serta lease.
+- Tim persona: "Tim baru..." membuat tim epic atau bugfix (orchestrator dan senior per bidang) yang masing-masing berjalan sebagai `claude --agent studio-...`.
+- Asisten per tugas lewat `spawn_assistant` dengan slot `assistant:<bidang>` dan `assistant:total`; senior memensiunkan lewat `retire_assistant`, atau otomatis setelah 30 menit sejak laporan.
+- `send_message` beramplop `[studio from=... persona=... task=...]`, tertunda sampai penerima idle.
+- Alur lapor, review, pensiun: asisten memakai `report_task`, senior menerima ringkasan dan path laporan.
+- Triage tim bugfix lewat `record_triage` sebelum tugas dibagi.
+- Hook gate untuk perintah heavy dan browser: perintah yang melewati gate ditolak dengan saran `adinverse-studio-cli heavy -- ...`.
+- `queue_task` menerima `persona` (asisten Studio) dan ikut hitungan slot asisten.
+- Pengaturan, Tim: opsi "Jalankan asisten sebagai: Pane / Subagent" per bidang. Mode Subagent tidak membuat space dan tidak memakai slot asisten.
 
 ## [0.4.0-alpha.1] - 2026-11-27
 

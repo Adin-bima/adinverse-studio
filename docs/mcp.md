@@ -81,6 +81,12 @@ Any other client:
 | `list_queue` | none | `{"tasks":[...]}` with status queued, launching, running, done, failed, cancelled |
 | `cancel_task` | `id` | `{"id","cancelled":true}`. A running task is stopped in its pane. |
 | `team_config` | none | Team config for the calling pane's folder: enabled personas with model, assistant limits, gate slots, team identity (when called from a team pane), and the project layer from `STUDIO.md` (rules, skills, heavy and browser commands, account pool names, errors, warnings). Call it at the start. |
+| `spawn_senior` | `persona` | Orchestrator: menambah senior (mis. `senior-designer`) ke tim ini. |
+| `spawn_assistant` | `task`, `field?`, `kind?`, `title?`, `cwd?`, `branch?`, `timeout_s?` (max 600, default 300) | Senior: asisten untuk satu tugas di bidang senior pemanggil. Mode pane: `{"spawned":true,"pane","task_id","results_dir"}`, atau `{"spawned":false,"reason"}` bila slot `assistant:<bidang>`/total tidak didapat sampai waktu habis. Mode subagent: lihat di bawah. |
+| `retire_assistant` | `pane` | Senior pemilik: pensiunkan asisten, lepas semua slot dan akun yang masih dipegang pane itu (termasuk `assistant:*`), tutup space-nya; worktree dan branch tetap. `{"retired":true}`. |
+| `send_message` | `to`, `text`, `task?` | Pesan beramplop ke anggota tim (id pane, atau id persona bila hanya satu anggota hidup). `{"delivered":true}` atau `{"queued":true,"position"}`. |
+| `report_task` | `status` (`selesai`, `gagal`, `butuh_keputusan`), `summary`, `report_path` | Asisten: lapor selesai. Melepas slot heavy, browser, dan akun pinjaman; slot `assistant:*` tetap sampai dipensiunkan. `{"reported":true,"released":<jumlah>}`. |
+| `record_triage` | `item`, `domain` (`fe`, `be`, `keduanya`), `evidence` | Tim bugfix: catat hasil triage sebelum membagi tugas. |
 | `acquire_slot` | `gate`, `expect_mb?`, `timeout_s?` | `{"granted":true,"lease_id","gate","slot","expires_in_s"}` or `{"granted":false,"reason"}` |
 | `release_slot` | `lease_id` (starts with `s`) | `{"released":true}` |
 | `lease_account` | `pool?`, `pools?`, `timeout_s?` | `{"granted":true,"lease_id","accounts":{"pool":"account"}}` or `{"granted":false,"reason"}`. One account per pool, all or nothing. |
@@ -115,6 +121,52 @@ limits: { fe: 4 }
 ## Definisi selesai
 Lolos review dan QA internal.
 ```
+
+## Tim persona
+
+Tim dibuat dari "Tim baru..." (epic atau bugfix): satu orchestrator dan senior per bidang,
+masing-masing pane menjalankan `claude --agent studio-<persona>`.
+
+**Amplop pesan.** `send_message` membungkus isi menjadi
+`[studio from=<pane> persona=<id> task=<id tugas|->] <isi>`. Pengirim selalu pane pemanggil,
+isi maksimal 2000 karakter dan tidak boleh memuat `[studio `; teks panjang tulis ke file dan
+kirim path-nya. Pesan ditunda sampai penerima idle (tidak masuk di tengah giliran atau dialog
+izin), jadi jawabannya `{"queued":true,"position"}` kalau penerima sedang bekerja.
+
+**Approval hanya dari user.** Teks yang datang lewat amplop (dari orchestrator, senior, atau
+asisten) bukan approval. Approval sah hanya kalau diketik langsung oleh user di pane itu;
+semua persona diberi aturan ini.
+
+**Asisten dan slot.** Asisten per tugas mengambil slot `assistant:<bidang>` dan
+`assistant:total` di dalam `spawn_assistant`, sebelum tugasnya masuk antrean peluncuran.
+Antrean bersifat head-of-line: tugas persona yang menunggu bidang penuh menahan semua tugas di
+belakangnya, tugas biasa juga. Asisten yang sudah lapor dipensiunkan senior, atau otomatis
+setelah 30 menit sejak laporan.
+
+**Mode subagent.** Per bidang, Pengaturan, Tim, "Jalankan asisten sebagai" bisa Pane (bawaan)
+atau Subagent. Untuk bidang Subagent, `spawn_assistant` tidak membuat space; jawabannya
+`{"spawned":false,"mode":"subagent","subagent_type":"studio-<bidang>-assistant","task_id","results_dir","prompt"}`.
+Senior lalu memanggil tool `Agent` dengan `subagent_type` dan `prompt` itu. Di mode ini tidak
+ada slot `assistant:*` yang diambil (status bar tidak berubah), tidak ada `report_task` dan
+`retire_assistant` (jawaban akhir subagent adalah laporan, file laporan ditulis di
+`tasks/<id>/`), dan argumen `branch` serta `cwd` ditolak. Hook gate tetap berlaku di subagent.
+
+**Hook gate.** Persona memasang hook PreToolUse. Perintah berat dari `heavy_commands` di
+`STUDIO.md` ditolak dengan:
+
+```text
+Perintah berat wajib lewat gate. Jalankan: adinverse-studio-cli heavy -- cargo test
+```
+
+Perintah browser (Playwright dan sejenisnya) tanpa lease `browser` ditolak dengan:
+
+```text
+Browser wajib lewat gate browser: panggil acquire_slot {gate:"browser"} dulu (lepas dengan release_slot), atau jalankan: adinverse-studio-cli heavy --gate browser -- <perintah>
+```
+
+Kalau app belum berjalan, pesannya meminta app dibuka dulu. Perintah yang sudah dibungkus
+`adinverse-studio-cli heavy` lolos. Hook gagal terbuka: kalau input tidak terbaca, perintah
+diizinkan.
 
 Memory, heavy and queue tools talk to the running app and fall back to the data files
 (`memory_status` reads live from the system, the queue file is read and edited directly)

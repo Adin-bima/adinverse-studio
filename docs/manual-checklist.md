@@ -401,3 +401,16 @@ Pengukuran otomatis (Linux, release; xlsx lewat child `table-convert` dari build
 | Ketik `~/Wo`: muncul saran subfolder; panah memilih, `Tab` masuk folder dan saran berganti ke isinya, `Enter` memakai folder terpilih | belum | belum | belum |
 | `Esc` saat saran tampil hanya menutup daftar (panel tetap terbuka); `Esc` kedua menutup panel | belum | belum | belum |
 | `Enter` tanpa saran terpilih tetap membuat session; klik saran masuk ke folder itu | belum | belum | belum |
+
+## Tim persona (plan 3a-2)
+
+Persiapan: build debug, session uji, repo uji dengan `STUDIO.md` generik berisi `heavy_commands: ["cargo test"]`, persona terpasang di config dir uji.
+
+| Skenario | Linux | macOS | Windows |
+| --- | --- | --- | --- |
+| "Tim baru..." bugfix: space `bugfix` berisi orchestrator dan Senior FE/QA/BE; tiap pane menjalankan `claude --agent studio-...` dan memanggil `team_config` | belum | belum | belum |
+| Di pane orchestrator minta "bagi tugas X ke Senior FE": pane Senior FE menerima teks berawalan `[studio from=... persona=orchestrator`; kirim saat Senior FE sedang bekerja: pesan baru masuk setelah giliran selesai | belum | belum | belum |
+| Senior FE `spawn_assistant`: muncul space `bugfix · fe-1`, status bar `assistant:fe` terpakai; asisten mencoba `cargo test`: ditolak hook dengan saran `adinverse-studio-cli heavy -- cargo test` | belum | belum | belum |
+| Asisten `report_task`: Senior FE menerima laporan; setelah 30 menit (atau ubah jam lewat build debug) asisten dipensiunkan otomatis, notifikasi muncul, slot asisten kembali bebas | belum | belum | belum |
+| Palet "Tutup tim bugfix": semua pane tim tertutup, folder hasil tetap ada | belum | belum | belum |
+| Pengaturan, Tim, "Jalankan asisten sebagai": Asisten FE = Subagent, Simpan; Senior FE `spawn_assistant`: tidak ada space baru, Senior FE memanggil tool `Agent` dengan `subagent_type` `studio-fe-assistant`; subagent mencoba `cargo test`: ditolak hook dengan saran yang sama; jawaban akhir subagent berupa laporan dan file laporan ada di `tasks/fe-<n>/`; status bar `assistant:fe` tidak berubah | belum | belum | belum |
