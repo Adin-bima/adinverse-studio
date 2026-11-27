@@ -102,3 +102,8 @@ export function isPasteKey(
 	if (e.altKey || e.key.toLowerCase() !== 'v') return false;
 	return mac ? e.metaKey && !e.ctrlKey && !e.shiftKey : e.ctrlKey && e.shiftKey && !e.metaKey;
 }
+
+/** Pane to focus before a drop lands: the one under the cursor when it is not already focused. */
+export function paneToFocus(hit: string | null, focused: string | null): string | null {
+	return hit && hit !== focused ? hit : null;
+}

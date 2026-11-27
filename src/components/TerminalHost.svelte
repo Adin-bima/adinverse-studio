@@ -14,13 +14,14 @@
 	import { matchShortcut, matchZoom } from '../lib/shortcuts';
 	import { linkHint, openTerminalLink, openTerminalPath, oscHint, type CellRef } from '../lib/term-open';
 	import { findPaths, hitAtCell, rowText, type PathHit } from '../lib/term-links';
-	import { decidePaste, isPasteKey, pathStyle, typedPaths } from '../lib/term-drop';
+	import { decidePaste, isPasteKey, paneToFocus, pathStyle, typedPaths } from '../lib/term-drop';
 	import { registerDropHost } from '../lib/term-drop-host';
 	import { ModClicks, paneRow } from '../lib/mod-click';
 	import { panelOpen, prefs, ptySizes, setStatus, statuses, views } from '../lib/stores';
 	import { toast } from '../lib/toast';
 	import { isLinux, useWebgl } from '../lib/settings';
 	import { termFontSize, uiZoom, ZOOM_REFIT_MS } from '../lib/zoom';
+	import { viewportRect } from '../lib/uiscale';
 	import { get } from 'svelte/store';
 	import PaneMenuLayer from './PaneMenuLayer.svelte';
 	import StoppedPanel from './StoppedPanel.svelte';
@@ -718,13 +719,24 @@
 		if (text) pasteText(text.trimEnd() + ' ');
 	}
 
+	/** A drop goes to the pane under the cursor: focus it first, falling back to the focused pane. */
+	async function dropPaths(paths: string[], x: number, y: number) {
+		if (outer && cell.w > 0 && cell.h > 0) {
+			const r = viewportRect(outer);
+			const hit = hitPane(view?.layout ?? null, view?.focusedPaneId ?? null, x - r.left, y - r.top, cell, crop);
+			const target = paneToFocus(hit.paneId, view?.focusedPaneId ?? null);
+			if (target) await api.herdrCall(name, 'pane.focus', { pane_id: target }).catch(() => {});
+		}
+		typePaths(paths);
+	}
+
 	let dropOver = $state(false);
 	onMount(() =>
 		registerDropHost({
 			el: () => outer,
 			active: () => visible && ready && !showStopped,
 			over: (on) => (dropOver = on),
-			drop: typePaths
+			drop: dropPaths
 		})
 	);
 

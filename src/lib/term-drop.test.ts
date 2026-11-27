@@ -6,6 +6,7 @@ import {
 	parseClipboardFiles,
 	parseGnomeCopied,
 	parseUriList,
+	paneToFocus,
 	pathStyle,
 	quotePath,
 	typedPaths
@@ -85,5 +86,13 @@ describe('dropTarget / isPasteKey', () => {
 		expect(isPasteKey(k({ ctrlKey: true }), false)).toBe(false);
 		expect(isPasteKey(k({ metaKey: true, key: 'v' }), true)).toBe(true);
 		expect(isPasteKey(k({ metaKey: true, key: 'v' }), false)).toBe(false);
+	});
+});
+
+describe('paneToFocus', () => {
+	it('focuses only a different pane under the cursor', () => {
+		expect(paneToFocus('p2', 'p1')).toBe('p2');
+		expect(paneToFocus('p1', 'p1')).toBeNull();
+		expect(paneToFocus(null, 'p1')).toBeNull();
 	});
 });

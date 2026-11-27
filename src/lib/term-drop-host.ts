@@ -7,7 +7,8 @@ export type DropHost = {
 	el: () => HTMLElement | undefined;
 	active: () => boolean;
 	over: (on: boolean) => void;
-	drop: (paths: string[]) => void;
+	/** `x`/`y` are viewport CSS px. */
+	drop: (paths: string[], x: number, y: number) => void;
 };
 
 const hosts = new Set<DropHost>();
@@ -37,7 +38,10 @@ function listen() {
 		const target = hit(p.position.x, p.position.y);
 		if (p.type === 'drop') {
 			setHot(null);
-			if (target && p.paths.length) target.drop(p.paths);
+			if (target && p.paths.length) {
+				const dpr = window.devicePixelRatio || 1;
+				target.drop(p.paths, p.position.x / dpr, p.position.y / dpr);
+			}
 			return;
 		}
 		setHot(target);
