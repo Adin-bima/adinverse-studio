@@ -199,6 +199,8 @@ mod tests {
                 memory: None,
                 gate: Some(gate.clone()),
                 queue: None,
+                studio: None,
+                caller_lookup: None,
             }),
         );
         (name, gate, srv)

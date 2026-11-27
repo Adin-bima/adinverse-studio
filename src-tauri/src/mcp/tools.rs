@@ -224,6 +224,24 @@ fn memory_json(s: &Sample) -> Value {
 }
 
 /// From the GUI (with load per session); without it, a local sample without sessions.
+/// Konfigurasi tim: dari GUI bila berjalan, selain itu dihitung lokal (tanpa identitas tim).
+pub async fn team_config(ctx: &McpCtx) -> Result<Value, String> {
+    let cwd = ctx.cwd.clone().ok_or("folder kerja tidak diketahui")?;
+    let holder = LeaseHolder::from_origin(&ctx.origin).ok();
+    if let Some(Ok(Reply::Json(v))) = ask_gui(ctx, Request::TeamConfig { cwd: cwd.clone(), holder }).await {
+        return Ok(v);
+    }
+    let dir = ctx.data_dir.clone();
+    tokio::task::spawn_blocking(move || {
+        let settings = crate::studio::settings::load(&dir, None);
+        let limits = crate::memory::Limits::load(&dir);
+        let layer = crate::studio::layer::load_layer(std::path::Path::new(&cwd), &settings);
+        crate::studio::team_config::team_config(&settings, &limits, layer.as_ref(), None)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
 pub async fn memory_status(ctx: &McpCtx) -> Result<Value, String> {
     if let Some(Ok(Reply::Memory(st))) = ask_gui(ctx, Request::MemoryStatus).await
         && st.is_ready()
@@ -652,6 +670,11 @@ pub fn tool_list() -> Value {
             }
         },
         {
+            "name": "team_config",
+            "description": "Konfigurasi tim untuk folder ini: persona aktif, batas asisten, slot gate, dan lapisan project (aturan, skill, perintah berat). Panggil saat mulai.",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
             "name": "wait_for_capacity",
             "description": "Tunggu sampai memori cukup sebelum menjalankan perintah berat. Tidak memegang slot. Balas {granted:true} atau {granted:false, reason} saat waktu habis.",
             "inputSchema": {
@@ -710,6 +733,7 @@ pub async fn call(name: &str, args: Value, ctx: &McpCtx) -> Result<Value, String
             notify(a.title, a.body, ctx).await
         }
         "memory_status" => memory_status(ctx).await,
+        "team_config" => team_config(ctx).await,
         "queue_task" => queue_task(parse(args)?, ctx).await,
         "list_queue" => list_queue(ctx).await,
         "cancel_task" => cancel_task(parse::<IdArg>(args)?.id, ctx).await,
@@ -849,7 +873,7 @@ mod tests {
         let names: Vec<_> = tool_list().as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
         assert_eq!(
             names,
-            ["acquire_slot", "cancel_reminder", "cancel_task", "lease_account", "list_leases", "list_queue", "list_reminders", "memory_status", "notify", "queue_task", "release_account", "release_by_holder", "release_slot", "remind", "renew_lease", "wait_for_capacity"]
+            ["acquire_slot", "cancel_reminder", "cancel_task", "lease_account", "list_leases", "list_queue", "list_reminders", "memory_status", "notify", "queue_task", "release_account", "release_by_holder", "release_slot", "remind", "renew_lease", "team_config", "wait_for_capacity"]
         );
     }
 
@@ -892,6 +916,8 @@ mod tests {
                 memory: Some(crate::memory::MemoryWatch { rx: tx.subscribe(), history: Default::default() }),
                 gate: Some(gate),
                 queue: None,
+                studio: None,
+                caller_lookup: None,
             }),
         );
         // The local fake says plenty: the answer must come from the GUI.
@@ -931,6 +957,24 @@ mod tests {
         assert_eq!(v, json!({"level": "LOW", "availGb": 5.1, "swapFreeGb": 0.0, "sessions": []}));
     }
 
+    #[tokio::test]
+    async fn team_config_without_gui_is_local() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().canonicalize().unwrap().join("repo");
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+        std::fs::write(repo.join("STUDIO.md"), "---\nversion: 1\n---\n## Definisi selesai\nOk.\n").unwrap();
+        let data = dir.path().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        let mut s = crate::studio::settings::TeamSettings::default_for(None);
+        s.enabled = true;
+        crate::studio::settings::save(&data, &s).unwrap();
+        let c = McpCtx { cwd: Some(repo.to_string_lossy().into_owned()), ..ctx(&data) };
+        let v = call("team_config", json!({}), &c).await.unwrap();
+        assert_eq!(v["enabled"], true);
+        assert_eq!(v["project"]["studio_md"], repo.join("STUDIO.md").to_string_lossy().as_ref());
+        assert!(v["team"].is_null());
+    }
+
     fn lease_ctx(dir: &std::path::Path, control: String) -> McpCtx {
         let mut c = McpCtx { control, ..ctx(dir) };
         c.origin.session = Some("hs-a".into());
@@ -953,6 +997,8 @@ mod tests {
                 memory: Some(crate::memory::MemoryWatch { rx: tx.subscribe(), history: Default::default() }),
                 gate: Some(gate),
                 queue: None,
+                studio: None,
+                caller_lookup: None,
             }),
         );
         std::mem::forget(tx);

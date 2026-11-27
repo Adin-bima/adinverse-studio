@@ -617,6 +617,8 @@ mod tests {
                 memory: None,
                 gate: Some(gate.clone()),
                 queue: None,
+                studio: None,
+                caller_lookup: None,
             }),
         );
         let marker = dir.path().join("running");
@@ -718,6 +720,8 @@ mod tests {
                 memory: None,
                 gate: Some(gate.clone()),
                 queue: None,
+                studio: None,
+                caller_lookup: None,
             }),
         );
         let marker = dir.path().join("running");

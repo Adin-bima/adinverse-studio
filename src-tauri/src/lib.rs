@@ -157,6 +157,12 @@ pub fn run() {
                     sample: rx.clone(),
                 }
                 .spawn();
+                let total_mb = {
+                    let first = rx.borrow();
+                    (first.at_ms > 0 && first.total_mb > 0).then_some(first.total_mb)
+                };
+                let studio = studio::state::StudioSettings::new(data_dir.clone(), total_mb);
+                app.manage(studio.clone());
                 let watch = memory::MemoryWatch { rx, history };
                 app.manage(watch.clone());
                 control::spawn_server(
@@ -166,6 +172,8 @@ pub fn run() {
                         memory: Some(watch),
                         gate: Some(gate),
                         queue: Some(queue),
+                        studio: Some(studio),
+                        caller_lookup: None,
                     }),
                 );
                 reminders.spawn();

@@ -137,7 +137,7 @@ async fn stale_socket_removed_and_mode_0600() {
 async fn app_control_handles_reminders() {
     let dir = tempfile::tempdir().unwrap();
     let name = unique_name(dir.path());
-    let _srv = spawn_server(name.clone(), Arc::new(handler::AppControl { reminders: crate::reminders::scheduler::ReminderService::headless(dir.path()), memory: None, gate: None, queue: None }));
+    let _srv = spawn_server(name.clone(), Arc::new(handler::AppControl { reminders: crate::reminders::scheduler::ReminderService::headless(dir.path()), memory: None, gate: None, queue: None, studio: None, caller_lookup: None }));
     let mut conn = connect(&name).await.unwrap();
     let at = chrono::Local::now() + chrono::Duration::hours(1);
     let req = Request::Remind { at, message: "m".into(), title: None, origin: Default::default() };
@@ -294,6 +294,8 @@ async fn heavy_lease_released_on_client_disconnect() {
             memory: None,
             gate: Some(gate.clone()),
             queue: None,
+            studio: None,
+            caller_lookup: None,
         }),
     );
     let acquire = Request::HeavyAcquire { expect_mb: None, label: "a".into(), gate: None, holder: None };

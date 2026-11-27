@@ -358,7 +358,7 @@ mod tests {
         let c = ctx(dir.path());
         let q = crate::queue::scheduler::QueueService::new(dir.path(), Arc::new(crate::reminders::scheduler::NullEmitter));
         block(async {
-            let _srv = spawn_server(c.control.clone(), Arc::new(AppControl { reminders: crate::reminders::scheduler::ReminderService::headless(dir.path()), memory: None, gate: None, queue: Some(q.clone()) }));
+            let _srv = spawn_server(c.control.clone(), Arc::new(AppControl { reminders: crate::reminders::scheduler::ReminderService::headless(dir.path()), memory: None, gate: None, queue: Some(q.clone()), studio: None, caller_lookup: None }));
             let out = run_queue(add_cmd("satu", dir.path()), &c).await.unwrap();
             assert!(out.ends_with("masuk antrian (posisi 1)"), "{out}");
             let id = q.snapshot().tasks[0].id.clone();
@@ -373,7 +373,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let c = ctx(dir.path());
         block(async {
-            let _srv = spawn_server(c.control.clone(), Arc::new(AppControl { reminders: crate::reminders::scheduler::ReminderService::headless(dir.path()), memory: None, gate: None, queue: None }));
+            let _srv = spawn_server(c.control.clone(), Arc::new(AppControl { reminders: crate::reminders::scheduler::ReminderService::headless(dir.path()), memory: None, gate: None, queue: None, studio: None, caller_lookup: None }));
             assert!(control::connect(&c.control).await.is_some());
             let out = run_queue(add_cmd("satu", dir.path()), &c).await.unwrap();
             assert!(out.ends_with("(posisi 1)"), "{out}");
@@ -396,7 +396,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let c = ctx(dir.path());
         block(async {
-            let _srv = spawn_server(c.control.clone(), Arc::new(AppControl { reminders: crate::reminders::scheduler::ReminderService::headless(dir.path()), memory: None, gate: None, queue: None }));
+            let _srv = spawn_server(c.control.clone(), Arc::new(AppControl { reminders: crate::reminders::scheduler::ReminderService::headless(dir.path()), memory: None, gate: None, queue: None, studio: None, caller_lookup: None }));
             assert!(control::connect(&c.control).await.is_some(), "GUI path must be used");
             let out = run_remind(&remind_args(Some("+1h"), Some("rapat"), None), &c).await.unwrap();
             assert!(out.starts_with("Pengingat dijadwalkan ") && out.contains(": rapat (id r"), "{out}");

@@ -67,6 +67,12 @@ pub enum Request {
     QueueCancel {
         id: String,
     },
+    /// Konfigurasi tim untuk `cwd`; `Json` atau `Error`.
+    TeamConfig {
+        cwd: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        holder: Option<LeaseHolder>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -92,6 +98,7 @@ pub enum Reply {
     Lease(LeaseInfo),
     Leases { leases: Vec<LeaseInfo>, usage: Vec<GateUsage> },
     Released { count: usize },
+    Json(serde_json::Value),
 }
 
 /// One line on the wire: `{"id":1,"req":{"cmd":"ping"}}`.
@@ -198,6 +205,8 @@ mod tests {
             Request::QueueAdd(task().spec),
             Request::QueueList,
             Request::QueueCancel { id: "q".into() },
+            Request::TeamConfig { cwd: "/x".into(), holder: None },
+            Request::TeamConfig { cwd: "/x".into(), holder: Some(holder()) },
         ];
         for req in reqs {
             let f = RequestFrame { id: 1, req };
@@ -219,6 +228,7 @@ mod tests {
             Reply::Lease(lease()),
             Reply::Leases { leases: vec![lease()], usage: vec![crate::gate::GateUsage { gate: crate::gate::GateName::browser(), in_use: 1, slots: 4 }] },
             Reply::Released { count: 2 },
+            Reply::Json(serde_json::json!({"enabled": true})),
         ];
         for reply in replies {
             let f = ReplyFrame { id: 2, reply };
