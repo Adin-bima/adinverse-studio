@@ -63,6 +63,7 @@ export type Persisted = {
 	/** Per session, sidebar group key to its sort mode; absent = herdr order. */
 	groupSort: Record<string, Record<string, string>>;
 	terminalMinimized: boolean;
+	viewerHidden: boolean;
 	/** Whole-window zoom factor, 0.5-2. */
 	uiZoom: number;
 	/** Viewer-area zoom factor, 0.5-2. */

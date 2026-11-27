@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { needsRestart, normalizeRenderMode, normalizeTerminalRenderer, useWebgl, RENDER_MODES, settingsCommands, settingsModel } from './settings';
+import { needsRestart, normalizeRenderMode, normalizeTerminalRenderer, useWebgl, RENDER_MODES, settingsCommands, settingsModel, SETTING_GROUPS, TERMINAL_RENDERERS } from './settings';
 
 describe('settings model', () => {
 	it('normalizes render modes leniently', () => {
@@ -43,4 +43,11 @@ describe('settings model', () => {
 		item.run();
 		expect(n).toBe(1);
 	});
+});
+
+it('radio groups have a heading and a description', () => {
+	expect(SETTING_GROUPS.terminalRenderer).toEqual({ title: 'Renderer terminal', hint: 'Cara terminal digambar. Berlaku langsung.' });
+	expect(SETTING_GROUPS.renderMode.title).toBe('Mode render jendela (Linux)');
+	expect(SETTING_GROUPS.renderMode.hint).toBe('Pengaturan WebKitGTK untuk seluruh jendela. Perlu mulai ulang.');
+	expect(TERMINAL_RENDERERS.map((r) => r.id)).toEqual(['auto', 'webgl', 'dom']);
 });

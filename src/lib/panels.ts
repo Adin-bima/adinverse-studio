@@ -26,6 +26,20 @@ export function terminalMinimized(pref: boolean, viewerTabs: number): boolean {
 	return pref && viewerTabs > 0;
 }
 
+/** The viewer collapses only while it has tabs. */
+export function viewerHiddenEff(pref: boolean, viewerTabs: number): boolean {
+	return pref && viewerTabs > 0;
+}
+
+/** Hide prefs after toggling one side; the terminal and the viewer are never both hidden. */
+export function toggleHidden(
+	side: 'terminal' | 'viewer',
+	cur: { terminal: boolean; viewer: boolean }
+): { terminal: boolean; viewer: boolean } {
+	const hide = !cur[side];
+	return side === 'terminal' ? { terminal: hide, viewer: hide ? false : cur.viewer } : { viewer: hide, terminal: hide ? false : cur.terminal };
+}
+
 /** Closing the last viewer tab restores the terminal; otherwise the preference stays. */
 export function nextTerminalPref(pref: boolean, _prevTabs: number, tabs: number): boolean {
 	return tabs === 0 ? false : pref;

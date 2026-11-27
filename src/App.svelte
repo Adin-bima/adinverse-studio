@@ -46,6 +46,9 @@
 		terminalMin,
 		toggleMirror,
 		toggleTerminal,
+		toggleViewer,
+		revealViewer,
+		viewerHidden,
 		viewerTabCount,
 		viewer,
 		VIEWER_MIN,
@@ -159,7 +162,7 @@
 	// Zoomed panels take `zoom` times their px width on screen.
 	const treeFits = $derived(room >= TREE_MIN * $uiZoom);
 	const showTree = $derived($explorerOpen && treeFits);
-	const showViewer = $derived(showTree && $viewer.groups.length > 0 && room >= TREE_MIN * $uiZoom + VIEWER_MIN);
+	const showViewer = $derived(showTree && !$viewerHidden && $viewer.groups.length > 0 && room >= TREE_MIN * $uiZoom + VIEWER_MIN);
 	const viewerMax = $derived(Math.max(VIEWER_MIN, Math.floor((windowWidth || 1400) * 0.6)));
 	const viewerW = $derived(clampPanel($viewerWidth, VIEWER_MIN, viewerMax, 520));
 	const resizeViewer = (w: number) => setViewerWidth(clampPanel(w, VIEWER_MIN, viewerMax, 520));
@@ -216,6 +219,7 @@
 
 	function openInViewer(root: string, rel: string) {
 		viewer.update((s) => openFile(s, root, rel));
+		revealViewer();
 		if (!$explorerOpen) setExplorerOpen(true);
 		if (!treeFits) toast('Jendela terlalu sempit untuk panel file');
 	}
@@ -554,8 +558,8 @@
 		...reminderPaletteCommands({ create: createReminder }),
 		...mcpPaletteCommands(() => mcpInstallOpen.set(true)),
 		...viewPaletteCommands(
-			{ viewerOpen: $viewerTabCount > 0, minimized },
-			{ toggleTerminal, zoom: zoomBy, openInbox: () => inboxOpen.set(true) }
+			{ viewerOpen: $viewerTabCount > 0, minimized, viewerHidden: $viewerHidden },
+			{ toggleTerminal, toggleViewer, zoom: zoomBy, openInbox: () => inboxOpen.set(true) }
 		),
 		...queueCommands($queue.paused, {
 			openPanel: () => queuePanelOpen.set(true),
@@ -667,7 +671,7 @@
 				<!-- Stays mounted while minimized: same size, hidden, so xterm and the PTY are untouched. -->
 				<div class="held" style:min-width={minimized ? `${heldW}px` : undefined} style:width={minimized ? `${heldW}px` : undefined}>
 					{#if $active && activeView}
-						<HerdrTabBar session={$active} view={activeView} />
+						<HerdrTabBar session={$active} view={activeView} canHideTerminal={showViewer} />
 					{/if}
 					<div class="terminals">
 						{#each $openTabs as name (name)}

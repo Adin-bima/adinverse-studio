@@ -3,7 +3,7 @@ import * as api from './api';
 import type { Crop } from './crop';
 import { paneAtCell } from './hittest';
 import { activeSpace } from './explorer';
-import { pendingJump, revealRequest, setExplorerOpen, explorerOpen, views, viewer } from './stores';
+import { pendingJump, revealRequest, revealViewer, setExplorerOpen, explorerOpen, views, viewer } from './stores';
 import { oscTarget, pathCandidates, routeFor, type PathRef } from './term-links';
 import { toast } from './toast';
 import { TABLE_EXT, openFile } from './viewer-state';
@@ -93,6 +93,7 @@ export async function openTerminalPath(session: string, hit: PathRef, at: CellRe
 			pendingJump.set(jump);
 		} else pendingJump.set(null);
 		viewer.update((s) => openFile(s, r.root, r.rel));
+		revealViewer();
 	}
 	if (route.reveal) revealRequest.set({ root: r.root, rel: r.rel });
 	// The tree (and with it the viewer) shows only while the explorer is open; it loads lazily.

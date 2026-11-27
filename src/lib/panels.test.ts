@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { canAttach, canFit, nextTerminalPref, panelOrder, panelSlot, resizeDelta, sidebarEdge, terminalMinimized, type PanelId } from './panels';
+import { canAttach, canFit, nextTerminalPref, panelOrder, panelSlot, resizeDelta, sidebarEdge, terminalMinimized, toggleHidden, viewerHiddenEff, type PanelId } from './panels';
 
 test('panel order mirrors', () => {
 	expect(panelOrder(false)).toEqual(['sidebar', 'terminal', 'viewer', 'tree']);
@@ -47,4 +47,19 @@ test('no attach while minimized or before a measured size', () => {
 	expect(canAttach({ minimized: true, sized: true })).toBe(false);
 	expect(canAttach({ minimized: false, sized: false })).toBe(false);
 	expect(canAttach({ minimized: false, sized: true })).toBe(true);
+});
+
+test('viewer hidden only counts with tabs', () => {
+	expect(viewerHiddenEff(true, 0)).toBe(false);
+	expect(viewerHiddenEff(true, 2)).toBe(true);
+	expect(viewerHiddenEff(false, 2)).toBe(false);
+});
+
+test('terminal and viewer are never both hidden', () => {
+	expect(toggleHidden('terminal', { terminal: false, viewer: false })).toEqual({ terminal: true, viewer: false });
+	expect(toggleHidden('viewer', { terminal: false, viewer: false })).toEqual({ terminal: false, viewer: true });
+	expect(toggleHidden('viewer', { terminal: true, viewer: false })).toEqual({ terminal: false, viewer: true });
+	expect(toggleHidden('terminal', { terminal: false, viewer: true })).toEqual({ terminal: true, viewer: false });
+	expect(toggleHidden('terminal', { terminal: true, viewer: false })).toEqual({ terminal: false, viewer: false });
+	expect(toggleHidden('viewer', { terminal: false, viewer: true })).toEqual({ terminal: false, viewer: false });
 });

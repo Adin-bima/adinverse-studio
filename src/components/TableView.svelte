@@ -632,6 +632,14 @@
 
 	// --- copy, status, formula ------------------------------------------------------
 
+	export function hasSelection(): boolean {
+		return !!sel && !!meta;
+	}
+
+	export function copySelection(): Promise<void> {
+		return copy();
+	}
+
 	async function copy() {
 		if (!sel || !meta) return;
 		const r = selRect(sel);

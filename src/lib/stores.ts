@@ -1,7 +1,7 @@
 import { derived, get, writable } from 'svelte/store';
 import * as api from './api';
 import type { LiveStatus, Persisted, PtySize, SessionInfo } from './api';
-import { terminalMinimized } from './panels';
+import { terminalMinimized, toggleHidden, viewerHiddenEff } from './panels';
 import { clampWidth } from './sidebar';
 import { parseGroupSort, withGroupSort, type SortMode } from './space-sort';
 import { toast } from './toast';
@@ -46,9 +46,24 @@ export const terminalMinPref = writable(false);
 export const viewerTabCount = derived(viewer, ($v) => $v.groups.reduce((n, g) => n + g.tabs.length, 0));
 export const terminalMin = derived([terminalMinPref, viewerTabCount], ([$p, $n]) => terminalMinimized($p, $n));
 
+/** Viewer collapsed so the terminal takes the full width, persisted; effective only while tabs exist. */
+export const viewerHiddenPref = writable(false);
+export const viewerHidden = derived([viewerHiddenPref, viewerTabCount], ([$p, $n]) => viewerHiddenEff($p, $n));
+
 export function setTerminalPref(v: boolean): void {
 	terminalMinPref.set(v);
 	updatePrefs({ terminalMinimized: v });
+}
+
+export function setViewerHiddenPref(v: boolean): void {
+	viewerHiddenPref.set(v);
+	updatePrefs({ viewerHidden: v });
+}
+
+function toggleSide(side: 'terminal' | 'viewer'): void {
+	const next = toggleHidden(side, { terminal: get(terminalMinPref), viewer: get(viewerHiddenPref) });
+	if (next.terminal !== get(terminalMinPref)) setTerminalPref(next.terminal);
+	if (next.viewer !== get(viewerHiddenPref)) setViewerHiddenPref(next.viewer);
 }
 
 export function toggleTerminal(): void {
@@ -56,7 +71,20 @@ export function toggleTerminal(): void {
 		toast('Buka file di penampil dulu');
 		return;
 	}
-	setTerminalPref(!get(terminalMinPref));
+	toggleSide('terminal');
+}
+
+export function toggleViewer(): void {
+	if (get(viewerTabCount) === 0) {
+		toast('Belum ada file terbuka');
+		return;
+	}
+	toggleSide('viewer');
+}
+
+/** A file was opened: a hidden viewer shows again. */
+export function revealViewer(): void {
+	if (get(viewerHiddenPref)) setViewerHiddenPref(false);
 }
 
 /** A line to scroll to once its file is shown (from a terminal path like `a.ts:42`). */
@@ -97,6 +125,7 @@ export const defaultPrefs = (): Persisted => ({
 	mentionFormat: 'path',
 	groupSort: {},
 	terminalMinimized: false,
+	viewerHidden: false,
 	uiZoom: 1,
 	viewerZoom: 1,
 	renderMode: 'default',
@@ -143,6 +172,8 @@ export function restore(p: Persisted, list: SessionInfo[]) {
 	// Viewer tabs are not persisted, so the pref only lives within a session.
 	terminalMinPref.set(false);
 	if (p.terminalMinimized) updatePrefs({ terminalMinimized: false });
+	viewerHiddenPref.set(false);
+	if (p.viewerHidden) updatePrefs({ viewerHidden: false });
 	renderModeAtLaunch.update((m) => m ?? normalizeRenderMode(p.renderMode));
 	sessions.set(list);
 	const known = new Set(list.map((s) => s.name));
