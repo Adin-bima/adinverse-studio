@@ -11,6 +11,7 @@
 //! sample and once more before a grant.
 
 use super::slots;
+use super::GateName;
 use super::rules::{Decision, GateState, HoldReason, Need, decide, gate_level, override_confirms, reason_text, swap_info};
 use crate::app::Emitter;
 use crate::control::server::MAX_INFLIGHT_TOTAL;
@@ -367,7 +368,7 @@ impl GateService {
     /// Probes the slot lock files this GUI did not lease. Does not re-evaluate by itself.
     pub fn refresh_external(&self) {
         let own = lock(&self.slots).own.clone();
-        let held = slots::held_slots(&self.data_dir, self.limits().heavy_slots, &own);
+        let held = slots::held_slots(&self.data_dir, &GateName::heavy(), self.limits().heavy_slots, &own);
         let mut book = lock(&self.slots);
         let own = book.own.clone();
         book.external = held.difference(&own).copied().collect();
@@ -383,7 +384,7 @@ impl GateService {
         let mut text = reason_text(&reason);
         if matches!(reason, HoldReason::Slots { .. }) {
             let used = lock(&self.slots).used();
-            text.push_str(&slots::holders_suffix(&self.data_dir, used));
+            text.push_str(&slots::holders_suffix(&self.data_dir, &GateName::heavy(), used));
         }
         Some((text, awaiting))
     }
@@ -394,8 +395,8 @@ impl GateService {
         used.into_iter()
             .map(|slot| SlotHolder {
                 slot,
-                holder: slots::describe_holder(&self.data_dir, slot),
-                session: slots::read_holder(&self.data_dir, slot).and_then(|h| h.session),
+                holder: slots::describe_holder(&self.data_dir, &GateName::heavy(), slot),
+                session: slots::read_holder(&self.data_dir, &GateName::heavy(), slot).and_then(|h| h.session),
             })
             .collect()
     }
@@ -440,7 +441,7 @@ impl GateService {
                             i += 1;
                             continue;
                         };
-                        if slots::is_held(&self.data_dir, n) {
+                        if slots::is_held(&self.data_dir, &GateName::heavy(), n) {
                             // Taken since the last probe: count it and decide this waiter again.
                             book.external.insert(n);
                             st.heavy_in_use = book.in_use();
@@ -806,7 +807,7 @@ mod tests {
         let _a = svc.acquire(heavy(), "a".into(), o1).await.unwrap();
         let _b = svc.acquire(heavy(), "b".into(), o2).await.unwrap();
         // The command on slot 1 started a daemon and ended; the daemon keeps the slot.
-        slots::write_holder(dir.path(), 1, std::process::id(), "sccache --start-server", Some("s1")).unwrap();
+        slots::write_holder(dir.path(), &GateName::heavy(), 1, std::process::id(), "sccache --start-server", Some("s1")).unwrap();
         let (o3, mut r3, _c3) = ReplySink::test_pair(3);
         let s3 = svc.clone();
         let c = tokio::spawn(async move { s3.acquire(heavy(), "c".into(), o3).await });
@@ -1061,7 +1062,7 @@ mod tests {
     async fn restarted_gui_counts_slot_files_held_by_running_clis() {
         let f = fx(sample(20000));
         // A CLI from an earlier GUI run (or local mode) still runs with slot 1.
-        let held = slots::try_lock_slot(f._dir.path(), 1).unwrap().unwrap();
+        let held = slots::try_lock_slot(f._dir.path(), &GateName::heavy(), 1).unwrap().unwrap();
         f.svc.refresh_external();
         let (o1, _r1, _c1) = ReplySink::test_pair(1);
         let a = f.svc.acquire(heavy(), "a".into(), o1).await.unwrap();
@@ -1084,12 +1085,12 @@ mod tests {
     async fn slot_taken_since_last_probe_is_skipped_at_grant() {
         let f = fx(sample(20000));
         // Locked after the last probe: the grant-time check must catch it.
-        let held = slots::try_lock_slot(f._dir.path(), 1).unwrap().unwrap();
+        let held = slots::try_lock_slot(f._dir.path(), &GateName::heavy(), 1).unwrap().unwrap();
         let (o, _r, _c) = ReplySink::test_pair(1);
         let a = f.svc.acquire(heavy(), "a".into(), o).await.unwrap();
         assert_eq!(a.slot, Some(2));
         // Extra slot files above the slot count still count as used.
-        let h7 = slots::try_lock_slot(f._dir.path(), 7).unwrap().unwrap();
+        let h7 = slots::try_lock_slot(f._dir.path(), &GateName::heavy(), 7).unwrap().unwrap();
         f.svc.refresh_external();
         f.svc.pump();
         assert_eq!(f.svc.state().heavy_in_use, 3);

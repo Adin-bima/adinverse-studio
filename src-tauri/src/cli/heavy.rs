@@ -10,7 +10,7 @@
 use super::args::HeavyArgs;
 use crate::control::{self, ControlConn, Reply, Request};
 use crate::gate::slots::{self, try_lock_slot};
-use crate::gate::{Decision, GateState, HoldReason, Need, decide, reason_text};
+use crate::gate::{Decision, GateName, GateState, HoldReason, Need, decide, reason_text};
 use crate::memory::{Limits, LimitsCache, Sample, level, sample_once};
 use std::fs::File;
 use std::io;
@@ -161,7 +161,7 @@ pub async fn run_heavy_with(args: HeavyArgs, data_dir: &Path, control: &str, mut
 /// Names this CLI as the holder of slot `n`, so a wait elsewhere can show who has it. A
 /// failure only loses that display.
 fn record_holder(dir: &Path, n: u8, label: &str) {
-    if let Err(e) = slots::write_holder(dir, n, std::process::id(), label, std::env::var("HERDR_SESSION").ok().filter(|v| !v.is_empty()).as_deref()) {
+    if let Err(e) = slots::write_holder(dir, &GateName::heavy(), n, std::process::id(), label, std::env::var("HERDR_SESSION").ok().filter(|v| !v.is_empty()).as_deref()) {
         eprintln!("{PREFIX} gagal mencatat pemegang slot {n}: {e}");
     }
 }
@@ -170,7 +170,7 @@ fn record_holder(dir: &Path, n: u8, label: &str) {
 /// briefly before giving up.
 async fn lock_granted(dir: &Path, n: u8) -> io::Result<Option<File>> {
     for _ in 0..20 {
-        if let Some(f) = try_lock_slot(dir, n)? {
+        if let Some(f) = try_lock_slot(dir, &GateName::heavy(), n)? {
             return Ok(Some(f));
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -209,8 +209,8 @@ async fn local_acquire(
         let limits = cache.get(dir);
         let mut free = Vec::new();
         let mut held = Vec::new();
-        for n in slots::candidates(dir, limits.heavy_slots) {
-            match try_lock_slot(dir, n)? {
+        for n in slots::candidates(dir, &GateName::heavy(), limits.heavy_slots) {
+            match try_lock_slot(dir, &GateName::heavy(), n)? {
                 // Only numbers within the slot count are handed out.
                 Some(f) if n <= limits.heavy_slots => free.push((n, f)),
                 Some(_) => {}
@@ -231,7 +231,7 @@ async fn local_acquire(
                 if printer.is_due() {
                     let mut text = reason_text(&reason);
                     if matches!(reason, HoldReason::Slots { .. }) {
-                        text.push_str(&slots::holders_suffix(dir, held.iter().copied()));
+                        text.push_str(&slots::holders_suffix(dir, &GateName::heavy(), held.iter().copied()));
                     }
                     printer.print(&text, false);
                 }
@@ -512,8 +512,8 @@ mod tests {
     async fn local_gate_waits_for_a_free_slot_lock() {
         let dir = tempfile::tempdir().unwrap();
         // Slot 7 lies above the slot count (an override, a lowered limit) and still counts.
-        let s1 = try_lock_slot(dir.path(), 1).unwrap().unwrap();
-        let s2 = try_lock_slot(dir.path(), 7).unwrap().unwrap();
+        let s1 = try_lock_slot(dir.path(), &GateName::heavy(), 1).unwrap().unwrap();
+        let s2 = try_lock_slot(dir.path(), &GateName::heavy(), 7).unwrap().unwrap();
         let d = dir.path().to_path_buf();
         let ctl = control_for(dir.path());
         let h = tokio::spawn(async move {
@@ -527,7 +527,7 @@ mod tests {
         // A child forked by a parallel test keeps a copy of the slot fd until its exec, so
         // poll with a bound instead of checking once.
         let t = std::time::Instant::now();
-        while try_lock_slot(dir.path(), 2).unwrap().is_none() {
+        while try_lock_slot(dir.path(), &GateName::heavy(), 2).unwrap().is_none() {
             assert!(t.elapsed() < Duration::from_secs(5), "slot 2 still held after the command ended");
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -568,14 +568,14 @@ mod tests {
             assert!(t.elapsed() < Duration::from_secs(10), "command did not start");
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert!(slots::is_held(dir.path(), 1));
+        assert!(slots::is_held(dir.path(), &GateName::heavy(), 1));
         // SIGKILL: no cleanup in the CLI.
         cli.kill().unwrap();
         cli.wait().unwrap();
         let killed = std::time::Instant::now();
         std::thread::sleep(Duration::from_millis(300));
-        assert!(slots::is_held(dir.path(), 1), "grandchild still runs: slot must stay held");
-        while slots::is_held(dir.path(), 1) {
+        assert!(slots::is_held(dir.path(), &GateName::heavy(), 1), "grandchild still runs: slot must stay held");
+        while slots::is_held(dir.path(), &GateName::heavy(), 1) {
             assert!(t.elapsed() < Duration::from_secs(15), "slot still held after the grandchild ended");
             std::thread::sleep(Duration::from_millis(50));
         }
@@ -629,11 +629,11 @@ mod tests {
         }
         assert_eq!(gate.state().heavy_in_use, 1);
         // The CLI holds the granted slot's file, so a local gate (GUI quit) sees it too.
-        assert!(try_lock_slot(dir.path(), 1).unwrap().is_none());
-        assert!(slots::is_held(dir.path(), 1));
+        assert!(try_lock_slot(dir.path(), &GateName::heavy(), 1).unwrap().is_none());
+        assert!(slots::is_held(dir.path(), &GateName::heavy(), 1));
         assert_eq!(h.await.unwrap(), 4);
         let t = std::time::Instant::now();
-        while slots::is_held(dir.path(), 1) {
+        while slots::is_held(dir.path(), &GateName::heavy(), 1) {
             assert!(t.elapsed() < Duration::from_secs(5), "slot 1 still held after the command ended");
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -672,8 +672,8 @@ mod tests {
         let ctl = control_for(dir.path());
         let _srv = spawn_server(ctl.clone(), Arc::new(Broken));
         // Two CLIs granted by the GUI hold their slot files.
-        let s1 = try_lock_slot(dir.path(), 1).unwrap().unwrap();
-        let s2 = try_lock_slot(dir.path(), 2).unwrap().unwrap();
+        let s1 = try_lock_slot(dir.path(), &GateName::heavy(), 1).unwrap().unwrap();
+        let s2 = try_lock_slot(dir.path(), &GateName::heavy(), 2).unwrap().unwrap();
         let d = dir.path().to_path_buf();
         let h = tokio::spawn(async move { run_heavy_with(args(&["true"]), &d, &ctl, LocalSampler::new(Some(20000))).await });
         tokio::time::sleep(Duration::from_millis(300)).await;
@@ -702,7 +702,7 @@ mod tests {
         let ctl = control_for(dir.path());
         let h = Arc::new(GrantSeq(Default::default()));
         let _srv = spawn_server(ctl.clone(), h.clone());
-        let s1 = try_lock_slot(dir.path(), 1).unwrap().unwrap();
+        let s1 = try_lock_slot(dir.path(), &GateName::heavy(), 1).unwrap().unwrap();
         let exe = std::env::current_exe().unwrap().to_string_lossy().into_owned();
         // Any program that exits 0 fast: the test binary listing no tests.
         let code = run_heavy_with(
