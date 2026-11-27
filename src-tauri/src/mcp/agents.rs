@@ -737,7 +737,7 @@ fn edit_config(ctx: &Ctx, path: &Path, format: Format, install: bool) -> Result<
 
 /// Keeps the file as it was before the first install: an existing backup is never replaced,
 /// and a symlink at the backup path is removed instead of followed.
-fn backup_once(real: &Path) -> Result<(), String> {
+pub(crate) fn backup_once(real: &Path) -> Result<(), String> {
     let bak = backup_path(real);
     let fail = |e: std::io::Error| format!("Gagal membuat cadangan: {e}");
     match std::fs::symlink_metadata(&bak) {
@@ -758,7 +758,7 @@ pub fn backup_path(p: &Path) -> PathBuf {
 
 /// A fresh tmp file in the same folder (a leftover one, even a symlink, is removed first and
 /// never followed), created 0600 on Unix, then the original's permissions, then rename.
-fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
+pub(crate) fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
     use std::io::Write;
     let dir = path.parent().ok_or_else(|| "path tidak valid".to_string())?;
     std::fs::create_dir_all(dir).map_err(|e| format!("Gagal membuat folder: {e}"))?;
