@@ -10,6 +10,7 @@ pub mod fs;
 pub mod herdr;
 pub mod mcp;
 pub mod memory;
+pub mod migrate;
 pub mod model;
 pub mod notify;
 pub mod pty;

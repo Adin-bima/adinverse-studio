@@ -1,0 +1,238 @@
+//! One-time copy of the legacy "Herdr Shell" data folder into the new one.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+pub const MARKER: &str = "migrated-from-herdr-shell.json";
+
+const LEGACY_IDENTIFIER: &str = "dev.adin.herdr-shell";
+const TEMP_INFIX: &str = ".migrating-";
+
+// Serializes in-process callers; they share one temp dir name (same pid).
+static LOCK: Mutex<()> = Mutex::new(());
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    AlreadyDone,
+    Fresh,
+    Copied { files: usize },
+}
+
+pub fn legacy_data_dir() -> Option<PathBuf> {
+    dirs::data_dir().map(|d| d.join(LEGACY_IDENTIFIER))
+}
+
+fn read_marker(new: &Path) -> Option<serde_json::Value> {
+    let raw = fs::read_to_string(new.join(MARKER)).ok()?;
+    serde_json::from_str(&raw).ok()
+}
+
+pub fn mcp_done(new: &Path) -> bool {
+    read_marker(new)
+        .and_then(|v| v.get("mcp").and_then(|m| m.as_bool()))
+        .unwrap_or(false)
+}
+
+fn write_marker(dir: &Path, mcp: bool) -> io::Result<()> {
+    let body = serde_json::json!({
+        "data": true,
+        "mcp": mcp,
+        "at": chrono::Local::now().to_rfc3339(),
+    });
+    let tmp = dir.join(format!("{MARKER}.tmp"));
+    fs::write(&tmp, serde_json::to_vec_pretty(&body).map_err(io::Error::other)?)?;
+    fs::rename(&tmp, dir.join(MARKER))
+}
+
+pub fn mark_mcp_done(new: &Path) -> io::Result<()> {
+    write_marker(new, true)
+}
+
+fn skipped(name: &str) -> bool {
+    name.ends_with(".lock") || name == "control.sock"
+}
+
+/// Copies `src` into `dst`, skipping locks, the control socket and symlinks.
+/// Existing files in `dst` are never overwritten. Returns the number of files written.
+fn copy_tree(src: &Path, dst: &Path) -> io::Result<usize> {
+    fs::create_dir_all(dst)?;
+    let mut count = 0;
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if skipped(&name.to_string_lossy()) {
+            continue;
+        }
+        let ft = entry.file_type()?;
+        let target = dst.join(&name);
+        if ft.is_symlink() {
+            continue;
+        } else if ft.is_dir() {
+            count += copy_tree(&entry.path(), &target)?;
+        } else if ft.is_file() && !target.exists() {
+            fs::copy(entry.path(), &target)?;
+            count += 1;
+        }
+    }
+    Ok(count)
+}
+
+fn clean_leftovers(new: &Path) {
+    let (Some(parent), Some(base)) = (new.parent(), new.file_name()) else {
+        return;
+    };
+    let prefix = format!("{}{TEMP_INFIX}", base.to_string_lossy());
+    let Ok(entries) = fs::read_dir(parent) else {
+        return;
+    };
+    for e in entries.flatten() {
+        if e.file_name().to_string_lossy().starts_with(&prefix) {
+            let _ = fs::remove_dir_all(e.path());
+        }
+    }
+}
+
+fn temp_path(new: &Path) -> PathBuf {
+    let mut name = new.file_name().unwrap_or_default().to_os_string();
+    name.push(format!("{TEMP_INFIX}{}", std::process::id()));
+    new.with_file_name(name)
+}
+
+pub fn migrate_dir(old: &Path, new: &Path) -> io::Result<Outcome> {
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    if new.join(MARKER).exists() {
+        return Ok(Outcome::AlreadyDone);
+    }
+    if !old.exists() {
+        crate::control::ensure_private_dir(new)?;
+        write_marker(new, true)?;
+        return Ok(Outcome::Fresh);
+    }
+
+    clean_leftovers(new);
+    let tmp = temp_path(new);
+    let files = match copy_tree(old, &tmp).and_then(|n| write_marker(&tmp, false).map(|_| n)) {
+        Ok(n) => n,
+        Err(e) => {
+            let _ = fs::remove_dir_all(&tmp);
+            return Err(e);
+        }
+    };
+
+    if fs::rename(&tmp, new).is_err() {
+        // `new` already exists: merge without overwriting.
+        let merged = copy_tree(&tmp, new);
+        let _ = fs::remove_dir_all(&tmp);
+        merged?;
+    }
+    Ok(Outcome::Copied { files })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write(p: &Path, body: &str) {
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, body).unwrap();
+    }
+
+    #[test]
+    fn fresh_when_old_missing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let new = tmp.path().join("new");
+        assert_eq!(migrate_dir(&tmp.path().join("old"), &new).unwrap(), Outcome::Fresh);
+        assert!(new.join(MARKER).exists());
+        assert!(mcp_done(&new));
+    }
+
+    #[test]
+    fn copies_and_skips_locks() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (old, new) = (tmp.path().join("old"), tmp.path().join("new"));
+        write(&old.join("state.json"), "s");
+        write(&old.join("queue.json"), "q");
+        write(&old.join("heavy.slot1.lock"), "");
+        write(&old.join("control.sock"), "");
+        write(&old.join("localstorage/a.db"), "db");
+        assert_eq!(migrate_dir(&old, &new).unwrap(), Outcome::Copied { files: 3 });
+        assert_eq!(fs::read_to_string(new.join("state.json")).unwrap(), "s");
+        assert!(!new.join("heavy.slot1.lock").exists());
+        assert!(!new.join("control.sock").exists());
+        assert!(new.join("localstorage/a.db").exists());
+        assert!(!mcp_done(&new));
+        assert!(old.join("state.json").exists());
+    }
+
+    #[test]
+    fn second_run_is_noop() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (old, new) = (tmp.path().join("old"), tmp.path().join("new"));
+        write(&old.join("state.json"), "s");
+        migrate_dir(&old, &new).unwrap();
+        assert_eq!(migrate_dir(&old, &new).unwrap(), Outcome::AlreadyDone);
+        let tmp2 = tempfile::tempdir().unwrap();
+        let new2 = tmp2.path().join("new");
+        migrate_dir(&tmp2.path().join("old"), &new2).unwrap();
+        assert_eq!(migrate_dir(&tmp2.path().join("old"), &new2).unwrap(), Outcome::AlreadyDone);
+    }
+
+    #[test]
+    fn existing_new_is_merged_without_overwrite() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (old, new) = (tmp.path().join("old"), tmp.path().join("new"));
+        write(&old.join("localstorage/a.db"), "lama");
+        write(&old.join("state.json"), "s");
+        write(&new.join("localstorage/a.db"), "baru");
+        migrate_dir(&old, &new).unwrap();
+        assert_eq!(fs::read_to_string(new.join("localstorage/a.db")).unwrap(), "baru");
+        assert!(new.join("state.json").exists());
+        assert!(new.join(MARKER).exists());
+        assert!(!mcp_done(&new));
+    }
+
+    #[test]
+    fn leftover_temp_is_cleaned() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (old, new) = (tmp.path().join("old"), tmp.path().join("new"));
+        write(&old.join("state.json"), "s");
+        write(&tmp.path().join("new.migrating-999/x"), "x");
+        migrate_dir(&old, &new).unwrap();
+        assert!(!tmp.path().join("new.migrating-999").exists());
+    }
+
+    #[test]
+    fn mark_mcp_done_flips_flag() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (old, new) = (tmp.path().join("old"), tmp.path().join("new"));
+        write(&old.join("state.json"), "s");
+        migrate_dir(&old, &new).unwrap();
+        mark_mcp_done(&new).unwrap();
+        assert!(mcp_done(&new));
+    }
+
+    #[test]
+    fn concurrent_runs_one_result() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (old, new) = (tmp.path().join("old"), tmp.path().join("new"));
+        write(&old.join("state.json"), "s");
+        let hs: Vec<_> = (0..2)
+            .map(|_| {
+                let (o, n) = (old.clone(), new.clone());
+                std::thread::spawn(move || migrate_dir(&o, &n))
+            })
+            .collect();
+        for h in hs {
+            h.join().unwrap().unwrap();
+        }
+        assert!(new.join("state.json").exists());
+        let leftovers = fs::read_dir(tmp.path())
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().contains(".migrating-"))
+            .count();
+        assert_eq!(leftovers, 0);
+    }
+}
