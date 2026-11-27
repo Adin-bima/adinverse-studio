@@ -79,6 +79,12 @@ export function toggleViewer(): void {
 		toast('Belum ada file terbuka');
 		return;
 	}
+	// Showing the viewer needs the explorer column open, as when a file is opened.
+	if (!get(explorerOpen)) {
+		setExplorerOpen(true);
+		if (get(viewerHiddenPref)) setViewerHiddenPref(false);
+		return;
+	}
 	toggleSide('viewer');
 }
 

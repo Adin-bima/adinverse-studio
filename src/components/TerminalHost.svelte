@@ -14,7 +14,7 @@
 	import { matchShortcut, matchZoom } from '../lib/shortcuts';
 	import { linkHint, openTerminalLink, openTerminalPath, oscHint, type CellRef } from '../lib/term-open';
 	import { findPaths, hitAtCell, rowText, type PathHit } from '../lib/term-links';
-	import { decidePaste, isPasteKey, paneToFocus, pathStyle, typedPaths } from '../lib/term-drop';
+	import { decidePaste, hasControlChars, isPasteKey, paneToFocus, pathStyle, typedPaths } from '../lib/term-drop';
 	import { registerDropHost } from '../lib/term-drop-host';
 	import { ModClicks, paneRow } from '../lib/mod-click';
 	import { panelOpen, prefs, ptySizes, setStatus, statuses, views } from '../lib/stores';
@@ -26,7 +26,12 @@
 	import PaneMenuLayer from './PaneMenuLayer.svelte';
 	import StoppedPanel from './StoppedPanel.svelte';
 
-	let { name, visible, minimized = false }: { name: string; visible: boolean; minimized?: boolean } = $props();
+	let {
+		name,
+		visible,
+		minimized = false,
+		covered = false
+	}: { name: string; visible: boolean; minimized?: boolean; covered?: boolean } = $props();
 
 	const platform = navigator.platform.startsWith('Mac') ? 'mac' : 'other';
 	// Key-to-echo timing in the console: set localStorage.debugLatency = '1'.
@@ -715,6 +720,7 @@
 	}
 
 	function typePaths(paths: string[]) {
+		if (paths.some(hasControlChars)) toast('Path berisi karakter kontrol, tidak ditempel');
 		const text = typedPaths(paths, pathStyle(navigator.platform));
 		if (text) pasteText(text.trimEnd() + ' ');
 	}
@@ -734,7 +740,7 @@
 	onMount(() =>
 		registerDropHost({
 			el: () => outer,
-			active: () => visible && ready && !showStopped,
+			active: () => visible && ready && !showStopped && !minimized && !covered,
 			over: (on) => (dropOver = on),
 			drop: dropPaths
 		})

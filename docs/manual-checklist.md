@@ -350,6 +350,12 @@ Pengukuran otomatis (Linux, release; xlsx lewat child `table-convert` dari build
 | Seret satu file dari Nautilus ke terminal: path absolut diketik di pane aktif (tanpa Enter, spasi di akhir), terminal tersorot saat diseret | belum | belum | belum |
 | Seret beberapa file/folder, salah satunya bernama dengan spasi dan tanda kutip: semua path terkutip benar dan dipisah spasi | belum | belum | belum |
 | Seret file ke area di luar terminal (sidebar, viewer): tidak ada yang diketik; tab viewer dan urutan sidebar tetap bisa diseret/diubah | belum | belum | belum |
-| Salin file di Nautilus lalu `Ctrl+Shift+V` di terminal: path file terketik, bukan URI | belum | belum | belum |
+| Salin file di Nautilus lalu `Ctrl+Shift+V` (macOS: `Cmd+Shift+V`) di terminal: path file terketik, bukan URI | belum | belum | belum |
 | Salin screenshot ke clipboard lalu `Ctrl+Shift+V`: path `paste-YYYYMMDD-HHMMSS.png` di folder cache terketik dan file berisi gambarnya | belum | belum | belum |
 | Tempel teks biasa (`Ctrl+Shift+V` dan menu klik kanan "Tempel"): perilaku sama seperti sebelumnya, termasuk bracketed paste | belum | belum | belum |
+| macOS: `Cmd+V` biasa tetap tempel bawaan sistem (tidak diganti); `Cmd+Shift+V` memakai tempel path/screenshot | - | belum | - |
+| Seret file saat panel "+ Session", antrean, Pengaturan, dialog MCP, atau palet terbuka, atau saat terminal diminimalkan: tidak ada yang diketik | belum | belum | belum |
+| Seret file bernama berisi `$`, backtick, atau `%VAR%` di Windows PowerShell: path terkutip tunggal dan tidak diperluas | - | - | belum |
+| Tempel dari clipboard path berisi karakter kontrol (newline/ESC): toast "Path berisi karakter kontrol, tidak ditempel" dan tidak ada yang diketik | belum | belum | belum |
+| Layout non-Latin (mis. Rusia): `Ctrl+Shift+V` tetap menempel path/screenshot | belum | belum | belum |
+| Perintah palet/pintasan "Tampilkan viewer" saat penjelajah tertutup: penjelajah dan viewer tampil | belum | belum | belum |

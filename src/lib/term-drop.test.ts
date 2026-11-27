@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	decidePaste,
 	dropTarget,
+	hasControlChars,
 	isPasteKey,
 	parseClipboardFiles,
 	parseGnomeCopied,
@@ -24,6 +25,12 @@ describe('quotePath', () => {
 	it('double-quotes Windows paths when needed', () => {
 		expect(quotePath('C:\\Users\\a\\f.txt', 'windows')).toBe('C:\\Users\\a\\f.txt');
 		expect(quotePath('C:\\My Files\\f.txt', 'windows')).toBe('"C:\\My Files\\f.txt"');
+	});
+	it('single-quotes Windows paths PowerShell would expand', () => {
+		expect(quotePath('C:\\a\\$(calc).txt', 'windows')).toBe(`'C:\\a\\$(calc).txt'`);
+		expect(quotePath('C:\\a\\`x.txt', 'windows')).toBe("'C:\\a\\`x.txt'");
+		expect(quotePath('C:\\%TEMP%\\f.txt', 'windows')).toBe(`'C:\\%TEMP%\\f.txt'`);
+		expect(quotePath("C:\\it's $x", 'windows')).toBe(`'C:\\it''s $x'`);
 	});
 	it('picks style by platform', () => {
 		expect(pathStyle('Win32')).toBe('windows');
@@ -74,18 +81,48 @@ describe('decidePaste', () => {
 	});
 });
 
+describe('control characters', () => {
+	it('detects C0, DEL and C1 characters', () => {
+		for (const c of ['\n', '\r', '\x1b', '\0', '\x7f', '\x85', '\x9f']) expect(hasControlChars(`/a${c}b`)).toBe(true);
+		expect(hasControlChars('/a b/é.txt')).toBe(false);
+	});
+	it('typedPaths drops unsafe paths and never emits control characters', () => {
+		const out = typedPaths(['/ok', '/bad\nrm -rf ~', '/esc\x1b[2J'], 'posix');
+		expect(out).toBe('/ok ');
+		expect(typedPaths(['/bad\n'], 'posix')).toBe('');
+		expect(typedPaths(['C:\\x\r'], 'windows')).toBe('');
+	});
+	it('uri parsing rejects encoded control characters', () => {
+		expect(parseUriList('file:///a%0Ab')).toEqual([]);
+		expect(parseUriList('file:///a%1B%5B2Jb')).toEqual([]);
+		expect(parseUriList('file:///a%85b')).toEqual([]);
+		expect(parseUriList('file:///a%20b\nfile:///c%0Dd')).toEqual(['/a b']);
+	});
+});
+
 describe('dropTarget / isPasteKey', () => {
 	const hosts = [{ id: 1, rect: { left: 0, top: 0, right: 100, bottom: 50 } }];
 	it('hits inside only', () => {
 		expect(dropTarget(hosts, 10, 10)?.id).toBe(1);
 		expect(dropTarget(hosts, 100, 10)).toBeNull();
 	});
-	const k = (o: object) => ({ key: 'V', shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, ...o });
+	const k = (o: object) => ({ key: 'V', code: undefined as string | undefined, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, ...o });
 	it('matches the paste shortcut per platform', () => {
 		expect(isPasteKey(k({ ctrlKey: true, shiftKey: true }), false)).toBe(true);
 		expect(isPasteKey(k({ ctrlKey: true }), false)).toBe(false);
-		expect(isPasteKey(k({ metaKey: true, key: 'v' }), true)).toBe(true);
-		expect(isPasteKey(k({ metaKey: true, key: 'v' }), false)).toBe(false);
+		expect(isPasteKey(k({ metaKey: true, shiftKey: true }), false)).toBe(false);
+		expect(isPasteKey(k({ metaKey: true, shiftKey: true, key: 'v' }), true)).toBe(true);
+		expect(isPasteKey(k({ ctrlKey: true, shiftKey: true }), true)).toBe(true);
+		expect(isPasteKey(k({ metaKey: true, ctrlKey: true, shiftKey: true }), true)).toBe(false);
+	});
+	it('leaves plain Cmd+V to the native paste', () => {
+		expect(isPasteKey(k({ metaKey: true, key: 'v' }), true)).toBe(false);
+		expect(isPasteKey(k({ metaKey: true }), true)).toBe(false);
+	});
+	it('accepts the physical V key on non-Latin layouts', () => {
+		expect(isPasteKey(k({ ctrlKey: true, shiftKey: true, key: 'М', code: 'KeyV' }), false)).toBe(true);
+		expect(isPasteKey(k({ metaKey: true, shiftKey: true, key: 'М', code: 'KeyV' }), true)).toBe(true);
+		expect(isPasteKey(k({ ctrlKey: true, shiftKey: true, key: 'М', code: 'KeyC' }), false)).toBe(false);
 	});
 });
 

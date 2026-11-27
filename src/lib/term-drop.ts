@@ -10,16 +10,31 @@ export function pathStyle(platform: string): PathStyle {
 const POSIX_SAFE = /^[A-Za-z0-9_\/.,:@%+=~-]+$/;
 const WINDOWS_SAFE = /^[A-Za-z0-9_\\/.:@+=~-]+$/;
 
-/** One path as a single shell word: bare when safe, else single quotes (POSIX) or double quotes (Windows). */
+// PowerShell expands these inside double quotes (and cmd expands %VAR%), so they need single quotes.
+const WINDOWS_EXPANDS = /[$`%]/;
+
+const CONTROL_CHARS = /[\x00-\x1f\x7f\x80-\x9f]/;
+
+/** True when the path holds a control character (newline, ESC, ...); such a path is never typed. */
+export function hasControlChars(path: string): boolean {
+	return CONTROL_CHARS.test(path);
+}
+
+/** One path as a single shell word: bare when safe, else single quotes (POSIX) or quotes (Windows). */
 export function quotePath(path: string, style: PathStyle): string {
-	if (style === 'windows') return WINDOWS_SAFE.test(path) ? path : `"${path}"`;
+	if (style === 'windows') {
+		if (WINDOWS_SAFE.test(path)) return path;
+		if (WINDOWS_EXPANDS.test(path)) return `'${path.replace(/'/g, "''")}'`;
+		return `"${path}"`;
+	}
 	if (POSIX_SAFE.test(path)) return path;
 	return `'${path.replace(/'/g, `'\\''`)}'`;
 }
 
 /** Space separated quoted paths with a trailing space, ready to type; empty for no paths. */
 export function typedPaths(paths: string[], style: PathStyle): string {
-	return paths.length ? paths.map((p) => quotePath(p, style)).join(' ') + ' ' : '';
+	const safe = paths.filter((p) => !hasControlChars(p));
+	return safe.length ? safe.map((p) => quotePath(p, style)).join(' ') + ' ' : '';
 }
 
 function uriToPath(uri: string): string | null {
@@ -33,7 +48,7 @@ function uriToPath(uri: string): string | null {
 	} catch {
 		return null;
 	}
-	if (p.includes('\0')) return null;
+	if (hasControlChars(p)) return null;
 	// file:///C:/dir -> C:/dir
 	return /^\/[A-Za-z]:[\\/]/.test(p) ? p.slice(1) : p;
 }
@@ -94,13 +109,17 @@ export function dropTarget<T extends { rect: { left: number; top: number; right:
 	return hosts.find((h) => x >= h.rect.left && x < h.rect.right && y >= h.rect.top && y < h.rect.bottom) ?? null;
 }
 
-/** Paste shortcut the terminal handles itself: Ctrl+Shift+V, Cmd+V on macOS. */
+/**
+ * Smart-paste shortcut: Ctrl+Shift+V, plus Cmd+Shift+V on macOS. Plain Cmd+V stays the native
+ * paste. `code` covers layouts where the V key does not produce "v".
+ */
 export function isPasteKey(
-	e: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'ctrlKey' | 'altKey' | 'metaKey'>,
+	e: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'ctrlKey' | 'altKey' | 'metaKey'> & { code?: string },
 	mac: boolean
 ): boolean {
-	if (e.altKey || e.key.toLowerCase() !== 'v') return false;
-	return mac ? e.metaKey && !e.ctrlKey && !e.shiftKey : e.ctrlKey && e.shiftKey && !e.metaKey;
+	if (e.altKey || !e.shiftKey) return false;
+	if (e.key.toLowerCase() !== 'v' && e.code !== 'KeyV') return false;
+	return mac ? e.metaKey !== e.ctrlKey : e.ctrlKey && !e.metaKey;
 }
 
 /** Pane to focus before a drop lands: the one under the cursor when it is not already focused. */

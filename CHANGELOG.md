@@ -7,8 +7,8 @@ Semua perubahan penting pada Herdr Shell dicatat di sini. Format mengikuti [Keep
 ### Ditambahkan
 - Aksi mention ke agent (`Alt+K`) kini juga ada di klik kanan: di dalam viewer (seleksi kode, blok markdown, seleksi tabel), pada file atau folder di penjelajah, dan pada tab file di viewer.
 - Menu klik kanan di viewer juga punya "Salin" (seleksi teks atau sel tabel) dan "Pilih semua" (kode dan sumber markdown).
-- Tombol "Sembunyikan viewer" di tab bar viewer. Viewer tersembunyi memberi terminal lebar penuh, tab file tetap tersimpan, dan viewer tampil lagi saat file dibuka. Tombol "Tampilkan viewer (N file)" muncul di tab bar herdr selama viewer tersembunyi; ada juga perintah palet "Sembunyikan viewer" dan "Tampilkan viewer".
-- Seret file atau folder dari file manager ke terminal, atau tempel file yang disalin dan screenshot dari clipboard (`Ctrl+Shift+V`): yang diketik adalah path-nya (terkutip untuk shell), bukan isinya. Screenshot disimpan sebagai PNG di folder cache aplikasi dan dibersihkan otomatis.
+- Tombol "Sembunyikan viewer" di tab bar viewer. Viewer tersembunyi memberi terminal lebar penuh, tab file tetap tersimpan, dan viewer tampil lagi saat file dibuka. Status sembunyi hanya berlaku selama aplikasi berjalan (viewer tampil lagi setelah restart, seperti tab file). Tombol "Tampilkan viewer (N file)" muncul di tab bar herdr selama viewer tersembunyi; ada juga perintah palet "Sembunyikan viewer" dan "Tampilkan viewer".
+- Seret file atau folder dari file manager ke terminal, atau tempel file yang disalin dan screenshot dari clipboard (`Ctrl+Shift+V`, di macOS `Cmd+Shift+V`; `Cmd+V` biasa tetap tempel bawaan sistem): yang diketik adalah path-nya (terkutip untuk shell, path berisi karakter kontrol ditolak), bukan isinya. Screenshot disimpan sebagai PNG di folder cache aplikasi dan dibersihkan otomatis (7 hari, maksimal 200 file dan 500 MB).
 
 ### Diperbaiki
 - Pengaturan, bagian Tampilan: grup pilihan "Renderer terminal" dan "Mode render jendela (Linux)" kini punya judul, keterangan singkat, dan garis pemisah, sehingga jelas fungsinya.

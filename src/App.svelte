@@ -176,6 +176,8 @@
 
 	// Also depends on showViewer: closing the explorer or a too-narrow window un-minimizes
 	// (one fit on restore) on purpose. Minimized only while the viewer is really on screen and no panel needs the terminal area.
+	/** An overlay sits over the terminals: they must not take file drops meanwhile. */
+	const covered = $derived(showPanel || $queuePanelOpen || $settingsOpen || $mcpInstallOpen || paletteOpen);
 	const minimized = $derived($terminalMin && showViewer && !showPanel && !$queuePanelOpen);
 	let mainW = $state(0);
 	// Width the hidden terminal keeps, so xterm's DOM never changes size while minimized.
@@ -676,7 +678,7 @@
 					<div class="terminals">
 						{#each $openTabs as name (name)}
 							{#if shown.includes(name)}
-								<TerminalHost {name} visible={name === $active} {minimized} />
+								<TerminalHost {name} visible={name === $active} {minimized} {covered} />
 							{/if}
 						{/each}
 						{#if showPanel}
