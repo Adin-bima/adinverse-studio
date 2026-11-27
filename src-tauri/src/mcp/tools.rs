@@ -3,7 +3,8 @@
 
 use crate::cli::heavy::{LocalSampler, fake_avail, FAKE_AVAIL_ENV};
 use crate::control::{self, Reply, Request};
-use crate::gate::{Decision, GateState, Need, decide, reason_text, service::MAX_CAPACITY_WAIT_S};
+use crate::gate::lease::{IdKind, LeaseHolder, LeaseInfo, LeaseKind};
+use crate::gate::{Decision, GateName, GateState, Need, decide, reason_text, service::MAX_CAPACITY_WAIT_S};
 use crate::memory::{LimitsCache, Sample};
 use crate::queue::{self, QueuedTask, TaskSpec, TaskState};
 use crate::reminders::store::{Origin, Reminder};
@@ -289,6 +290,154 @@ pub async fn wait_for_capacity(expect_mb: u64, timeout_s: u64, ctx: &McpCtx) -> 
     }
 }
 
+const LEASE_NEEDS_GUI: &str = "Adinverse Studio belum berjalan; lease butuh aplikasi terbuka";
+
+/// Sends a lease request to the GUI and reads `Waiting` frames until the final reply.
+async fn lease_call(ctx: &McpCtx, req: Request) -> Result<Reply, String> {
+    let mut conn = control::connect(&ctx.control).await.ok_or(LEASE_NEEDS_GUI)?;
+    let mut reply = control::request(&mut conn, &req).await;
+    loop {
+        match reply {
+            Ok(Reply::Waiting { .. }) => {}
+            Ok(Reply::Error { message }) => return Err(message),
+            other => return other,
+        }
+        reply = control::next_reply_timeout(&mut conn, Duration::from_secs(60)).await;
+    }
+}
+
+fn lease_timeout(timeout_s: Option<u64>) -> u64 {
+    timeout_s.unwrap_or(120).min(MAX_CAPACITY_WAIT_S)
+}
+
+fn expires_in_s(info: &LeaseInfo) -> u64 {
+    info.expires_ms.saturating_sub(crate::memory::sampler::now_ms()) / 1000
+}
+
+/// Checks the id prefix with the shared rule before anything is sent.
+fn require_kind(id: &str, want: IdKind, label: &str) -> Result<(), String> {
+    if LeaseKind::of_id(id) == Some(want) { Ok(()) } else { Err(format!("bukan lease {label}: {id}")) }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AcquireSlotInput {
+    pub gate: String,
+    pub expect_mb: Option<u64>,
+    pub timeout_s: Option<u64>,
+}
+
+pub async fn acquire_slot(input: AcquireSlotInput, ctx: &McpCtx) -> Result<Value, String> {
+    let gate = GateName::parse(&input.gate)?;
+    if gate.is_assistant() {
+        return Err("slot asisten diatur Adinverse Studio".into());
+    }
+    let holder = LeaseHolder::from_origin(&ctx.origin)?;
+    let req = Request::SlotLease { gate, expect_mb: input.expect_mb, timeout_s: lease_timeout(input.timeout_s), holder };
+    match lease_call(ctx, req).await? {
+        Reply::Denied { reason } => Ok(json!({ "granted": false, "reason": reason })),
+        Reply::Lease(info) => match &info.kind {
+            LeaseKind::Slot { gate, slot } => Ok(json!({
+                "granted": true,
+                "lease_id": info.id,
+                "gate": gate.as_str(),
+                "slot": slot,
+                "expires_in_s": expires_in_s(&info),
+            })),
+            _ => Err(unexpected(Reply::Lease(info))),
+        },
+        other => Err(unexpected(other)),
+    }
+}
+
+pub async fn lease_account(pool: Option<String>, pools: Vec<String>, timeout_s: Option<u64>, ctx: &McpCtx) -> Result<Value, String> {
+    let mut all: Vec<String> = pool.into_iter().chain(pools).collect();
+    all.dedup();
+    if all.is_empty() {
+        return Err("isi pool atau pools".into());
+    }
+    let holder = LeaseHolder::from_origin(&ctx.origin)?;
+    let req = Request::AccountLease { pools: all, timeout_s: lease_timeout(timeout_s), holder };
+    match lease_call(ctx, req).await? {
+        Reply::Denied { reason } => Ok(json!({ "granted": false, "reason": reason })),
+        Reply::Lease(info) => match &info.kind {
+            LeaseKind::Accounts { accounts } => Ok(json!({ "granted": true, "lease_id": info.id, "accounts": accounts })),
+            _ => Err(unexpected(Reply::Lease(info))),
+        },
+        other => Err(unexpected(other)),
+    }
+}
+
+async fn release(id: String, want: IdKind, label: &str, ctx: &McpCtx) -> Result<Value, String> {
+    require_kind(&id, want, label)?;
+    let holder = LeaseHolder::from_origin(&ctx.origin)?;
+    match lease_call(ctx, Request::LeaseRelease { id, holder }).await? {
+        Reply::Ok => Ok(json!({ "released": true })),
+        other => Err(unexpected(other)),
+    }
+}
+
+pub async fn release_slot(id: String, ctx: &McpCtx) -> Result<Value, String> {
+    release(id, IdKind::Slot, "slot", ctx).await
+}
+
+pub async fn release_account(id: String, ctx: &McpCtx) -> Result<Value, String> {
+    release(id, IdKind::Accounts, "akun", ctx).await
+}
+
+pub async fn renew_lease(id: String, ctx: &McpCtx) -> Result<Value, String> {
+    if LeaseKind::of_id(&id).is_none() {
+        return Err(format!("id lease tidak dikenal: {id}"));
+    }
+    let holder = LeaseHolder::from_origin(&ctx.origin)?;
+    match lease_call(ctx, Request::LeaseRenew { id, holder }).await? {
+        Reply::Lease(info) => Ok(json!({ "lease_id": info.id, "expires_in_s": expires_in_s(&info) })),
+        other => Err(unexpected(other)),
+    }
+}
+
+pub async fn release_by_holder(ctx: &McpCtx) -> Result<Value, String> {
+    let holder = LeaseHolder::from_origin(&ctx.origin)?;
+    match lease_call(ctx, Request::LeaseReleaseHolder { holder, include_assistant: false }).await? {
+        Reply::Released { count } => Ok(json!({ "released": count })),
+        other => Err(unexpected(other)),
+    }
+}
+
+pub async fn list_leases(ctx: &McpCtx) -> Result<Value, String> {
+    let me = LeaseHolder::from_origin(&ctx.origin)?;
+    let (leases, usage) = match lease_call(ctx, Request::LeaseList).await? {
+        Reply::Leases { leases, usage } => (leases, usage),
+        other => return Err(unexpected(other)),
+    };
+    let now = crate::memory::sampler::now_ms();
+    let leases: Vec<Value> = leases
+        .iter()
+        .map(|l| {
+            let mut v = json!({
+                "lease_id": l.id,
+                "holder": l.holder.to_string(),
+                "mine": l.holder == me,
+                "age_s": now.saturating_sub(l.acquired_ms) / 1000,
+                "expires_in_s": l.expires_ms.saturating_sub(now) / 1000,
+            });
+            match &l.kind {
+                LeaseKind::Slot { gate, slot } => {
+                    v["kind"] = json!("slot");
+                    v["gate"] = json!(gate.as_str());
+                    v["slot"] = json!(slot);
+                }
+                LeaseKind::Accounts { accounts } => {
+                    v["kind"] = json!("accounts");
+                    v["accounts"] = json!(accounts);
+                }
+            }
+            v
+        })
+        .collect();
+    let usage: Vec<Value> = usage.iter().map(|u| json!({ "gate": u.gate.as_str(), "in_use": u.in_use, "slots": u.slots })).collect();
+    Ok(json!({ "leases": leases, "usage": usage }))
+}
+
 #[derive(Debug, Deserialize)]
 pub struct QueueInput {
     pub title: String,
@@ -355,6 +504,19 @@ pub async fn cancel_task(id: String, ctx: &McpCtx) -> Result<Value, String> {
 pub fn tool_list() -> Value {
     json!([
         {
+            "name": "acquire_slot",
+            "description": "Pinjam slot sebuah gate (mis. browser, heavy, gate project). Panggil acquire_slot sebelum membuka browser dan release_slot setelah menutupnya. Lease lepas sendiri setelah 15 menit tanpa pemakaian gate. Balas {granted:true, lease_id, gate, slot, expires_in_s} atau {granted:false, reason}. Gate assistant:* diatur Adinverse Studio.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "gate": { "type": "string", "description": "Nama gate, mis. browser" },
+                    "expect_mb": { "type": "integer", "minimum": 0, "description": "Perkiraan memori yang dibutuhkan (MB, opsional)" },
+                    "timeout_s": { "type": "integer", "minimum": 0, "maximum": 600, "description": "Batas tunggu dalam detik (maks 600, bawaan 120)" }
+                },
+                "required": ["gate"]
+            }
+        },
+        {
             "name": "cancel_reminder",
             "description": "Batalkan pengingat berdasarkan id.",
             "inputSchema": {
@@ -370,6 +532,26 @@ pub fn tool_list() -> Value {
                 "type": "object",
                 "properties": { "id": { "type": "string", "description": "Id task, mis. t1abc" } },
                 "required": ["id"]
+            }
+        },
+        {
+            "name": "lease_account",
+            "description": "Pinjam satu akun dari tiap pool (semua atau tidak sama sekali); satu akun hanya dipegang satu pemegang. Isi pool atau pools. Lepas dengan release_account setelah selesai. Lease lepas sendiri setelah 15 menit tanpa pemakaian gate. Balas {granted:true, lease_id, accounts:{pool:akun}} atau {granted:false, reason}.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "pool": { "type": "string", "description": "Satu nama pool, mis. admin" },
+                    "pools": { "type": "array", "items": { "type": "string" }, "description": "Beberapa nama pool; digabung dengan pool" },
+                    "timeout_s": { "type": "integer", "minimum": 0, "maximum": 600, "description": "Batas tunggu dalam detik (maks 600, bawaan 120)" }
+                }
+            }
+        },
+        {
+            "name": "list_leases",
+            "description": "Daftar lease slot dan akun yang sedang dipegang beserta pemakaian tiap gate. mine=true untuk milik pane pemanggil.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {}
             }
         },
         {
@@ -416,6 +598,36 @@ pub fn tool_list() -> Value {
             }
         },
         {
+            "name": "release_account",
+            "description": "Lepas lease akun (id berawalan a) dari lease_account.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "lease_id": { "type": "string", "description": "Id lease akun, mis. a1" }
+                },
+                "required": ["lease_id"]
+            }
+        },
+        {
+            "name": "release_by_holder",
+            "description": "Lepas semua lease slot dan akun milik pane pemanggil (slot asisten tidak ikut).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {}
+            }
+        },
+        {
+            "name": "release_slot",
+            "description": "Lepas lease slot (id berawalan s). Panggil setelah browser ditutup.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "lease_id": { "type": "string", "description": "Id lease slot, mis. s1" }
+                },
+                "required": ["lease_id"]
+            }
+        },
+        {
             "name": "remind",
             "description": "Jadwalkan pengingat. Waktu: HH:MM, 2026-11-27T09:00, atau relatif +30m / +2h / +1h30m.",
             "inputSchema": {
@@ -426,6 +638,17 @@ pub fn tool_list() -> Value {
                     "title": { "type": "string", "description": "Judul (opsional)" }
                 },
                 "required": ["message", "at"]
+            }
+        },
+        {
+            "name": "renew_lease",
+            "description": "Perpanjang umur lease yang masih dipegang. Bila Adinverse Studio sempat restart, jawabannya lease tidak dikenal; pinjam ulang. Lease lepas sendiri setelah 15 menit tanpa pemakaian gate.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "lease_id": { "type": "string", "description": "Id lease, mis. s1 atau a1" }
+                },
+                "required": ["lease_id"]
             }
         },
         {
@@ -451,6 +674,17 @@ pub async fn call(name: &str, args: Value, ctx: &McpCtx) -> Result<Value, String
     #[derive(Deserialize)]
     struct IdArg {
         id: String,
+    }
+    #[derive(Deserialize)]
+    struct LeaseIdArg {
+        lease_id: String,
+    }
+    #[derive(Deserialize)]
+    struct AccountArg {
+        pool: Option<String>,
+        #[serde(default)]
+        pools: Vec<String>,
+        timeout_s: Option<u64>,
     }
     #[derive(Deserialize)]
     struct CapacityArg {
@@ -483,6 +717,16 @@ pub async fn call(name: &str, args: Value, ctx: &McpCtx) -> Result<Value, String
             let a = parse::<CapacityArg>(args)?;
             wait_for_capacity(a.expect_mb, a.timeout_s, ctx).await
         }
+        "acquire_slot" => acquire_slot(parse(args)?, ctx).await,
+        "release_slot" => release_slot(parse::<LeaseIdArg>(args)?.lease_id, ctx).await,
+        "renew_lease" => renew_lease(parse::<LeaseIdArg>(args)?.lease_id, ctx).await,
+        "list_leases" => list_leases(ctx).await,
+        "release_by_holder" => release_by_holder(ctx).await,
+        "lease_account" => {
+            let a = parse::<AccountArg>(args)?;
+            lease_account(a.pool, a.pools, a.timeout_s, ctx).await
+        }
+        "release_account" => release_account(parse::<LeaseIdArg>(args)?.lease_id, ctx).await,
         other => Err(format!("tool tidak dikenal: {other}")),
     }
 }
@@ -605,7 +849,7 @@ mod tests {
         let names: Vec<_> = tool_list().as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
         assert_eq!(
             names,
-            ["cancel_reminder", "cancel_task", "list_queue", "list_reminders", "memory_status", "notify", "queue_task", "remind", "wait_for_capacity"]
+            ["acquire_slot", "cancel_reminder", "cancel_task", "lease_account", "list_leases", "list_queue", "list_reminders", "memory_status", "notify", "queue_task", "release_account", "release_by_holder", "release_slot", "remind", "renew_lease", "wait_for_capacity"]
         );
     }
 
@@ -685,5 +929,104 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let v = call("memory_status", json!({}), &local(dir.path(), 5222)).await.unwrap();
         assert_eq!(v, json!({"level": "LOW", "availGb": 5.1, "swapFreeGb": 0.0, "sessions": []}));
+    }
+
+    fn lease_ctx(dir: &std::path::Path, control: String) -> McpCtx {
+        let mut c = McpCtx { control, ..ctx(dir) };
+        c.origin.session = Some("hs-a".into());
+        c
+    }
+
+    fn gui_server(dir: &std::path::Path) -> (String, tokio::task::JoinHandle<()>) {
+        let name = control::control_name(dir, &dir.file_name().unwrap().to_string_lossy().replace('.', ""));
+        let (tx, rx) = tokio::sync::watch::channel(Sample { at_ms: 1, avail_mb: 20000, ..Default::default() });
+        let gate = crate::gate::GateService::with_limits(
+            rx,
+            std::sync::Arc::new(crate::reminders::scheduler::NullEmitter),
+            dir.to_path_buf(),
+            crate::memory::Limits::default(),
+        );
+        let srv = control::spawn_server(
+            name.clone(),
+            std::sync::Arc::new(control::handler::AppControl {
+                reminders: crate::reminders::scheduler::ReminderService::headless(dir),
+                memory: Some(crate::memory::MemoryWatch { rx: tx.subscribe(), history: Default::default() }),
+                gate: Some(gate),
+                queue: None,
+            }),
+        );
+        std::mem::forget(tx);
+        (name, srv)
+    }
+
+    #[tokio::test]
+    async fn lease_tools_need_gui() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = lease_ctx(dir.path(), "nope".into());
+        let e = call("acquire_slot", json!({"gate": "browser"}), &c).await.unwrap_err();
+        assert!(e.contains("belum berjalan"), "{e}");
+        assert!(call("list_leases", json!({}), &c).await.unwrap_err().contains("belum berjalan"));
+    }
+
+    #[tokio::test]
+    async fn lease_tools_need_pane() {
+        let dir = tempfile::tempdir().unwrap();
+        let (name, _srv) = gui_server(dir.path());
+        let c = McpCtx { origin: Origin::default(), ..lease_ctx(dir.path(), name) };
+        let e = call("acquire_slot", json!({"gate": "browser"}), &c).await.unwrap_err();
+        assert!(e.contains("pane herdr"), "{e}");
+    }
+
+    #[tokio::test]
+    async fn acquire_list_release_through_gui() {
+        let dir = tempfile::tempdir().unwrap();
+        let (name, _srv) = gui_server(dir.path());
+        let c = lease_ctx(dir.path(), name);
+        let v = call("acquire_slot", json!({"gate": "browser"}), &c).await.unwrap();
+        assert_eq!(v["granted"], true);
+        assert_eq!(v["lease_id"], "s1");
+        assert_eq!(v["gate"], "browser");
+        assert_eq!(v["slot"], 1);
+        assert!(v["expires_in_s"].as_u64().unwrap() > 800);
+        let l = call("list_leases", json!({}), &c).await.unwrap();
+        assert_eq!(l["leases"].as_array().unwrap().len(), 1);
+        assert_eq!(l["leases"][0]["mine"], true);
+        assert_eq!(l["leases"][0]["kind"], "slot");
+        assert_eq!(l["leases"][0]["holder"], "hs-a/p1");
+        let u = l["usage"].as_array().unwrap().iter().find(|u| u["gate"] == "browser").unwrap();
+        assert_eq!(u["in_use"], 1);
+        let e = call("release_slot", json!({"lease_id": "a1"}), &c).await.unwrap_err();
+        assert!(e.contains("bukan lease slot"), "{e}");
+        let r = call("renew_lease", json!({"lease_id": "s1"}), &c).await.unwrap();
+        assert_eq!(r["lease_id"], "s1");
+        assert_eq!(call("release_slot", json!({"lease_id": "s1"}), &c).await.unwrap()["released"], true);
+        let v = call("acquire_slot", json!({"gate": "browser"}), &c).await.unwrap();
+        assert_eq!(v["granted"], true);
+        assert_eq!(call("release_by_holder", json!({}), &c).await.unwrap()["released"], 1);
+    }
+
+    #[tokio::test]
+    async fn assistant_gate_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let (name, _srv) = gui_server(dir.path());
+        let c = lease_ctx(dir.path(), name);
+        let e = call("acquire_slot", json!({"gate": "assistant:fe"}), &c).await.unwrap_err();
+        assert!(e.contains("slot asisten diatur Adinverse Studio"), "{e}");
+    }
+
+    #[tokio::test]
+    async fn lease_account_merges_pool_args() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(crate::gate::accounts::POOLS_FILE), r#"{"pools":{"admin":["ADMIN1"],"bo":["BO1"]}}"#).unwrap();
+        let (name, _srv) = gui_server(dir.path());
+        let c = lease_ctx(dir.path(), name);
+        assert_eq!(call("lease_account", json!({}), &c).await.unwrap_err(), "isi pool atau pools");
+        let v = call("lease_account", json!({"pool": "admin", "pools": ["bo"]}), &c).await.unwrap();
+        assert_eq!(v["granted"], true);
+        assert_eq!(v["lease_id"], "a1");
+        assert_eq!(v["accounts"], json!({"admin": "ADMIN1", "bo": "BO1"}));
+        let e = call("release_account", json!({"lease_id": "s1"}), &c).await.unwrap_err();
+        assert!(e.contains("bukan lease akun"), "{e}");
+        assert_eq!(call("release_account", json!({"lease_id": "a1"}), &c).await.unwrap()["released"], true);
     }
 }
