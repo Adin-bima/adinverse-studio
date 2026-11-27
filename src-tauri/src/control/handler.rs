@@ -174,7 +174,7 @@ impl ControlHandler for AppControl {
                     if let Some(h) = &holder {
                         g.touch(h);
                     }
-                    g.serve_slot(name.unwrap_or_else(GateName::heavy), expect_mb, label, out).await
+                    g.serve_slot(name.unwrap_or_else(GateName::heavy), expect_mb, label, holder, out).await
                 }
                 (Request::WaitCapacity { expect_mb, timeout_s }, Some(g)) => {
                     g.serve_capacity(expect_mb, timeout_s, out).await

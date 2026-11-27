@@ -140,6 +140,7 @@ pub fn run() {
                     limits.clone(),
                 );
                 let gate = gate::GateService::new(rx.clone(), Arc::new(handle.clone()), data_dir.clone());
+                gate.refresh_pools();
                 gate.set_shared_limits(limits);
                 gate.set_notifier(Arc::new(app::LimitDesktopNotifier { app: handle.clone(), inbox: inbox.clone() }));
                 gate.set_pane_source(reg.clone());

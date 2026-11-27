@@ -80,7 +80,7 @@ impl GateService {
         self.touch(&holder);
         let label = format!("lease {gate} · {holder}");
         let need = Need::Slot { gate: gate.clone(), expect_mb };
-        let guard = match self.wait(need, label, out, Some(Self::deadline(timeout_s))).await {
+        let guard = match self.wait_as(need, label, Some(holder.clone()), out, Some(Self::deadline(timeout_s))).await {
             Outcome::Granted(g) => g,
             Outcome::TimedOut(reason) | Outcome::Denied(reason) => return Err(reason),
             Outcome::Closed => return Err("koneksi ditutup".into()),
@@ -98,7 +98,7 @@ impl GateService {
             LeaseRes::Slot { guard, file },
         );
         let cmd = format!("lease {} {holder}", info.id);
-        if let Err(e) = slots::write_holder(&self.data_dir, &gate, n, std::process::id(), &cmd, Some(&holder.session)) {
+        if let Err(e) = slots::write_holder(&self.data_dir, &gate, n, std::process::id(), &cmd, Some(&holder.session), Some(&holder.pane)) {
             // Only the holder display is lost.
             eprintln!("{}: {e}", slots::holder_path(&self.data_dir, &gate, n).display());
         }
@@ -124,6 +124,7 @@ impl GateService {
             let changed = self.accounts_changed.notified();
             tokio::pin!(changed);
             let all = load_pools(&self.data_dir)?;
+            self.set_pool_sizes(&all);
             let reason = {
                 let mut book = lock(&self.leases);
                 // Checked under the same lock as the pick: a second wait of this pane must
@@ -189,7 +190,7 @@ impl GateService {
         let info = lock(&self.leases).reassign(id, from, to.clone(), self.now_ms())?;
         if let LeaseKind::Slot { gate, slot } = &info.kind {
             let cmd = format!("lease {} {to}", info.id);
-            if let Err(e) = slots::write_holder(&self.data_dir, gate, *slot, std::process::id(), &cmd, Some(&to.session)) {
+            if let Err(e) = slots::write_holder(&self.data_dir, gate, *slot, std::process::id(), &cmd, Some(&to.session), Some(&to.pane)) {
                 // Only the holder display is stale.
                 eprintln!("{}: {e}", slots::holder_path(&self.data_dir, gate, *slot).display());
             }
@@ -682,5 +683,36 @@ mod tests {
         settle().await;
         assert!(f.svc.list_leases().is_empty());
         watch.abort();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn pool_usage_counts_accounts() {
+        let f = fx(Limits::default());
+        write_pools(&f, r#"{"version":1,"pools":{"admin":["ADMIN1","ADMIN2"],"bo":["BO1"]}}"#);
+        f.svc.refresh_pools();
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        f.svc.lease_accounts(pools(&["admin"]), h("w1:p2"), 60, &out).await.unwrap();
+        let got: Vec<_> = f.svc.usage_view().pools.into_iter().map(|p| (p.pool, p.in_use, p.total)).collect();
+        assert_eq!(got, vec![("admin".to_string(), 1, 2), ("bo".to_string(), 0, 1)]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn broken_pools_give_empty_pool_usage() {
+        let f = fx(Limits::default());
+        write_pools(&f, "{");
+        f.svc.refresh_pools();
+        assert!(f.svc.usage_view().pools.is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn reassign_keeps_pane_in_holder_file() {
+        let f = fx(Limits::default());
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        let info = f.svc.lease_slot(GateName::browser(), None, h("w1:p2"), 60, &out).await.unwrap();
+        let LeaseKind::Slot { slot, .. } = info.kind else { panic!("slot lease") };
+        let pane = |f: &Fx| slots::read_holder(f.dir.path(), &GateName::browser(), slot).and_then(|x| x.pane);
+        assert_eq!(pane(&f).as_deref(), Some("w1:p2"));
+        f.svc.reassign_lease(&info.id, &h("w1:p2"), h("w9:p1")).unwrap();
+        assert_eq!(pane(&f).as_deref(), Some("w9:p1"));
     }
 }

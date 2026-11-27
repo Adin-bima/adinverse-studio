@@ -57,15 +57,32 @@ pub struct Holder {
     /// Herdr session the caller ran in (`HERDR_SESSION`); `None` when unknown, including
     /// files written before this field existed.
     pub session: Option<String>,
+    /// Herdr pane the caller ran in (`HERDR_PANE_ID`); `None` when unknown, including
+    /// files with three lines or fewer.
+    pub pane: Option<String>,
 }
 
-/// Records the process that took slot `n` (`<pid>\n<cmd>\n<session>`, last line optional); the slot lock must be held.
+/// Records the process that took slot `n` (`<pid>\n<cmd>\n<session>\n<pane>`, last two lines optional); the slot lock must be held.
 /// Written to a temporary file and renamed, so a reader never sees half of it. Not removed
 /// on exit: a daemon left by the command may keep the slot, and this names its origin.
-pub fn write_holder(dir: &Path, gate: &GateName, n: u8, pid: u32, cmd: &str, session: Option<&str>) -> io::Result<()> {
+pub fn write_holder(
+    dir: &Path,
+    gate: &GateName,
+    n: u8,
+    pid: u32,
+    cmd: &str,
+    session: Option<&str>,
+    pane: Option<&str>,
+) -> io::Result<()> {
     let path = holder_path(dir, gate, n);
     let tmp = dir.join(format!("{}.slot{n}.holder.{pid}.tmp", gate.file_stem()));
-    std::fs::write(&tmp, format!("{pid}\n{}\n{}\n", sanitize_cmd(cmd), session.map(sanitize_cmd).unwrap_or_default()))?;
+    let text = format!(
+        "{pid}\n{}\n{}\n{}\n",
+        sanitize_cmd(cmd),
+        session.map(sanitize_cmd).unwrap_or_default(),
+        pane.map(sanitize_cmd).unwrap_or_default()
+    );
+    std::fs::write(&tmp, text)?;
     std::fs::rename(&tmp, &path).inspect_err(|_| {
         let _ = std::fs::remove_file(&tmp);
     })
@@ -78,7 +95,8 @@ pub fn read_holder(dir: &Path, gate: &GateName, n: u8) -> Option<Holder> {
     let pid = lines.next()?.trim().parse::<u32>().ok().filter(|p| *p > 0)?;
     let cmd = sanitize_cmd(lines.next().unwrap_or(""));
     let session = Some(sanitize_cmd(lines.next().unwrap_or(""))).filter(|v| !v.is_empty());
-    Some(Holder { pid, cmd, session })
+    let pane = Some(sanitize_cmd(lines.next().unwrap_or(""))).filter(|v| !v.is_empty());
+    Some(Holder { pid, cmd, session, pane })
 }
 
 /// Whether process `pid` still runs.
@@ -216,7 +234,7 @@ mod tests {
         assert_eq!(read_holder(dir.path(), &heavy, 1), None);
         assert_eq!(holders_suffix(dir.path(), &heavy, [1]), "");
         let long = format!("cargo\tbuild\n{}", "x".repeat(200));
-        write_holder(dir.path(), &heavy, 1, std::process::id(), &long, None).unwrap();
+        write_holder(dir.path(), &heavy, 1, std::process::id(), &long, None, None).unwrap();
         let h = read_holder(dir.path(), &heavy, 1).unwrap();
         assert_eq!(h.pid, std::process::id());
         assert_eq!(h.cmd.chars().count(), HOLDER_CMD_MAX);
@@ -227,20 +245,32 @@ mod tests {
         let text = describe_holder(dir.path(), &heavy, 1).unwrap();
         assert!(text.starts_with("dipegang: cargo build ") && text.ends_with(&format!("(pid {})", h.pid)), "{text}");
         assert_eq!(
-            holder_text(&Holder { pid: 42, cmd: "sccache --start-server".into(), session: None }, false),
+            holder_text(&Holder { pid: 42, cmd: "sccache --start-server".into(), session: None, pane: None }, false),
             "dipegang: sccache --start-server (pid 42), proses induk sudah selesai"
         );
         assert_eq!(holders_suffix(dir.path(), &heavy, [1, 2]), format!(" · {text}"));
     }
 
     #[test]
+    fn holder_file_keeps_pane() {
+        let heavy = GateName::heavy();
+        let dir = tempfile::tempdir().unwrap();
+        write_holder(dir.path(), &heavy, 1, 7, "cargo test", Some("kerja"), Some("w1:p2")).unwrap();
+        let h = read_holder(dir.path(), &heavy, 1).unwrap();
+        assert_eq!((h.session.as_deref(), h.pane.as_deref()), (Some("kerja"), Some("w1:p2")));
+        std::fs::write(holder_path(dir.path(), &heavy, 2), "42\ncargo test\nkerja\n").unwrap();
+        let old = read_holder(dir.path(), &heavy, 2).unwrap();
+        assert_eq!((old.session.as_deref(), old.pane), (Some("kerja"), None));
+    }
+
+    #[test]
     fn holder_session_is_optional_and_old_files_read_as_unknown() {
         let heavy = GateName::heavy();
         let dir = tempfile::tempdir().unwrap();
-        write_holder(dir.path(), &heavy, 1, 7, "cargo test", Some("kerja")).unwrap();
+        write_holder(dir.path(), &heavy, 1, 7, "cargo test", Some("kerja"), None).unwrap();
         let h = read_holder(dir.path(), &heavy, 1).unwrap();
         assert_eq!((h.cmd.as_str(), h.session.as_deref()), ("cargo test", Some("kerja")));
-        write_holder(dir.path(), &heavy, 2, 8, "cargo test", None).unwrap();
+        write_holder(dir.path(), &heavy, 2, 8, "cargo test", None, None).unwrap();
         assert_eq!(read_holder(dir.path(), &heavy, 2).unwrap().session, None);
         // Old format: pid and command only.
         std::fs::write(holder_path(dir.path(), &heavy, 3), "9\nsccache --start-server\n").unwrap();

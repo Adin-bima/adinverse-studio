@@ -135,7 +135,7 @@ pub async fn run_heavy_with(args: HeavyArgs, data_dir: &Path, control: &str, mut
             // The connection and the slot lock stay until the command ends: that is the lease.
             Gui::Granted(n) => match lock_granted(data_dir, &gate, n).await {
                 Ok(Some(file)) => {
-                    record_holder(data_dir, &gate, n, &label);
+                    record_holder(data_dir, &gate, n, &label, &std::env::vars().collect());
                     return run_child(&args.cmd, Some(conn), file).await;
                 }
                 Ok(None) => {
@@ -167,14 +167,15 @@ pub async fn run_heavy_with(args: HeavyArgs, data_dir: &Path, control: &str, mut
             return 1;
         }
     };
-    record_holder(data_dir, &gate, n, &label);
+    record_holder(data_dir, &gate, n, &label, &std::env::vars().collect());
     run_child(&args.cmd, None, slot).await
 }
 
 /// Names this CLI as the holder of slot `n`, so a wait elsewhere can show who has it. A
 /// failure only loses that display.
-fn record_holder(dir: &Path, gate: &GateName, n: u8, label: &str) {
-    if let Err(e) = slots::write_holder(dir, gate, n, std::process::id(), label, std::env::var("HERDR_SESSION").ok().filter(|v| !v.is_empty()).as_deref()) {
+fn record_holder(dir: &Path, gate: &GateName, n: u8, label: &str, env: &HashMap<String, String>) {
+    let get = |k: &str| env.get(k).filter(|v| !v.is_empty()).map(String::as_str);
+    if let Err(e) = slots::write_holder(dir, gate, n, std::process::id(), label, get("HERDR_SESSION"), get("HERDR_PANE_ID")) {
         eprintln!("{PREFIX} gagal mencatat pemegang slot {n}: {e}");
     }
 }
@@ -577,6 +578,17 @@ mod tests {
         let mut bad = args(&["true"]);
         bad.gate = "Bad Gate".into();
         assert_eq!(run_heavy_with(bad, dir.path(), &ctl, LocalSampler::new(Some(20000))).await, 2);
+    }
+
+    #[test]
+    fn holder_file_has_pane_from_env() {
+        let dir = tempfile::tempdir().unwrap();
+        let env: HashMap<String, String> =
+            [("HERDR_SESSION", "kerja"), ("HERDR_PANE_ID", "w1:p2")].map(|(k, v)| (k.to_string(), v.to_string())).into();
+        record_holder(dir.path(), &GateName::heavy(), 1, "cargo test", &env);
+        let text = std::fs::read_to_string(slots::holder_path(dir.path(), &GateName::heavy(), 1)).unwrap();
+        assert_eq!(text.lines().nth(2), Some("kerja"));
+        assert_eq!(text.lines().nth(3), Some("w1:p2"));
     }
 
     #[test]

@@ -172,6 +172,9 @@ export type LeaseInfo = {
 	acquiredMs: number;
 	expiresMs: number;
 } & ({ kind: 'slot'; gate: string; slot: number } | { kind: 'accounts'; accounts: Record<string, string> });
+/** A command waiting for a slot; `position` is 1-based within the FIFO of its gate. */
+export type WaiterView = { gate: string; holder: { session: string; pane: string } | null; position: number; sinceMs: number };
+export type PoolUsage = { pool: string; inUse: number; total: number };
 export type GateUsageView = {
 	gates: GateUsage[];
 	holders: SlotHolder[];
@@ -431,8 +434,6 @@ export const clipboardPasteSnapshot = () =>
 	invoke<{ files: string[]; text: string | null; image: string | null }>('clipboard_paste_snapshot');
 
 // Tipe sementara untuk sidebar Studio; disatukan saat merge
-export type WaiterView = { gate: string; holder: { session: string; pane: string } | null; position: number; sinceMs: number };
-export type PoolUsage = { pool: string; inUse: number; total: number };
 export type TeamMode = 'manual' | 'fullAuto';
 export type TeamMessageEvent = {
 	session: string;

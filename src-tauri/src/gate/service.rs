@@ -10,7 +10,7 @@
 //! (local-mode CLIs, or CLIs granted by an earlier GUI run). Those are probed on every
 //! sample and once more before a grant.
 
-use super::lease::{LeaseBook, LeaseInfo};
+use super::lease::{LeaseBook, LeaseHolder, LeaseInfo};
 use super::lease_ops::LeaseRes;
 use super::slots;
 use super::GateName;
@@ -59,6 +59,8 @@ pub struct Waiter {
     pub label: String,
     pub need: Need,
     pub since_ms: u64,
+    /// The pane that waits, when the client said so.
+    pub holder: Option<LeaseHolder>,
     /// Set by the user ("Lanjut sekali ini"); never set automatically.
     pub override_once: bool,
     /// `limit-reached` was emitted for this waiter.
@@ -133,6 +135,8 @@ pub struct GateService {
     pub(super) pane_source: Mutex<Option<Arc<dyn PaneSource>>>,
     /// Last `gate-usage` payload sent, so unchanged views are not sent again.
     last_usage: Mutex<Option<GateUsageView>>,
+    /// Accounts per pool from `pools.json`, read at start and on each account lease, never in `pump`.
+    pool_sizes: Mutex<BTreeMap<String, u32>>,
 }
 
 #[derive(Default)]
@@ -186,6 +190,28 @@ pub struct SlotHolder {
     pub holder: Option<String>,
     /// Herdr session of the caller; `None` when unknown.
     pub session: Option<String>,
+    /// Herdr pane of the caller (from the holder file, or the lease holder); `None` when unknown.
+    pub pane: Option<String>,
+}
+
+/// A command waiting for a slot, for the Studio sidebar.
+#[derive(serde::Serialize, Clone, PartialEq, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct WaiterView {
+    pub gate: GateName,
+    pub holder: Option<LeaseHolder>,
+    /// 1-based place in the FIFO of that gate.
+    pub position: u32,
+    pub since_ms: u64,
+}
+
+/// Accounts of one pool and how many are leased.
+#[derive(serde::Serialize, Clone, PartialEq, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct PoolUsage {
+    pub pool: String,
+    pub in_use: u32,
+    pub total: u32,
 }
 
 /// Slots in use of one gate, for the panel.
@@ -204,6 +230,8 @@ pub struct GateUsageView {
     pub gates: Vec<GateUsage>,
     pub holders: Vec<SlotHolder>,
     pub leases: Vec<LeaseInfo>,
+    pub waiters: Vec<WaiterView>,
+    pub pools: Vec<PoolUsage>,
 }
 
 /// Removes its waiter when the waiting future ends for any reason (grant, hang-up,
@@ -271,6 +299,7 @@ impl GateService {
             accounts_changed: Notify::new(),
             pane_source: Mutex::new(None),
             last_usage: Mutex::new(None),
+            pool_sizes: Mutex::new(BTreeMap::new()),
         })
     }
 
@@ -453,7 +482,57 @@ impl GateService {
     }
 
     pub fn usage_view(&self) -> GateUsageView {
-        GateUsageView { gates: self.usage(), holders: self.slot_holders(), leases: self.list_leases() }
+        GateUsageView {
+            gates: self.usage(),
+            holders: self.slot_holders(),
+            leases: self.list_leases(),
+            waiters: self.waiter_views(),
+            pools: self.pool_usage(),
+        }
+    }
+
+    /// Waiters for a slot, oldest first, numbered within their gate.
+    fn waiter_views(&self) -> Vec<WaiterView> {
+        let mut next: BTreeMap<GateName, u32> = BTreeMap::new();
+        lock(&self.waiters)
+            .iter()
+            .filter_map(|w| match &w.need {
+                Need::Slot { gate, .. } => {
+                    let n = next.entry(gate.clone()).or_insert(0);
+                    *n += 1;
+                    Some(WaiterView { gate: gate.clone(), holder: w.holder.clone(), position: *n, since_ms: w.since_ms })
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn pool_usage(&self) -> Vec<PoolUsage> {
+        let sizes = lock(&self.pool_sizes).clone();
+        let held = lock(&self.leases).held_accounts();
+        sizes
+            .into_iter()
+            .map(|(pool, total)| {
+                let in_use = held.iter().filter(|(p, _)| *p == pool).count();
+                PoolUsage { pool, in_use: u32::try_from(in_use).unwrap_or(u32::MAX), total }
+            })
+            .collect()
+    }
+
+    pub(super) fn set_pool_sizes(&self, all: &super::accounts::Pools) {
+        *lock(&self.pool_sizes) =
+            all.iter().map(|(p, a)| (p.clone(), u32::try_from(a.len()).unwrap_or(u32::MAX))).collect();
+    }
+
+    /// Reads `pools.json` into the cached pool sizes; a broken or missing file leaves none.
+    pub fn refresh_pools(&self) {
+        match super::accounts::load_pools(&self.data_dir) {
+            Ok(all) => self.set_pool_sizes(&all),
+            Err(e) => {
+                eprintln!("{e}");
+                lock(&self.pool_sizes).clear();
+            }
+        }
     }
 
     /// Sends `gate-usage` when the view differs from the last one sent.
@@ -494,11 +573,15 @@ impl GateService {
             .flat_map(|(gate, slots_used)| {
                 slots_used.into_iter().map(move |slot| (gate.clone(), slot))
             })
-            .map(|(gate, slot)| SlotHolder {
-                holder: slots::describe_holder(&self.data_dir, &gate, slot),
-                session: slots::read_holder(&self.data_dir, &gate, slot).and_then(|h| h.session),
-                gate,
-                slot,
+            .map(|(gate, slot)| {
+                let file = slots::read_holder(&self.data_dir, &gate, slot);
+                SlotHolder {
+                    holder: file.as_ref().map(|h| slots::holder_text(h, slots::pid_alive(h.pid))),
+                    session: file.as_ref().and_then(|h| h.session.clone()),
+                    pane: file.and_then(|h| h.pane),
+                    gate,
+                    slot,
+                }
             })
             .collect()
     }
@@ -619,7 +702,18 @@ impl GateService {
     /// Waits for `need`, sending `Waiting` right away and every 30 s while held. `None`
     /// when the client hung up or too many are waiting (then `Denied` was sent).
     pub async fn acquire(self: &Arc<Self>, need: Need, label: String, out: ReplySink) -> Option<SlotGuard> {
-        match self.wait(need, label, &out, None).await {
+        self.acquire_as(need, label, None, out).await
+    }
+
+    /// `acquire` for a client that named the pane it waits for.
+    pub async fn acquire_as(
+        self: &Arc<Self>,
+        need: Need,
+        label: String,
+        holder: Option<LeaseHolder>,
+        out: ReplySink,
+    ) -> Option<SlotGuard> {
+        match self.wait_as(need, label, holder, &out, None).await {
             Outcome::Granted(g) => Some(g),
             Outcome::Denied(reason) | Outcome::TimedOut(reason) => {
                 out.send(Reply::Denied { reason }).await;
@@ -629,10 +723,15 @@ impl GateService {
         }
     }
 
-    pub async fn wait(
+    pub async fn wait(self: &Arc<Self>, need: Need, label: String, out: &ReplySink, deadline: Option<Instant>) -> Outcome {
+        self.wait_as(need, label, None, out, deadline).await
+    }
+
+    pub async fn wait_as(
         self: &Arc<Self>,
         need: Need,
         label: String,
+        holder: Option<LeaseHolder>,
         out: &ReplySink,
         deadline: Option<Instant>,
     ) -> Outcome {
@@ -650,6 +749,7 @@ impl GateService {
                 label,
                 need,
                 since_ms: (self.clock)(),
+                holder,
                 override_once: false,
                 asked: false,
                 deadline: has_deadline,
@@ -696,8 +796,15 @@ impl GateService {
     }
 
     /// Serves a slot request of `gate`: holds the lease until the client's connection closes.
-    pub async fn serve_slot(self: &Arc<Self>, gate: GateName, expect_mb: Option<u64>, label: String, out: ReplySink) {
-        let Some(guard) = self.acquire(Need::Slot { gate, expect_mb }, label, out.clone()).await else { return };
+    pub async fn serve_slot(
+        self: &Arc<Self>,
+        gate: GateName,
+        expect_mb: Option<u64>,
+        label: String,
+        holder: Option<LeaseHolder>,
+        out: ReplySink,
+    ) {
+        let Some(guard) = self.acquire_as(Need::Slot { gate, expect_mb }, label, holder, out.clone()).await else { return };
         if out.send(Reply::Granted { slot: guard.slot.unwrap_or(1) }).await {
             out.closed().await;
         }
@@ -776,6 +883,52 @@ mod tests {
         for _ in 0..20 {
             tokio::task::yield_now().await;
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn waiters_listed_with_holder_and_position() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_tx, rx) = watch::channel(sample(20000));
+        let em = Arc::new(VecEmitter::default());
+        let limits = Limits { heavy_slots: 1, ..Limits::default() };
+        let svc = GateService::with_limits(rx, em, dir.path().to_path_buf(), limits);
+        let (o0, _r0, _c0) = ReplySink::test_pair(1);
+        let first = svc.acquire(heavy(), "first".into(), o0).await.unwrap();
+        let who = super::super::lease::LeaseHolder { session: "kerja".into(), pane: "w1:p2".into() };
+        let (oa, _ra, _ca) = ReplySink::test_pair(2);
+        let (ob, _rb, _cb) = ReplySink::test_pair(3);
+        let (sa, sb) = (svc.clone(), svc.clone());
+        let a = tokio::spawn({
+            let who = who.clone();
+            async move { sa.acquire_as(heavy(), "a".into(), Some(who), oa).await }
+        });
+        settle().await;
+        let b = tokio::spawn(async move { sb.acquire(heavy(), "b".into(), ob).await });
+        settle().await;
+        let ws = svc.usage_view().waiters;
+        let shape: Vec<_> = ws.iter().map(|w| (w.gate.clone(), w.holder.clone(), w.position)).collect();
+        assert_eq!(shape, vec![(GateName::heavy(), Some(who), 1), (GateName::heavy(), None, 2)]);
+        drop(first);
+        let a_guard = a.await.unwrap().unwrap();
+        settle().await;
+        let ws = svc.usage_view().waiters;
+        let shape: Vec<_> = ws.iter().map(|w| (w.gate.clone(), w.holder.clone(), w.position)).collect();
+        assert_eq!(shape, vec![(GateName::heavy(), None, 1)]);
+        drop(a_guard);
+        drop(b.await.unwrap().unwrap());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn slot_holder_reports_pane() {
+        let f = fx(sample(9000));
+        slots::write_holder(f._dir.path(), &GateName::heavy(), 1, std::process::id(), "cargo test", Some("kerja"), Some("w1:p2")).unwrap();
+        let (out, mut rx, closed) = ReplySink::test_pair(1);
+        let svc = f.svc.clone();
+        let h = tokio::spawn(async move { svc.serve_slot(GateName::heavy(), None, "x".into(), None, out).await });
+        assert_eq!(next(&mut rx).await, Reply::Granted { slot: 1 });
+        assert_eq!(f.svc.slot_holders()[0].pane.as_deref(), Some("w1:p2"));
+        closed.send(true).unwrap();
+        h.await.unwrap();
     }
 
     #[tokio::test(start_paused = true)]
@@ -947,7 +1100,7 @@ mod tests {
         let _a = svc.acquire(heavy(), "a".into(), o1).await.unwrap();
         let _b = svc.acquire(heavy(), "b".into(), o2).await.unwrap();
         // The command on slot 1 started a daemon and ended; the daemon keeps the slot.
-        slots::write_holder(dir.path(), &GateName::heavy(), 1, std::process::id(), "sccache --start-server", Some("s1")).unwrap();
+        slots::write_holder(dir.path(), &GateName::heavy(), 1, std::process::id(), "sccache --start-server", Some("s1"), None).unwrap();
         let (o3, mut r3, _c3) = ReplySink::test_pair(3);
         let s3 = svc.clone();
         let c = tokio::spawn(async move { s3.acquire(heavy(), "c".into(), o3).await });
@@ -1089,7 +1242,7 @@ mod tests {
         let f = fx(sample(3000));
         let (out, mut rx, closed) = ReplySink::test_pair(1);
         let svc = f.svc.clone();
-        let h = tokio::spawn(async move { svc.serve_slot(GateName::heavy(), None, "x".into(), out).await });
+        let h = tokio::spawn(async move { svc.serve_slot(GateName::heavy(), None, "x".into(), None, out).await });
         assert!(matches!(next(&mut rx).await, Reply::Waiting { .. }));
         closed.send(true).unwrap();
         h.await.unwrap();
@@ -1098,7 +1251,7 @@ mod tests {
         set(&f, sample(9000));
         let (out, mut rx, closed) = ReplySink::test_pair(2);
         let svc = f.svc.clone();
-        let h = tokio::spawn(async move { svc.serve_slot(GateName::heavy(), None, "x".into(), out).await });
+        let h = tokio::spawn(async move { svc.serve_slot(GateName::heavy(), None, "x".into(), None, out).await });
         assert_eq!(next(&mut rx).await, Reply::Granted { slot: 1 });
         settle().await;
         assert_eq!(f.svc.state().in_use_of(&GateName::heavy()), 1);
