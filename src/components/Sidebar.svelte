@@ -27,7 +27,18 @@
 	import { renameParams } from '../lib/rename';
 	import { toast } from '../lib/toast';
 	import { closeBody, dirtyWarning, runSequential, settleLimited, stoppedText, usesBulkMenu } from '../lib/space-bulk';
-	import { planMove, SORT_FIRST, type MoveWhere } from '../lib/space-move';
+	import { planMove, SORT_FIRST, type MovePlan, type MoveWhere } from '../lib/space-move';
+	import {
+		autoScrollStep,
+		dragBlockedReason,
+		dragIds,
+		dropPosition,
+		ghostLabel,
+		movedText,
+		pastThreshold,
+		planDrop,
+		slotAt
+	} from '../lib/space-dnd';
 	import {
 		clickMode,
 		extendSelect,
@@ -316,12 +327,17 @@
 		listEl?.querySelector<HTMLElement>(`[data-ws="${CSS.escape(id)}"]`)?.focus();
 	}
 
-	/** herdr call moving `ids` of group `key` (server order, spec point 12). */
-	function planFor(key: string, ids: string[], where: MoveWhere) {
+	/** Movable ids of group `key` in server order (the main checkout stays pinned). */
+	function membersOf(key: string): string[] | null {
 		if (!view) return null;
 		const g = groupSpaces(view.workspaces).find((x) => x.key === key);
-		if (!g) return null;
-		const members = [...g.worktrees, ...g.others].map((w) => w.id);
+		return g ? [...g.worktrees, ...g.others].map((w) => w.id) : null;
+	}
+
+	/** herdr call moving `ids` of group `key` (server order, spec point 12). */
+	function planFor(key: string, ids: string[], where: MoveWhere) {
+		const members = membersOf(key);
+		if (!view || !members) return null;
 		return planMove(view.workspaces.map((w) => w.id), members, ids, where);
 	}
 
@@ -336,6 +352,258 @@
 		// No optimistic reorder: the list follows herdr's snapshot.
 		if (plan) attempt(() => api.herdrCall(s, plan.method, plan.params));
 	}
+
+	// Drag & drop reorder (Jira style). Pointer events, not HTML5 drag: the window takes
+	// OS file drops, which turns page drag events off. Window listeners live only from a
+	// press to its release; the visuals are classes set on the items, no reactive state.
+	type Press = {
+		ws: Workspace;
+		key: string;
+		x: number;
+		y: number;
+		lastX: number;
+		lastY: number;
+		pointerId: number;
+		el: HTMLElement;
+		started: boolean;
+		cancelled: boolean;
+		ids: string[];
+		groupEl: Element | null;
+		ghost: HTMLElement | null;
+		plan: MovePlan | null;
+		position: number;
+		marked: Element[];
+		scrollFrame: number;
+	};
+	let press: Press | null = null;
+	let scrollEl = $state<HTMLDivElement | null>(null);
+	let announce = $state('');
+
+	const itemLi = (id: string) =>
+		listEl?.querySelector(`[data-ws="${CSS.escape(id)}"]`)?.closest('li') ?? null;
+
+	/** The group's movable ids as shown (main checkout excluded). */
+	function dragVisible(key: string): string[] {
+		const members = new Set(membersOf(key) ?? []);
+		return orderOf(key).filter((id) => members.has(id));
+	}
+
+	function onPress(ws: Workspace, e: PointerEvent) {
+		if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+		if (press || renamingId) return;
+		press = {
+			ws,
+			key: groupKeyOf(ws),
+			x: e.clientX,
+			y: e.clientY,
+			lastX: e.clientX,
+			lastY: e.clientY,
+			pointerId: e.pointerId,
+			el: e.currentTarget as HTMLElement,
+			started: false,
+			cancelled: false,
+			ids: [],
+			groupEl: null,
+			ghost: null,
+			plan: null,
+			position: 0,
+			marked: [],
+			scrollFrame: 0
+		};
+		window.addEventListener('pointermove', onDragMove);
+		window.addEventListener('pointerup', onDragUp);
+		window.addEventListener('pointercancel', onDragCancel);
+		window.addEventListener('keydown', onDragKey, true);
+	}
+
+	function startDrag(p: Press): boolean {
+		const v = view;
+		if (!v) return false;
+		const order = orderOf(p.key);
+		const mainIds = new Set(sorted.flatMap((g) => (g.main ? [g.main.id] : [])));
+		const ids = dragIds(sel, p.key, p.ws.id, order);
+		const reason = dragBlockedReason({
+			pressed: p.ws.id,
+			ids,
+			groupOf: (id) => {
+				const w = v.workspaces.find((x) => x.id === id);
+				return w ? groupKeyOf(w) : undefined;
+			},
+			mainIds,
+			sort: sortModeOf(p.key)
+		});
+		// The tooltip says why (SORT_FIRST and the like); the press stays a click.
+		if (reason) return false;
+		const members = new Set(membersOf(p.key) ?? []);
+		p.ids = ids.filter((id) => members.has(id));
+		if (p.ids.length === 0) return false;
+		p.started = true;
+		p.groupEl = p.el.closest('ul');
+		try {
+			p.el.setPointerCapture(p.pointerId);
+		} catch {
+			// Pointer already gone: the window listeners still end the drag.
+		}
+		for (const id of p.ids) itemLi(id)?.classList.add('dnd-dragged');
+		document.body.classList.add('dnd-active');
+		const names = p.ids.map((id) => {
+			const w = v.workspaces.find((x) => x.id === id);
+			return w ? spaceName(w) : id;
+		});
+		// Outside the zoomed UI so it can sit at viewport pixels; the inner box zooms.
+		const ghost = document.createElement('div');
+		ghost.className = 'dnd-ghost';
+		const inner = document.createElement('div');
+		inner.className = 'dnd-ghost-box';
+		inner.style.setProperty('zoom', String(scaleFor(p.el)));
+		inner.textContent = ghostLabel(names);
+		ghost.appendChild(inner);
+		document.body.appendChild(ghost);
+		p.ghost = ghost;
+		return true;
+	}
+
+	function clearMarks(p: Press) {
+		for (const el of p.marked) el.classList.remove('dnd-before', 'dnd-after');
+		p.marked = [];
+	}
+
+	/** Recomputes the drop target for pointer y; marks the insertion line. */
+	function updateTarget(p: Press, x: number, y: number) {
+		clearMarks(p);
+		p.plan = null;
+		const v = view;
+		const box = p.groupEl ? viewportRect(p.groupEl) : null;
+		const side = scrollEl ? viewportRect(scrollEl) : null;
+		if (!v || !box || y < box.top || y > box.bottom || (side && (x < side.left || x > side.right))) return;
+		const visible = dragVisible(p.key);
+		const lis = visible.map(itemLi);
+		const rects = lis.map((li) => (li ? viewportRect(li) : { top: y, bottom: y }));
+		const slot = slotAt(y, rects);
+		const members = membersOf(p.key) ?? [];
+		p.plan = planDrop(v.workspaces.map((w) => w.id), members, visible, p.ids, slot);
+		if (!p.plan) return;
+		const pinned = sorted.find((g) => g.key === p.key)?.main ? 1 : 0;
+		p.position = dropPosition(visible, p.ids, slot, pinned);
+		const target = slot < lis.length ? lis[slot] : lis[lis.length - 1];
+		if (target) {
+			target.classList.add(slot < lis.length ? 'dnd-before' : 'dnd-after');
+			p.marked.push(target);
+		}
+	}
+
+	function autoScroll() {
+		const p = press;
+		if (!p || !p.started || p.cancelled || !scrollEl) return;
+		p.scrollFrame = 0;
+		const r = viewportRect(scrollEl);
+		const step = autoScrollStep(p.lastY, r);
+		if (step === 0) return;
+		const before = scrollEl.scrollTop;
+		scrollEl.scrollTop += step;
+		if (scrollEl.scrollTop !== before) updateTarget(p, p.lastX, p.lastY);
+		p.scrollFrame = requestAnimationFrame(autoScroll);
+	}
+
+	function onDragMove(e: PointerEvent) {
+		const p = press;
+		if (!p || e.pointerId !== p.pointerId || p.cancelled) return;
+		if (!p.started) {
+			if (!pastThreshold(e.clientX - p.x, e.clientY - p.y)) return;
+			if (!startDrag(p)) {
+				endPress();
+				return;
+			}
+		}
+		e.preventDefault();
+		p.lastX = e.clientX;
+		p.lastY = e.clientY;
+		if (p.ghost) p.ghost.style.transform = `translate(${e.clientX + 12}px, ${e.clientY + 8}px)`;
+		updateTarget(p, e.clientX, e.clientY);
+		if (!p.scrollFrame) p.scrollFrame = requestAnimationFrame(autoScroll);
+	}
+
+	/** Drops the drag visuals; the press itself may still be held. */
+	function clearDrag(p: Press) {
+		clearMarks(p);
+		if (p.scrollFrame) cancelAnimationFrame(p.scrollFrame);
+		p.scrollFrame = 0;
+		for (const id of p.ids) itemLi(id)?.classList.remove('dnd-dragged');
+		p.ghost?.remove();
+		p.ghost = null;
+		document.body.classList.remove('dnd-active');
+	}
+
+	function endPress() {
+		const p = press;
+		press = null;
+		window.removeEventListener('pointermove', onDragMove);
+		window.removeEventListener('pointerup', onDragUp);
+		window.removeEventListener('pointercancel', onDragCancel);
+		window.removeEventListener('keydown', onDragKey, true);
+		if (!p) return;
+		clearDrag(p);
+		if (p.started) {
+			try {
+				p.el.releasePointerCapture(p.pointerId);
+			} catch {
+				// Already released.
+			}
+			// The release still clicks the item: that click must not switch space.
+			const eat = (ev: Event) => {
+				ev.stopPropagation();
+				ev.preventDefault();
+			};
+			window.addEventListener('click', eat, { capture: true, once: true });
+			setTimeout(() => window.removeEventListener('click', eat, { capture: true }), 0);
+		}
+	}
+
+	function onDragUp(e: PointerEvent) {
+		const p = press;
+		if (!p || e.pointerId !== p.pointerId) return;
+		const s = session;
+		const plan = p.started && !p.cancelled ? p.plan : null;
+		const position = p.position;
+		endPress();
+		if (!plan || !s) return;
+		// One call per drop; no optimistic reorder: the list follows herdr's snapshot.
+		api.herdrCall(s, plan.method, plan.params).then(
+			async () => {
+				// Cleared first so the same text is read again on the next drop.
+				announce = '';
+				await tick();
+				announce = movedText(position);
+			},
+			(err) => toast(api.errorText(err))
+		);
+	}
+
+	function onDragCancel(e: PointerEvent) {
+		if (press && e.pointerId === press.pointerId) {
+			press.cancelled = true;
+			endPress();
+		}
+	}
+
+	function onDragKey(e: KeyboardEvent) {
+		const p = press;
+		// Before the drag starts, Esc keeps its usual meaning (clear the selection).
+		if (!p || !p.started || p.cancelled || e.key !== 'Escape') return;
+		e.preventDefault();
+		e.stopPropagation();
+		// Keep eating the release click; only the visuals go now.
+		p.cancelled = true;
+		p.plan = null;
+		clearDrag(p);
+	}
+
+	onDestroy(() => {
+		if (press) {
+			press.cancelled = true;
+			endPress();
+		}
+	});
 
 	function rememberNeighbourOf(ids: string[]) {
 		const gone = new Set(ids);
@@ -648,6 +916,7 @@
 				select(ws);
 			}
 		},
+		press: (ws, e) => onPress(ws, e),
 		key: (ws, e) => onSpaceKey(ws, e),
 		menu: (ws, at) => {
 			if (usesBulkMenu(sel.ids, ws.id)) bulkMenuAt(at);
@@ -725,7 +994,7 @@
 	// Which window edge the sidebar sits on; the handle is on the inner side.
 	const { edge = 'left' }: { edge?: 'left' | 'right' } = $props();
 
-	import { dragDelta } from '../lib/uiscale';
+	import { dragDelta, scaleFor, viewportRect } from '../lib/uiscale';
 	import { uiZoom } from '../lib/zoom';
 
 	// Resize handle: pointer drag or arrow keys.
@@ -754,7 +1023,7 @@
 <svelte:window bind:innerWidth={windowWidth} />
 
 <aside class="sidebar" class:right={edge === 'right'} style:width="{width}px" aria-label="Sidebar">
-	<div class="scroll">
+	<div class="scroll" bind:this={scrollEl}>
 		<div class="search">
 			<HugeiconsIcon icon={Search01Icon} size={16} strokeWidth={1.8} />
 			<input
@@ -878,6 +1147,8 @@
 		{/if}
 		</div>
 	</div>
+
+	<div class="sr-only" aria-live="polite">{announce}</div>
 
 	<!-- A focusable separator is a widget (ARIA window splitter); Svelte's check treats it as static. -->
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -1073,6 +1344,58 @@
 		margin-left: auto;
 		color: var(--dim);
 		font: 11px var(--mono);
+	}
+	/* Drag & drop reorder: classes set on space items while dragging. */
+	.groups :global(li.dnd-dragged) {
+		opacity: 0.4;
+	}
+	.groups :global(li.dnd-before),
+	.groups :global(li.dnd-after) {
+		position: relative;
+	}
+	.groups :global(li.dnd-before)::before,
+	.groups :global(li.dnd-after)::after {
+		content: '';
+		position: absolute;
+		left: 4px;
+		right: 4px;
+		height: 2px;
+		border-radius: 1px;
+		background: var(--working);
+		pointer-events: none;
+		z-index: 2;
+	}
+	.groups :global(li.dnd-before)::before {
+		top: -1px;
+	}
+	.groups :global(li.dnd-after)::after {
+		bottom: -1px;
+	}
+	:global(body.dnd-active),
+	:global(body.dnd-active *) {
+		cursor: grabbing !important;
+		user-select: none;
+	}
+	:global(.dnd-ghost) {
+		position: fixed;
+		top: 0;
+		left: 0;
+		z-index: 1000;
+		pointer-events: none;
+	}
+	:global(.dnd-ghost-box) {
+		max-width: 240px;
+		padding: 4px 10px;
+		border: 1px solid var(--line);
+		border-radius: 6px;
+		background: var(--chrome);
+		color: var(--text);
+		font-size: 12px;
+		font-weight: 600;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		box-shadow: 0 4px 12px rgb(0 0 0 / 0.3);
 	}
 	.handle {
 		position: absolute;

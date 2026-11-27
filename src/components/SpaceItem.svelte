@@ -5,6 +5,8 @@
 	export type SpaceActions = {
 		/** Plain click switches space; Ctrl/Cmd and Shift change the selection. */
 		select: (ws: Workspace, e: MouseEvent) => void;
+		/** Primary-button press: may turn into a drag that reorders spaces. */
+		press: (ws: Workspace, e: PointerEvent) => void;
 		/** Selection and move keys; true when the key was used. */
 		key: (ws: Workspace, e: KeyboardEvent) => boolean;
 		menu: (ws: Workspace, at: { x: number; y: number }) => void;
@@ -37,6 +39,7 @@
 		favorite = false,
 		unseen = false,
 		selected = false,
+		dragHint = null,
 		actions
 	}: {
 		ws: Workspace;
@@ -51,6 +54,8 @@
 		unseen?: boolean;
 		/** Part of the sidebar multi-selection. */
 		selected?: boolean;
+		/** Why this item cannot be dragged to reorder (shown in its tooltip). */
+		dragHint?: string | null;
 		actions: SpaceActions;
 	} = $props();
 
@@ -121,7 +126,8 @@
 			class:blocked={marker.kind === 'blocked'}
 			aria-current={active ? 'true' : undefined}
 			aria-keyshortcuts="F2"
-			title={markerText}
+			title={dragHint ? `${markerText} · ${dragHint}` : markerText}
+			onpointerdown={(e) => actions.press(ws, e)}
 			onclick={(e) => actions.select(ws, e)}
 			ondblclick={() => actions.startRename(ws)}
 			onkeydown={onKeydown}

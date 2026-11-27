@@ -5,6 +5,7 @@
 	import type { SpaceGroup } from '../lib/grouping';
 	import { anchorBelow, menuPoint } from '../lib/menu-store';
 	import { selectedLabel } from '../lib/space-select';
+	import { SORT_FIRST } from '../lib/space-move';
 	import { SORT_MODES, type SortMode } from '../lib/space-sort';
 	import type { Workspace } from '../lib/types';
 	import SpaceItem, { type SpaceActions } from './SpaceItem.svelte';
@@ -61,6 +62,8 @@
 	const listId = $derived(`space-group-${index}`);
 	const selCount = $derived(selectedIds.size);
 	const sortLabel = $derived(SORT_MODES.find((m) => m.id === sortMode)?.label ?? '');
+	// Drag reorder follows herdr's order only.
+	const dragHint = $derived(sortMode === 'herdr' ? null : SORT_FIRST);
 	const sortTitle = $derived(sortMode === 'herdr' ? 'Urutkan' : `Urutkan (${sortLabel})`);
 </script>
 
@@ -136,6 +139,7 @@
 					favorite={favIds.has(ws.id)}
 					unseen={unseenIds.has(ws.id)}
 					selected={selectedIds.has(ws.id)}
+					{dragHint}
 					{actions}
 				/>
 			{/each}
@@ -149,6 +153,7 @@
 					favorite={favIds.has(ws.id)}
 					unseen={unseenIds.has(ws.id)}
 					selected={selectedIds.has(ws.id)}
+					{dragHint}
 					{actions}
 				/>
 			{/each}

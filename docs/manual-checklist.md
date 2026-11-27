@@ -359,3 +359,18 @@ Pengukuran otomatis (Linux, release; xlsx lewat child `table-convert` dari build
 | Tempel dari clipboard path berisi karakter kontrol (newline/ESC): toast "Path berisi karakter kontrol, tidak ditempel" dan tidak ada yang diketik | belum | belum | belum |
 | Layout non-Latin (mis. Rusia): `Ctrl+Shift+V` tetap menempel path/screenshot | belum | belum | belum |
 | Perintah palet/pintasan "Tampilkan viewer" saat penjelajah tertutup: penjelajah dan viewer tampil | belum | belum | belum |
+
+## Seret untuk mengubah urutan space (0.3.0-alpha.4)
+
+| Skenario | Linux | macOS | Windows |
+| --- | --- | --- | --- |
+| Klik biasa pada space tetap pindah space; `Ctrl`/`Cmd`+klik dan `Shift`+klik tetap memilih (tanpa mulai seret) | belum | belum | belum |
+| Seret satu space (tidak dipilih) ke atas dan ke bawah di grupnya: ghost berisi nama space, item asal redup, garis penanda di posisi jatuh; setelah lepas urutan sidebar dan TUI herdr sama | belum | belum | belum |
+| Pilih beberapa space (termasuk yang tidak berdampingan), seret salah satunya: ghost "N space", semua yang dipilih pindah sekaligus sebagai satu blok dengan urutan relatif tetap (bukan satu per satu) | belum | belum | belum |
+| Lepas di bawah item terakhir grup: blok pindah ke akhir grup | belum | belum | belum |
+| Lepas di posisi asal, di luar grup, atau tekan `Esc` saat menyeret: tidak ada yang berubah dan space tidak berpindah fokus | belum | belum | belum |
+| Grup repo: tidak bisa menaruh space di atas checkout utama, dan checkout utama sendiri tidak bisa diseret | belum | belum | belum |
+| Grup dengan urutan selain "Urutan herdr": seret tidak jalan, tooltip item menyebut "Ubah urutan ke 'Urutan herdr' dulu" | belum | belum | belum |
+| Grup panjang: menyeret ke tepi atas/bawah daftar menggulir otomatis | belum | belum | belum |
+| Pembaca layar mengumumkan "Dipindah ke posisi N" setelah lepas; `Alt+Shift+↑/↓` tetap memindah dengan keyboard | belum | belum | belum |
+| Zoom UI 150%: garis penanda dan posisi jatuh tetap pas di bawah pointer | belum | belum | belum |
