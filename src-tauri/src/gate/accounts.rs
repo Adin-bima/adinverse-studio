@@ -61,9 +61,17 @@ pub fn pick(pools: &Pools, wanted: &[String], held: &BTreeSet<(String, String)>)
         return Err("isi minimal satu pool".to_string());
     }
     let names: BTreeSet<&String> = wanted.iter().collect();
+    // Every name is checked before any wait: a used-up pool must not hide an unknown one.
+    for name in &names {
+        match pools.get(*name) {
+            None => return Err(format!("pool {name} tidak dikenal")),
+            Some(accounts) if accounts.is_empty() => return Err(format!("pool {name} kosong")),
+            Some(_) => {}
+        }
+    }
     let mut got = BTreeMap::new();
     for name in names {
-        let accounts = pools.get(name).ok_or_else(|| format!("pool {name} tidak dikenal"))?;
+        let accounts = &pools[name];
         let free = accounts.iter().find(|a| !held.contains(&(name.clone(), (*a).clone())));
         match free {
             Some(a) => {
@@ -120,6 +128,16 @@ mod tests {
         assert_eq!(pick(&pools(), &[], &h), Err("isi minimal satu pool".into()));
         let dup = pick(&pools(), &w(&["bo", "bo"]), &h).unwrap();
         assert!(matches!(dup, Pick::Got(m) if m.len() == 1));
+    }
+
+    #[test]
+    fn unknown_or_empty_pool_is_an_error_even_after_a_used_up_pool() {
+        let all_admin = held(&[("admin", "ADMIN1"), ("admin", "ADMIN2"), ("admin", "ADMIN3")]);
+        assert_eq!(pick(&pools(), &w(&["admin", "qa"]), &all_admin), Err("pool qa tidak dikenal".into()));
+        let mut p = pools();
+        p.insert("qa".into(), Vec::new());
+        assert_eq!(pick(&p, &w(&["qa"]), &BTreeSet::new()), Err("pool qa kosong".into()));
+        assert_eq!(pick(&p, &w(&["admin", "qa"]), &all_admin), Err("pool qa kosong".into()));
     }
 
     #[test]

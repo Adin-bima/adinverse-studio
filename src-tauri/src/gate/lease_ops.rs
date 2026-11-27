@@ -5,7 +5,7 @@
 //! restart frees both. Expiry is checked on every memory sample (`spawn_watch`), no timer.
 
 use super::accounts::{Pick, load_pools, pick};
-use super::lease::{IdKind, LeaseHolder, LeaseInfo, LeaseKind};
+use super::lease::{IdKind, LeaseBook, LeaseHolder, LeaseInfo, LeaseKind};
 use super::service::lock;
 use super::{GateName, GateService, Need, Outcome, SlotGuard, slots};
 use crate::control::{Reply, ReplySink};
@@ -24,6 +24,14 @@ pub const MAX_LEASE_WAIT_S: u64 = 600;
 pub(super) enum LeaseRes {
     Slot { guard: SlotGuard, file: std::fs::File },
     Accounts,
+}
+
+/// Clients never end or extend an `assistant:*` slot: Adinverse Studio holds those.
+fn refuse_assistant(book: &LeaseBook<LeaseRes>, id: &str) -> Result<(), String> {
+    match book.get(id) {
+        Some(info) if info.is_assistant_slot() => Err(format!("lease {id} milik gerbang asisten, diatur Adinverse Studio")),
+        _ => Ok(()),
+    }
 }
 
 impl GateService {
@@ -108,12 +116,6 @@ impl GateService {
         out: &ReplySink,
     ) -> Result<LeaseInfo, String> {
         self.touch(&holder);
-        {
-            let book = lock(&self.leases);
-            if let Some((pool, (account, id))) = pools.iter().find_map(|p| book.account_of(&holder, p).map(|a| (p, a))) {
-                return Err(format!("pane ini sudah memegang akun {pool} ({account}, lease {id})"));
-            }
-        }
         let deadline = Self::deadline(timeout_s);
         let mut tick = tokio::time::interval(super::service::WAITING_EVERY);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -124,6 +126,11 @@ impl GateService {
             let all = load_pools(&self.data_dir)?;
             let reason = {
                 let mut book = lock(&self.leases);
+                // Checked under the same lock as the pick: a second wait of this pane must
+                // not take another account of a pool it got meanwhile.
+                if let Some((pool, (account, id))) = pools.iter().find_map(|p| book.account_of(&holder, p).map(|a| (p, a))) {
+                    return Err(format!("pane ini sudah memegang akun {pool} ({account}, lease {id})"));
+                }
                 match pick(&all, &pools, &book.held_accounts())? {
                     Pick::Got(accounts) => {
                         let info = book.insert(holder, LeaseKind::Accounts { accounts }, self.now_ms(), LeaseRes::Accounts);
@@ -156,8 +163,9 @@ impl GateService {
         Ok(())
     }
 
-    /// `release_lease` for a caller that releases one kind only (`release_slot`,
-    /// `release_account`): an id of the other kind is refused.
+    /// `release_lease` for a client (control socket, MCP, CLI) that releases one kind only
+    /// (`release_slot`, `release_account`): an id of the other kind is refused, and so is an
+    /// `assistant:*` slot.
     pub fn release_lease_of(self: &Arc<Self>, kind: IdKind, id: &str, holder: &LeaseHolder) -> Result<(), String> {
         if LeaseKind::of_id(id) != Some(kind) {
             return Err(match kind {
@@ -165,13 +173,22 @@ impl GateService {
                 IdKind::Accounts => format!("bukan lease akun: {id}"),
             });
         }
-        self.release_lease(id, holder)
+        let (_, res) = {
+            let mut book = lock(&self.leases);
+            refuse_assistant(&book, id)?;
+            book.release(id, holder)?
+        };
+        self.free(res);
+        self.emit_leases();
+        Ok(())
     }
 
     /// Extends lease `id` and every other lease of `holder` by `LEASE_TTL_MS` from now.
+    /// A client path: an `assistant:*` slot is refused.
     pub fn renew_lease(self: &Arc<Self>, id: &str, holder: &LeaseHolder) -> Result<LeaseInfo, String> {
         let info = {
             let mut book = lock(&self.leases);
+            refuse_assistant(&book, id)?;
             let now = self.now_ms();
             let info = book.renew(id, holder, now)?;
             book.touch(holder, now);
@@ -448,6 +465,51 @@ mod tests {
         assert_eq!(err, "pane ini sudah memegang akun admin (ADMIN1, lease a1)");
         // Another pane still gets one.
         f.svc.lease_accounts(pools(&["admin", "bo"]), h("B"), 5, &out).await.unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn same_pane_waiting_twice_gets_one_account_per_pool() {
+        let f = fx(Limits::default());
+        write_pools(&f, r#"{"pools":{"admin":["ADMIN1","ADMIN2"]}}"#);
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        let b = f.svc.lease_accounts(pools(&["admin"]), h("B"), 5, &out).await.unwrap();
+        let c = f.svc.lease_accounts(pools(&["admin"]), h("C"), 5, &out).await.unwrap();
+        let mut waiters = Vec::new();
+        for i in 0..2 {
+            let (o, rx, cl) = ReplySink::test_pair(10 + i);
+            let svc = f.svc.clone();
+            waiters.push((tokio::spawn(async move { svc.lease_accounts(pools(&["admin"]), h("A"), 600, &o).await }), rx, cl));
+        }
+        settle().await;
+        f.svc.release_lease(&b.id, &h("B")).unwrap();
+        settle().await;
+        f.svc.release_lease(&c.id, &h("C")).unwrap();
+        settle().await;
+        let mut results = Vec::new();
+        for (t, _rx, _cl) in waiters {
+            results.push(tokio::time::timeout(Duration::from_secs(1), t).await.expect("waiter still waiting").unwrap());
+        }
+        assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1, "{results:?}");
+        let err = results.iter().find_map(|r| r.as_ref().err()).unwrap();
+        assert!(err.starts_with("pane ini sudah memegang akun admin"), "{err}");
+        let a_leases: Vec<_> = f.svc.list_leases().into_iter().filter(|l| l.holder == h("A")).collect();
+        assert_eq!(a_leases.len(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn client_paths_refuse_assistant_slot() {
+        let f = fx(Limits::default());
+        let fe = GateName::parse("assistant:fe").unwrap();
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        let a = f.svc.lease_slot(fe.clone(), None, h("A"), 120, &out).await.unwrap();
+        let refused = format!("lease {} milik gerbang asisten, diatur Adinverse Studio", a.id);
+        assert_eq!(f.svc.release_lease_of(IdKind::Slot, &a.id, &h("A")).unwrap_err(), refused);
+        assert_eq!(f.svc.renew_lease(&a.id, &h("A")).unwrap_err(), refused);
+        assert!(slots::is_held(f.dir.path(), &fe, 1));
+        assert_eq!(f.svc.list_leases(), vec![a.clone()]);
+        // The in-app API still ends it.
+        f.svc.release_lease(&a.id, &h("A")).unwrap();
+        assert!(!slots::is_held(f.dir.path(), &fe, 1));
     }
 
     #[tokio::test(start_paused = true)]

@@ -71,6 +71,13 @@ pub struct LeaseInfo {
     pub expires_ms: u64,
 }
 
+impl LeaseInfo {
+    /// A slot of an `assistant:*` gate: only the in-app API ends or extends it.
+    pub fn is_assistant_slot(&self) -> bool {
+        matches!(&self.kind, LeaseKind::Slot { gate, .. } if gate.is_assistant())
+    }
+}
+
 pub struct LeaseBook<T> {
     next: u64,
     leases: BTreeMap<u64, (LeaseInfo, T)>,
@@ -106,10 +113,20 @@ impl<T> LeaseBook<T> {
         info
     }
 
+    /// The key of lease `id`, only when `id` is exactly that lease's id (`a1` or `s01` do not
+    /// find `s1`).
+    fn find(&self, id: &str) -> Option<u64> {
+        let key = key_of(id)?;
+        self.leases.get(&key).filter(|(info, _)| info.id == id).map(|_| key)
+    }
+
+    pub fn get(&self, id: &str) -> Option<&LeaseInfo> {
+        self.find(id).map(|key| &self.leases[&key].0)
+    }
+
     fn check(&self, id: &str, holder: &LeaseHolder) -> Result<u64, String> {
-        let unknown = || format!("lease {id} tidak dikenal");
-        let key = key_of(id).ok_or_else(unknown)?;
-        let (info, _) = self.leases.get(&key).ok_or_else(unknown)?;
+        let key = self.find(id).ok_or_else(|| format!("lease {id} tidak dikenal"))?;
+        let (info, _) = &self.leases[&key];
         if info.holder != *holder {
             return Err(format!("lease {id} milik pane lain"));
         }
@@ -147,10 +164,7 @@ impl<T> LeaseBook<T> {
     }
 
     pub fn release_holder(&mut self, holder: &LeaseHolder, include_assistant: bool) -> Vec<(LeaseInfo, T)> {
-        self.drain_where(|i| {
-            i.holder == *holder
-                && (include_assistant || !matches!(&i.kind, LeaseKind::Slot { gate, .. } if gate.is_assistant()))
-        })
+        self.drain_where(|i| i.holder == *holder && (include_assistant || !i.is_assistant_slot()))
     }
 
     pub fn release_gone(&mut self, session: &str, present: &[String], now_ms: u64) -> Vec<(LeaseInfo, T)> {
@@ -227,6 +241,20 @@ mod tests {
         assert_eq!(b.release("s9", &h("p1")).unwrap_err(), "lease s9 tidak dikenal");
         assert!(b.release("s1", &h("p1")).is_ok());
         assert!(b.list().is_empty());
+    }
+
+    #[test]
+    fn id_must_match_the_lease_exactly() {
+        let mut b = LeaseBook::<()>::default();
+        b.insert(h("p1"), slot("browser", 1), 0, ());
+        b.insert(h("p1"), acc(), 0, ());
+        for id in ["a1", "s01", "s2", "a02"] {
+            assert_eq!(b.release(id, &h("p1")).unwrap_err(), format!("lease {id} tidak dikenal"));
+            assert_eq!(b.renew(id, &h("p1"), 5).unwrap_err(), format!("lease {id} tidak dikenal"));
+        }
+        assert_eq!(b.list().len(), 2);
+        assert!(b.release("s1", &h("p1")).is_ok());
+        assert!(b.release("a2", &h("p1")).is_ok());
     }
 
     #[test]

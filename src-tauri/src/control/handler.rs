@@ -120,9 +120,8 @@ async fn serve_lease(g: &Arc<GateService>, req: Request, out: ReplySink) {
             Ok(info) => Reply::Lease(info),
             Err(message) => Reply::Error { message },
         },
-        Request::LeaseReleaseHolder { holder, include_assistant } => {
-            Reply::Released { count: g.release_holder(&holder, include_assistant) }
-        }
+        // `include_assistant` from a client is ignored: `assistant:*` slots stay with the app.
+        Request::LeaseReleaseHolder { holder, .. } => Reply::Released { count: g.release_holder(&holder, false) },
         Request::LeaseList => Reply::Leases { leases: g.list_leases(), usage: g.usage() },
         _ => Reply::Error { message: "bukan permintaan lease".into() },
     };
@@ -277,6 +276,23 @@ mod tests {
         assert!(matches!(request(&mut conn, &req).await.unwrap(), Reply::Error { .. }));
         assert_eq!(gate.state().in_use_of(&a), 0);
         assert!(gate.list_leases().is_empty());
+    }
+
+    #[tokio::test]
+    async fn client_frames_cannot_end_or_renew_assistant_leases() {
+        use crate::control::{ReplySink, request};
+        let (_dir, gate, mut conn, _srv) = lease_server().await;
+        let fe = GateName::parse("assistant:fe").unwrap();
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        let a = gate.lease_slot(fe.clone(), None, holder("p"), 5, &out).await.unwrap();
+        let all = Request::LeaseReleaseHolder { holder: holder("p"), include_assistant: true };
+        assert_eq!(request(&mut conn, &all).await.unwrap(), Reply::Released { count: 0 });
+        let rel = Request::LeaseRelease { id: a.id.clone(), holder: holder("p") };
+        assert!(matches!(request(&mut conn, &rel).await.unwrap(), Reply::Error { .. }));
+        let renew = Request::LeaseRenew { id: a.id.clone(), holder: holder("p") };
+        assert!(matches!(request(&mut conn, &renew).await.unwrap(), Reply::Error { .. }));
+        assert_eq!(gate.list_leases(), vec![a]);
+        assert_eq!(gate.state().in_use_of(&fe), 1);
     }
 
     #[tokio::test]
