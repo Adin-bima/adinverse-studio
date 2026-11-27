@@ -39,7 +39,7 @@ pub struct TeamService {
     pub(super) panes: Arc<dyn PaneSource>,
     pub(super) studio: Arc<StudioSettings>,
     pub(super) emitter: Arc<dyn Emitter>,
-    notifier: Arc<dyn MemoryNotifier>,
+    pub(super) notifier: Arc<dyn MemoryNotifier>,
     pub(super) clock: Clock,
     file: Mutex<TeamsFile>,
     /// One create at a time: the name and limit checks and the insert must not interleave.
@@ -375,7 +375,7 @@ pub(crate) mod tests {
     }
 
     #[derive(Default)]
-    pub(crate) struct Alerts(Mutex<Vec<(String, String)>>);
+    pub(crate) struct Alerts(pub(crate) Mutex<Vec<(String, String)>>);
     impl MemoryNotifier for Alerts {
         fn alert(&self, title: &str, body: &str) {
             self.0.lock().unwrap().push((title.into(), body.into()));
@@ -388,7 +388,7 @@ pub(crate) mod tests {
         tx: watch::Sender<u64>,
     }
     impl FakePanes {
-        fn new() -> Self {
+        pub(crate) fn new() -> Self {
             Self { lists: Mutex::default(), tx: watch::Sender::new(0) }
         }
 
@@ -419,6 +419,8 @@ pub(crate) mod tests {
         pub(crate) data: tempfile::TempDir,
         pub(crate) repo: tempfile::TempDir,
         pub(crate) cfg: tempfile::TempDir,
+        /// The service clock (ms); starts at 1000.
+        pub(crate) now: Arc<std::sync::atomic::AtomicU64>,
         _tx: watch::Sender<Sample>,
     }
 
@@ -455,6 +457,8 @@ pub(crate) mod tests {
         }
         let alerts = Arc::new(Alerts::default());
         let panes = Arc::new(FakePanes::new());
+        let now = Arc::new(std::sync::atomic::AtomicU64::new(1000));
+        let clock = now.clone();
         let svc = TeamService::with_clock(
             data.path(),
             gate.clone(),
@@ -463,9 +467,9 @@ pub(crate) mod tests {
             studio.clone(),
             events.clone(),
             alerts.clone(),
-            Arc::new(|| 1000),
+            Arc::new(move || clock.load(std::sync::atomic::Ordering::SeqCst)),
         );
-        Fx { svc, api, gate, panes, events, alerts, studio, data, repo, cfg, _tx: tx }
+        Fx { svc, api, gate, panes, events, alerts, studio, data, repo, cfg, now, _tx: tx }
     }
 
     pub(crate) fn req(f: &Fx, seniors: &[&str]) -> NewTeam {

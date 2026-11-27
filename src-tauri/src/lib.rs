@@ -171,6 +171,14 @@ pub fn run() {
                     reminders.clone(),
                 );
                 app.manage(teams.clone());
+                {
+                    let teams = teams.clone();
+                    let rx = rx.clone();
+                    tauri::async_runtime::spawn(async move {
+                        teams.reconcile().await;
+                        teams.spawn_watch(rx);
+                    });
+                }
                 let watch = memory::MemoryWatch { rx, history };
                 app.manage(watch.clone());
                 control::spawn_server(

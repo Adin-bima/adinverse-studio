@@ -4,22 +4,34 @@
 use super::messages::Queued;
 use super::model::*;
 use super::service::TeamService;
+use crate::control::ReplySink;
+use crate::gate::GateName;
 use crate::gate::lease::LeaseHolder;
-use crate::studio::personas::Role;
+use crate::memory::Sample;
+use crate::studio::personas::{Role, persona};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
+use tokio::sync::watch;
+use tokio::task::JoinHandle;
 
 const MAX_SUMMARY_LINES: usize = 15;
 const MAX_SUMMARY_CHARS: usize = 1500;
 
+pub use crate::gate::lease::PANE_GONE_GRACE_MS;
+
 /// Why an assistant is retired.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)] // `Auto` and `Closed` are used by the report timer and team close.
 pub(crate) enum RetireWhy {
+    /// The owning senior took the report.
     Accepted,
+    /// The report waited `AUTO_RETIRE_MS` without a review: the senior and the user are told.
     Auto,
-    Closed,
+}
+
+fn is_alive(m: &Member) -> bool {
+    !matches!(m.state, MemberState::Retired | MemberState::Failed)
 }
 
 impl TeamService {
@@ -97,10 +109,11 @@ impl TeamService {
 
     /// Frees everything the assistant holds (its `assistant:*` slots too), closes its space
     /// and marks it `Retired`. Its worktree and branch stay.
-    pub(crate) async fn retire(self: &Arc<Self>, session: &str, pane: &str, _why: RetireWhy) {
-        let Some(ws) = self.lock().member(session, pane).filter(|(_, m)| m.role == Role::Assistant).map(|(_, m)| m.workspace_id.clone()) else {
+    pub(crate) async fn retire(self: &Arc<Self>, session: &str, pane: &str, why: RetireWhy) {
+        let Some((team, me)) = self.lock().member(session, pane).filter(|(_, m)| m.role == Role::Assistant).map(|(t, m)| (t.name.clone(), m.clone())) else {
             return;
         };
+        let ws = me.workspace_id.clone();
         self.gate.release_holder(&LeaseHolder { session: session.to_string(), pane: pane.to_string() }, true);
         let _ = self.api.call(session, "workspace.close", json!({ "workspace_id": ws })).await;
         let saved = self.mutate(|f| {
@@ -110,7 +123,137 @@ impl TeamService {
         });
         if let Err(e) = saved {
             eprintln!("pensiun {pane}: {e}");
+            return;
         }
+        if why == RetireWhy::Auto {
+            let task = me.task_id.as_deref().unwrap_or("-");
+            let path = me.report_path.as_deref().unwrap_or("-");
+            if let Some(senior) = me.parent.as_deref() {
+                let note = format!("Asisten {task} dipensiunkan otomatis: laporan tidak di-review 30 menit. Laporan: {path}");
+                self.send_studio(session, senior, me.task_id.as_deref(), &note).await;
+            }
+            self.notifier.alert("Asisten dipensiunkan otomatis", &format!("{team} · {task}"));
+        }
+    }
+
+    /// Checks every live team: reports nobody reviewed for `AUTO_RETIRE_MS` are retired, and
+    /// members whose pane left the view of an attached session are marked `Failed`. Runs on
+    /// each memory sample and pane change; a session that is not attached is left alone.
+    pub async fn tick(self: &Arc<Self>) {
+        let now = (self.clock)();
+        let members: Vec<(String, String, Member)> = {
+            let f = self.lock();
+            f.live().flat_map(|t| t.members.iter().filter(|m| is_alive(m)).map(|m| (t.session.clone(), t.name.clone(), m.clone()))).collect()
+        };
+        let mut views: BTreeMap<String, Option<Vec<String>>> = BTreeMap::new();
+        let mut gone: Vec<(String, String)> = Vec::new();
+        for (session, team, m) in &members {
+            if now.saturating_sub(m.created_ms) < PANE_GONE_GRACE_MS {
+                continue;
+            }
+            let view = views.entry(session.clone()).or_insert_with(|| self.panes.panes(session).map(|l| l.into_iter().map(|(p, _)| p).collect()));
+            if view.as_ref().is_some_and(|ids| !ids.contains(&m.pane)) {
+                gone.push((session.clone(), m.pane.clone()));
+                self.pane_died(session, team, m).await;
+            }
+        }
+        for (session, _, m) in &members {
+            let due = m.role == Role::Assistant
+                && m.state == MemberState::Review
+                && m.reported_ms.is_some_and(|r| now.saturating_sub(r) >= AUTO_RETIRE_MS)
+                && !gone.contains(&(session.clone(), m.pane.clone()));
+            if due {
+                self.retire(session, &m.pane, RetireWhy::Auto).await;
+            }
+        }
+    }
+
+    /// `m`'s pane is gone: mark it `Failed` (once), free its leases and tell who must know.
+    async fn pane_died(self: &Arc<Self>, session: &str, team: &str, m: &Member) {
+        let flipped = self.mutate(|f| match f.member_mut(session, &m.pane) {
+            Some((t, i)) if is_alive(&t.members[i]) => {
+                t.members[i].state = MemberState::Failed;
+                true
+            }
+            _ => false,
+        });
+        match flipped {
+            Ok(true) => {}
+            Ok(false) => return,
+            Err(e) => {
+                eprintln!("pane mati {}: {e}", m.pane);
+                return;
+            }
+        }
+        self.gate.release_holder(&LeaseHolder { session: session.to_string(), pane: m.pane.clone() }, true);
+        if m.role == Role::Assistant {
+            if let Some(senior) = m.parent.as_deref() {
+                let note = format!("Asisten {} berhenti sendiri; ditandai gagal.", m.task_id.as_deref().unwrap_or("-"));
+                self.send_studio(session, senior, m.task_id.as_deref(), &note).await;
+            }
+            return;
+        }
+        let label = persona(&m.persona).map_or(m.persona.as_str(), |p| p.label);
+        self.notifier.alert("Pane tim berhenti", &format!("{team} · {label}"));
+        let orchestrator = self.lock().member(session, &m.pane).and_then(|(t, _)| t.members.iter().find(|o| o.role == Role::Orchestrator && is_alive(o)).map(|o| o.pane.clone()));
+        if let Some(orch) = orchestrator {
+            self.send_studio(session, &orch, None, &format!("{label} ({}) berhenti sendiri; ditandai gagal.", m.pane)).await;
+        }
+    }
+
+    /// Takes the `assistant:*` slots of every live assistant again after a GUI restart (leases
+    /// are not on disk). Best effort, one second each: a slot that is not free is accepted
+    /// over the limit until someone retires.
+    pub async fn reconcile(self: &Arc<Self>) {
+        let assistants: Vec<(String, Member)> = {
+            let f = self.lock();
+            f.live().flat_map(|t| t.members.iter().filter(|m| m.role == Role::Assistant && is_alive(m)).map(|m| (t.session.clone(), m.clone()))).collect()
+        };
+        for (session, m) in assistants {
+            let holder = LeaseHolder { session: session.clone(), pane: m.pane.clone() };
+            let Some(field) = m.field.as_deref() else { continue };
+            let gates = [GateName::assistant(field), GateName::parse(crate::studio::settings::TOTAL_GATE)];
+            let (out, _replies, _hang_up) = ReplySink::detached(0);
+            let mut ids = Vec::new();
+            for gate in gates {
+                let taken = match gate {
+                    Ok(g) => self.gate.lease_slot(g, None, holder.clone(), 1, &out).await,
+                    Err(e) => Err(e),
+                };
+                match taken {
+                    Ok(l) => ids.push(l.id),
+                    Err(e) => eprintln!("slot asisten {} setelah restart: {e}", m.pane),
+                }
+            }
+            let saved = self.mutate(|f| {
+                if let Some((t, i)) = f.member_mut(&session, &m.pane) {
+                    t.members[i].lease_ids = ids.clone();
+                }
+            });
+            if let Err(e) = saved {
+                eprintln!("{e}");
+            }
+        }
+    }
+
+    /// Runs `deliver_ready` then `tick` on every memory sample and pane change (no timer of
+    /// its own).
+    pub fn spawn_watch(self: &Arc<Self>, mut sample: watch::Receiver<Sample>) -> JoinHandle<()> {
+        let svc = self.clone();
+        let mut changes = self.panes.changes();
+        tokio::spawn(async move {
+            loop {
+                let closed = tokio::select! {
+                    r = sample.changed() => r.is_err(),
+                    r = changes.changed() => r.is_err(),
+                };
+                if closed {
+                    break;
+                }
+                svc.deliver_ready().await;
+                svc.tick().await;
+            }
+        })
     }
 }
 
@@ -121,6 +264,7 @@ mod tests {
     use crate::gate::GateName;
     use crate::memory::limits::Limits;
     use crate::model::AgentStatus;
+    use crate::queue::scheduler::PaneSource;
     use crate::team::ops::TeamOp;
     use crate::team::service::tests::{Fx, fx_with, req};
 
@@ -273,5 +417,211 @@ mod tests {
         f.svc.handle(a, report("selesai", "dua", &file), &out).await.unwrap();
         let m = assistant(&f);
         assert_eq!((m.state, m.reported_ms), (MemberState::Review, Some(1000)));
+    }
+
+    const MIN: u64 = 60_000;
+
+    fn set_now(f: &Fx, ms: u64) {
+        f.now.store(ms, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Every member's pane in view and idle, except those in `missing`.
+    fn panes_except(f: &Fx, missing: &[&str]) {
+        let all = ["w1:p1", "w1:p2", "w1:p3", "w9:p1"];
+        let list: Vec<(&str, AgentStatus)> = all.iter().filter(|p| !missing.contains(p)).map(|p| (*p, AgentStatus::Idle)).collect();
+        f.panes.set("kerja", &list);
+    }
+
+    /// The fe assistant reported at t=1000 (the clock start): `Review`, senior w1:p2 idle.
+    async fn reported() -> Fx {
+        let f = team_with_assistant().await;
+        panes_except(&f, &[]);
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        let file = write_report(&f, "laporan.md");
+        f.svc.handle(holder("w9:p1"), report("selesai", "beres", &file), &out).await.unwrap();
+        f.api.calls.lock().unwrap().clear();
+        f
+    }
+
+    fn alerts(f: &Fx) -> Vec<(String, String)> {
+        f.alerts.0.lock().unwrap().clone()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn auto_retire_after_30_minutes() {
+        let f = reported().await;
+        set_now(&f, 1000 + AUTO_RETIRE_MS - 1000);
+        f.svc.tick().await;
+        assert_eq!(assistant(&f).state, MemberState::Review);
+        assert!(prompts(&f).is_empty());
+        assert!(alerts(&f).is_empty());
+        set_now(&f, 1000 + AUTO_RETIRE_MS);
+        f.svc.tick().await;
+        assert_eq!(assistant(&f).state, MemberState::Retired);
+        let sent = prompts(&f);
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        assert!(sent[0].contains("Asisten fe-1 dipensiunkan otomatis: laporan tidak di-review 30 menit. Laporan: "), "{}", sent[0]);
+        assert!(sent[0].contains("tasks/fe-1/laporan.md"), "{}", sent[0]);
+        assert_eq!(alerts(&f), [("Asisten dipensiunkan otomatis".to_string(), "epic-toko · fe-1".to_string())]);
+        assert!(f.gate.holder_leases(&holder("w9:p1")).is_empty());
+        // Retired: a later tick does nothing more.
+        set_now(&f, 1000 + 40 * MIN);
+        f.svc.tick().await;
+        assert_eq!(prompts(&f).len(), 1);
+        assert_eq!(alerts(&f).len(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn revision_stops_timer() {
+        let f = reported().await;
+        let (out, _r, _c) = ReplySink::test_pair(2);
+        f.svc.handle(holder("w1:p2"), TeamOp::SendMessage { to: "w9:p1".into(), text: "perbaiki".into(), task: None }, &out).await.unwrap();
+        assert_eq!(assistant(&f).state, MemberState::Revision);
+        f.api.calls.lock().unwrap().clear();
+        set_now(&f, 1000 + 31 * MIN);
+        f.svc.tick().await;
+        assert_eq!(assistant(&f).state, MemberState::Revision);
+        assert!(prompts(&f).is_empty());
+        assert!(alerts(&f).is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn dead_after_report_is_reported_once() {
+        let f = reported().await;
+        set_now(&f, 1000 + MIN);
+        panes_except(&f, &["w9:p1"]);
+        f.svc.tick().await;
+        assert_eq!(assistant(&f).state, MemberState::Failed);
+        assert!(f.gate.holder_leases(&holder("w9:p1")).is_empty());
+        let sent = prompts(&f);
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        assert!(sent[0].ends_with("Asisten fe-1 berhenti sendiri; ditandai gagal."), "{}", sent[0]);
+        assert!(alerts(&f).is_empty());
+        // Past the 30 minutes: nothing more, the auto retire does not apply to a failed one.
+        set_now(&f, 1000 + 31 * MIN);
+        f.svc.tick().await;
+        f.svc.tick().await;
+        assert_eq!(prompts(&f).len(), 1);
+        assert!(alerts(&f).is_empty());
+        assert_eq!(assistant(&f).state, MemberState::Failed);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn dead_senior_alerts_and_tells_orchestrator() {
+        let f = reported().await;
+        set_now(&f, 1000 + MIN);
+        panes_except(&f, &["w1:p2"]);
+        f.svc.tick().await;
+        let m = f.svc.view().teams[0].members.iter().find(|m| m.pane == "w1:p2").cloned().unwrap();
+        assert_eq!(m.state, MemberState::Failed);
+        assert_eq!(alerts(&f), [("Pane tim berhenti".to_string(), "epic-toko · Senior FE".to_string())]);
+        let calls = f.api.calls.lock().unwrap().clone();
+        let to_orch: Vec<_> = calls.iter().filter(|c| c.1 == "agent.prompt" && c.2["target"] == "w1:p1").collect();
+        assert_eq!(to_orch.len(), 1, "{calls:?}");
+        assert!(to_orch[0].2["text"].as_str().unwrap().contains("Senior FE (w1:p2) berhenti sendiri"));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn pane_gone_after_grace() {
+        let f = reported().await;
+        // The assistant is new in the team's view: not listed yet, 10 s after creation.
+        f.svc.mutate(|file| file.teams[0].members.iter_mut().find(|m| m.pane == "w9:p1").unwrap().created_ms = 1000).unwrap();
+        panes_except(&f, &["w9:p1"]);
+        set_now(&f, 1000 + 10_000);
+        f.svc.tick().await;
+        assert_eq!(assistant(&f).state, MemberState::Review);
+        set_now(&f, 1000 + PANE_GONE_GRACE_MS);
+        f.svc.tick().await;
+        assert_eq!(assistant(&f).state, MemberState::Failed);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn new_pane_survives_grace() {
+        let f = team_with_assistant().await;
+        panes_except(&f, &["w9:p1"]);
+        set_now(&f, 1000 + 10_000);
+        f.svc.tick().await;
+        assert_eq!(assistant(&f).state, MemberState::Working);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn unattached_session_untouched() {
+        let f = team_with_assistant().await;
+        // The team's session was never attached: no pane list at all.
+        assert!(f.panes.panes("kerja").is_none());
+        set_now(&f, 1000 + 5 * MIN);
+        f.svc.tick().await;
+        assert_eq!(assistant(&f).state, MemberState::Working);
+        assert!(f.svc.view().teams[0].members.iter().all(|m| m.state == MemberState::Working));
+        assert!(f.gate.holder_leases(&holder("w9:p1")).len() == 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn restart_restores_teams_and_timers() {
+        let f = reported().await;
+        // The GUI restarts 20 minutes later: leases are gone, teams.json stays.
+        f.gate.release_holder(&holder("w9:p1"), true);
+        assert!(f.gate.holder_leases(&holder("w9:p1")).is_empty());
+        set_now(&f, 1000 + 20 * MIN);
+        let clock = f.now.clone();
+        let svc = TeamService::with_clock(
+            f.data.path(),
+            f.gate.clone(),
+            f.api.clone(),
+            f.panes.clone(),
+            f.studio.clone(),
+            f.events.clone(),
+            f.alerts.clone(),
+            Arc::new(move || clock.load(std::sync::atomic::Ordering::SeqCst)),
+        );
+        let m = svc.view().teams[0].members.iter().find(|m| m.pane == "w9:p1").cloned().unwrap();
+        assert_eq!((m.state, m.reported_ms), (MemberState::Review, Some(1000)));
+        svc.reconcile().await;
+        let held: Vec<String> = f.gate.holder_leases(&holder("w9:p1")).iter().map(|l| format!("{:?}", l.kind)).collect();
+        assert_eq!(held.len(), 2, "{held:?}");
+        assert!(held.iter().any(|k| k.contains("assistant:fe")) && held.iter().any(|k| k.contains("assistant:total")), "{held:?}");
+        let m = svc.view().teams[0].members.iter().find(|m| m.pane == "w9:p1").cloned().unwrap();
+        assert_eq!(m.lease_ids.len(), 2);
+        // 10 minutes after the restart is 30 since the report: 9:59 does nothing, 10:00 retires.
+        set_now(&f, 1000 + 30 * MIN - 1000);
+        svc.tick().await;
+        assert_eq!(svc.view().teams[0].members.iter().find(|m| m.pane == "w9:p1").unwrap().state, MemberState::Review);
+        set_now(&f, 1000 + 30 * MIN);
+        svc.tick().await;
+        let m = svc.view().teams[0].members.iter().find(|m| m.pane == "w9:p1").cloned().unwrap();
+        assert_eq!(m.state, MemberState::Retired);
+        assert!(f.gate.holder_leases(&holder("w9:p1")).is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn reconcile_leaves_full_slot_alone() {
+        let f = reported().await;
+        f.gate.release_holder(&holder("w9:p1"), true);
+        // Someone else already holds the only `assistant:fe` slot.
+        let (out, _r, _c) = ReplySink::test_pair(3);
+        f.gate.lease_slot(GateName::assistant("fe").unwrap(), None, holder("w1:p2"), 5, &out).await.unwrap();
+        f.svc.reconcile().await;
+        let held: Vec<String> = f.gate.holder_leases(&holder("w9:p1")).iter().map(|l| format!("{:?}", l.kind)).collect();
+        assert_eq!(held.len(), 1, "{held:?}");
+        assert!(held[0].contains("assistant:total"), "{held:?}");
+        assert_eq!(assistant(&f).state, MemberState::Review);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn watch_delivers_and_ticks_on_pane_change() {
+        let f = team_with_assistant().await;
+        // The senior is busy: the report waits in the outbox.
+        f.panes.set("kerja", &[("w1:p1", AgentStatus::Idle), ("w1:p2", AgentStatus::Working), ("w9:p1", AgentStatus::Idle)]);
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        let file = write_report(&f, "laporan.md");
+        f.svc.handle(holder("w9:p1"), report("selesai", "beres", &file), &out).await.unwrap();
+        assert!(prompts(&f).is_empty());
+        let (_tx, rx) = tokio::sync::watch::channel(crate::memory::Sample::default());
+        let task = f.svc.spawn_watch(rx);
+        tokio::task::yield_now().await;
+        f.panes.set("kerja", &[("w1:p1", AgentStatus::Idle), ("w1:p2", AgentStatus::Idle), ("w9:p1", AgentStatus::Idle)]);
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        assert_eq!(prompts(&f).len(), 1, "{:?}", prompts(&f));
+        task.abort();
     }
 }
