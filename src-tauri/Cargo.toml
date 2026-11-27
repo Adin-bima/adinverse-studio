@@ -46,6 +46,7 @@ dirs = "5"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+yaml-rust2 = { version = "=0.13.0", default-features = false }
 # Edits Codex's config.toml keeping comments and order; already in the lock via tauri.
 toml_edit = { version = "=0.25.21", default-features = false, features = ["parse", "display"] }
 notify = "8.2.0"
