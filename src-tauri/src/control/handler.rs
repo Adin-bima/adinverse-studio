@@ -66,10 +66,67 @@ fn handle_sync(svc: &ReminderService, memory: Option<&MemoryWatch>, queue: Optio
             }
             None => Reply::Error { message: "pemantau memori belum berjalan".into() },
         },
-        Request::HeavyAcquire { .. } | Request::WaitCapacity { .. } => {
+        Request::HeavyAcquire { .. }
+        | Request::WaitCapacity { .. }
+        | Request::SlotLease { .. }
+        | Request::AccountLease { .. }
+        | Request::LeaseRelease { .. }
+        | Request::LeaseRenew { .. }
+        | Request::LeaseReleaseHolder { .. }
+        | Request::LeaseList => {
             Reply::Error { message: "belum tersedia".into() }
         }
     }
+}
+
+fn is_lease_request(req: &Request) -> bool {
+    matches!(
+        req,
+        Request::SlotLease { .. }
+            | Request::AccountLease { .. }
+            | Request::LeaseRelease { .. }
+            | Request::LeaseRenew { .. }
+            | Request::LeaseReleaseHolder { .. }
+            | Request::LeaseList
+    )
+}
+
+/// Lease requests. Every `holder` is client-supplied: the socket is same-user and local, not
+/// a security boundary. The `assistant:*` gates stay with the in-app API.
+async fn serve_lease(g: &Arc<GateService>, req: Request, out: ReplySink) {
+    use crate::gate::lease::{IdKind, LeaseKind};
+    let reply = match req {
+        Request::SlotLease { gate, .. } if gate.is_assistant() => {
+            Reply::Error { message: "gerbang asisten diatur Adinverse Studio, tidak bisa lewat kontrol".into() }
+        }
+        Request::SlotLease { gate, expect_mb, timeout_s, holder } => {
+            match g.lease_slot(gate, expect_mb, holder, timeout_s, &out).await {
+                Ok(info) => Reply::Lease(info),
+                Err(reason) => Reply::Denied { reason },
+            }
+        }
+        Request::AccountLease { pools, timeout_s, holder } => match g.lease_accounts(pools, holder, timeout_s, &out).await {
+            Ok(info) => Reply::Lease(info),
+            Err(reason) => Reply::Denied { reason },
+        },
+        Request::LeaseRelease { id, holder } => match LeaseKind::of_id(&id) {
+            Some(kind @ (IdKind::Slot | IdKind::Accounts)) => match g.release_lease_of(kind, &id, &holder) {
+                Ok(()) => Reply::Ok,
+                Err(message) => Reply::Error { message },
+            },
+            None => Reply::Error { message: format!("id lease tidak dikenal: {id}") },
+        },
+        Request::LeaseRenew { id, holder } => match g.renew_lease(&id, &holder) {
+            Ok(info) => Reply::Lease(info),
+            Err(message) => Reply::Error { message },
+        },
+        Request::LeaseReleaseHolder { holder, include_assistant } => {
+            Reply::Released { count: g.release_holder(&holder, include_assistant) }
+        }
+        Request::LeaseList => Reply::Leases { leases: g.list_leases(), usage: g.usage() },
+        _ => Reply::Error { message: "bukan permintaan lease".into() },
+    };
+    out.send(reply).await;
 }
 
 impl ControlHandler for AppControl {
@@ -84,7 +141,14 @@ impl ControlHandler for AppControl {
                 (Request::HeavyAcquire { gate: Some(name), .. }, Some(_)) if name.is_assistant() => {
                     out.send(Reply::Error { message: "gerbang asisten diatur Adinverse Studio, tidak bisa lewat kontrol".into() }).await;
                 }
-                (Request::HeavyAcquire { expect_mb, label, gate: name }, Some(g)) => {
+                (req, Some(g)) if is_lease_request(&req) => serve_lease(&g, req, out).await,
+                (req, None) if is_lease_request(&req) => {
+                    out.send(Reply::Error { message: "gerbang memori belum berjalan".into() }).await;
+                }
+                (Request::HeavyAcquire { expect_mb, label, gate: name, holder }, Some(g)) => {
+                    if let Some(h) = &holder {
+                        g.touch(h);
+                    }
                     g.serve_slot(name.unwrap_or_else(GateName::heavy), expect_mb, label, out).await
                 }
                 (Request::WaitCapacity { expect_mb, timeout_s }, Some(g)) => {
@@ -146,8 +210,99 @@ mod tests {
             Arc::new(AppControl { reminders: ReminderService::headless(dir.path()), memory: None, gate: Some(gate.clone()), queue: None }),
         );
         let mut conn = connect(&name).await.unwrap();
-        let req = Request::HeavyAcquire { expect_mb: None, label: "x".into(), gate: Some(GateName::parse("assistant:fe").unwrap()) };
+        let req = Request::HeavyAcquire { expect_mb: None, label: "x".into(), gate: Some(GateName::parse("assistant:fe").unwrap()), holder: None };
         assert!(matches!(request(&mut conn, &req).await.unwrap(), Reply::Error { .. }));
         assert_eq!(gate.state().in_use_of(&GateName::parse("assistant:fe").unwrap()), 0);
+    }
+
+    async fn lease_server() -> (tempfile::TempDir, Arc<crate::gate::GateService>, crate::control::ControlConn, impl Sized) {
+        use crate::control::{connect, control_name, spawn_server};
+        let dir = tempfile::tempdir().unwrap();
+        let name = control_name(dir.path(), &dir.path().file_name().unwrap().to_string_lossy().replace('.', ""));
+        let (tx, rx) = watch::channel(Sample { at_ms: 1, avail_mb: 20_000, ..Default::default() });
+        std::mem::forget(tx);
+        let gate = crate::gate::GateService::with_limits(
+            rx,
+            Arc::new(crate::reminders::scheduler::NullEmitter),
+            dir.path().to_path_buf(),
+            crate::memory::Limits::default(),
+        );
+        let srv = spawn_server(
+            name.clone(),
+            Arc::new(AppControl { reminders: ReminderService::headless(dir.path()), memory: None, gate: Some(gate.clone()), queue: None }),
+        );
+        let conn = connect(&name).await.unwrap();
+        (dir, gate, conn, srv)
+    }
+
+    fn holder(pane: &str) -> crate::gate::lease::LeaseHolder {
+        crate::gate::lease::LeaseHolder { session: "s".into(), pane: pane.into() }
+    }
+
+    #[tokio::test]
+    async fn lease_requests_roundtrip() {
+        use crate::control::request;
+        let (_dir, _gate, mut conn, _srv) = lease_server().await;
+        let slot = Request::SlotLease { gate: GateName::browser(), expect_mb: None, timeout_s: 5, holder: holder("p") };
+        let Reply::Lease(info) = request(&mut conn, &slot).await.unwrap() else { panic!("bukan Lease") };
+        assert_eq!(info.id, "s1");
+        assert!(matches!(info.kind, crate::gate::lease::LeaseKind::Slot { slot: 1, .. }));
+        match request(&mut conn, &Request::LeaseList).await.unwrap() {
+            Reply::Leases { leases, usage } => {
+                assert_eq!(leases, vec![info.clone()]);
+                let u = usage.iter().find(|u| u.gate == GateName::browser()).unwrap();
+                assert_eq!((u.in_use, u.slots), (1, 4));
+            }
+            other => panic!("{other:?}"),
+        }
+        let other_pane = Request::LeaseRelease { id: "s1".into(), holder: holder("q") };
+        assert_eq!(
+            request(&mut conn, &other_pane).await.unwrap(),
+            Reply::Error { message: "lease s1 milik pane lain".into() }
+        );
+        let renew = Request::LeaseRenew { id: "s1".into(), holder: holder("p") };
+        assert!(matches!(request(&mut conn, &renew).await.unwrap(), Reply::Lease(_)));
+        let all = Request::LeaseReleaseHolder { holder: holder("p"), include_assistant: false };
+        assert_eq!(request(&mut conn, &all).await.unwrap(), Reply::Released { count: 1 });
+        let again = Request::LeaseRelease { id: "s1".into(), holder: holder("p") };
+        assert!(matches!(request(&mut conn, &again).await.unwrap(), Reply::Error { .. }));
+    }
+
+    #[tokio::test]
+    async fn slot_lease_rejects_assistant_gate() {
+        use crate::control::request;
+        let (_dir, gate, mut conn, _srv) = lease_server().await;
+        let a = GateName::parse("assistant:fe").unwrap();
+        let req = Request::SlotLease { gate: a.clone(), expect_mb: None, timeout_s: 1, holder: holder("p") };
+        assert!(matches!(request(&mut conn, &req).await.unwrap(), Reply::Error { .. }));
+        assert_eq!(gate.state().in_use_of(&a), 0);
+        assert!(gate.list_leases().is_empty());
+    }
+
+    #[tokio::test]
+    async fn heavy_acquire_with_holder_touches_leases() {
+        use crate::control::request;
+        let (_dir, gate, mut conn, _srv) = lease_server().await;
+        let slot = Request::SlotLease { gate: GateName::browser(), expect_mb: None, timeout_s: 5, holder: holder("p") };
+        let Reply::Lease(before) = request(&mut conn, &slot).await.unwrap() else { panic!() };
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        let acq = Request::HeavyAcquire { expect_mb: None, label: "x".into(), gate: None, holder: Some(holder("p")) };
+        assert!(matches!(request(&mut conn, &acq).await.unwrap(), Reply::Granted { .. }));
+        let after = gate.list_leases().into_iter().find(|l| l.id == before.id).unwrap();
+        assert!(after.expires_ms > before.expires_ms);
+    }
+
+    #[tokio::test]
+    async fn lease_requests_without_gate_error() {
+        use crate::control::{connect, control_name, request, spawn_server};
+        let dir = tempfile::tempdir().unwrap();
+        let name = control_name(dir.path(), &dir.path().file_name().unwrap().to_string_lossy().replace('.', ""));
+        let _srv = spawn_server(
+            name.clone(),
+            Arc::new(AppControl { reminders: ReminderService::headless(dir.path()), memory: None, gate: None, queue: None }),
+        );
+        let mut conn = connect(&name).await.unwrap();
+        let reply = request(&mut conn, &Request::LeaseList).await.unwrap();
+        assert_eq!(reply, Reply::Error { message: "gerbang memori belum berjalan".into() });
     }
 }

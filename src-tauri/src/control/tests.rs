@@ -94,7 +94,7 @@ async fn lease_released_on_drop() {
     let h = fake();
     let _srv = spawn_server(name.clone(), h.clone());
     let mut conn = connect(&name).await.unwrap();
-    let req = Request::HeavyAcquire { expect_mb: Some(100), label: "build".into(), gate: None };
+    let req = Request::HeavyAcquire { expect_mb: Some(100), label: "build".into(), gate: None, holder: None };
     assert!(matches!(request(&mut conn, &req).await.unwrap(), Reply::Waiting { .. }));
     assert_eq!(next_reply(&mut conn).await.unwrap(), Reply::Granted { slot: 1 });
     let released = h.disconnected.notified();
@@ -296,7 +296,7 @@ async fn heavy_lease_released_on_client_disconnect() {
             queue: None,
         }),
     );
-    let acquire = Request::HeavyAcquire { expect_mb: None, label: "a".into(), gate: None };
+    let acquire = Request::HeavyAcquire { expect_mb: None, label: "a".into(), gate: None, holder: None };
     let mut a = connect(&name).await.unwrap();
     assert_eq!(request(&mut a, &acquire).await.unwrap(), Reply::Granted { slot: 1 });
     let mut b = connect(&name).await.unwrap();

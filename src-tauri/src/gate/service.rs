@@ -185,7 +185,7 @@ pub struct SlotHolder {
 }
 
 /// Slots in use of one gate, for the panel.
-#[derive(serde::Serialize, Clone, PartialEq, Debug)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, PartialEq, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct GateUsage {
     pub gate: GateName,

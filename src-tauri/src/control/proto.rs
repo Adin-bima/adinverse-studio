@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 pub use crate::memory::sampler::MemoryStatus;
 
 pub use crate::queue::{QueuedTask, TaskSpec};
+use crate::gate::lease::{LeaseHolder, LeaseInfo};
+use crate::gate::GateUsage;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "cmd", rename_all = "camelCase", rename_all_fields = "camelCase")]
@@ -36,7 +38,25 @@ pub enum Request {
         /// still refuses `assistant:*`, which only the in-app GateService API may take.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         gate: Option<crate::gate::GateName>,
+        /// The pane the command runs in; the lease book counts it as active (`touch`) so its
+        /// leases do not expire while it keeps working. Client-supplied like every
+        /// `holder` in these frames: same-user local socket, not a security boundary.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        holder: Option<LeaseHolder>,
     },
+    /// Keeps a slot of `gate` for `holder` until released or expired. Zero or more `Waiting`,
+    /// then `Lease` or `Denied`. `assistant:*` gates are refused.
+    SlotLease { gate: crate::gate::GateName, expect_mb: Option<u64>, timeout_s: u64, holder: LeaseHolder },
+    /// One account of every pool for `holder`, all or nothing. Zero or more `Waiting`, then
+    /// `Lease` or `Denied`.
+    AccountLease { pools: Vec<String>, timeout_s: u64, holder: LeaseHolder },
+    /// `Ok` or `Error`.
+    LeaseRelease { id: String, holder: LeaseHolder },
+    /// `Lease` or `Error`.
+    LeaseRenew { id: String, holder: LeaseHolder },
+    /// Ends every lease of `holder`; replies `Released`.
+    LeaseReleaseHolder { holder: LeaseHolder, include_assistant: bool },
+    LeaseList,
     /// Replies with zero or more `Waiting`, then one `Granted` or `Denied`.
     WaitCapacity {
         expect_mb: u64,
@@ -69,6 +89,9 @@ pub enum Reply {
     Queued { task: QueuedTask, position: usize },
     Tasks(Vec<QueuedTask>),
     Error { message: String },
+    Lease(LeaseInfo),
+    Leases { leases: Vec<LeaseInfo>, usage: Vec<GateUsage> },
+    Released { count: usize },
 }
 
 /// One line on the wire: `{"id":1,"req":{"cmd":"ping"}}`.
@@ -106,6 +129,20 @@ mod tests {
         }
     }
 
+    fn holder() -> crate::gate::lease::LeaseHolder {
+        crate::gate::lease::LeaseHolder { session: "s".into(), pane: "p".into() }
+    }
+
+    fn lease() -> crate::gate::lease::LeaseInfo {
+        crate::gate::lease::LeaseInfo {
+            id: "s1".into(),
+            holder: holder(),
+            kind: crate::gate::lease::LeaseKind::Slot { gate: crate::gate::GateName::browser(), slot: 1 },
+            acquired_ms: 1,
+            expires_ms: 2,
+        }
+    }
+
     fn task() -> QueuedTask {
         let at = reminder().at;
         QueuedTask {
@@ -127,13 +164,15 @@ mod tests {
     fn wire_format_is_tagged_camel_case() {
         let s = serde_json::to_string(&RequestFrame { id: 3, req: Request::Ping }).unwrap();
         assert_eq!(s, r#"{"id":3,"req":{"cmd":"ping"}}"#);
-        let s = serde_json::to_string(&Request::HeavyAcquire { expect_mb: Some(10), label: "x".into(), gate: None }).unwrap();
+        let s = serde_json::to_string(&Request::HeavyAcquire { expect_mb: Some(10), label: "x".into(), gate: None, holder: None }).unwrap();
         assert_eq!(s, r#"{"cmd":"heavyAcquire","expectMb":10,"label":"x"}"#);
         let old: Request = serde_json::from_str(r#"{"cmd":"heavyAcquire","expectMb":10,"label":"x"}"#).unwrap();
-        assert_eq!(old, Request::HeavyAcquire { expect_mb: Some(10), label: "x".into(), gate: None });
+        assert_eq!(old, Request::HeavyAcquire { expect_mb: Some(10), label: "x".into(), gate: None, holder: None });
         let g = Some(crate::gate::GateName::browser());
-        let s = serde_json::to_string(&Request::HeavyAcquire { expect_mb: Some(10), label: "x".into(), gate: g }).unwrap();
+        let s = serde_json::to_string(&Request::HeavyAcquire { expect_mb: Some(10), label: "x".into(), gate: g, holder: None }).unwrap();
         assert_eq!(s, r#"{"cmd":"heavyAcquire","expectMb":10,"label":"x","gate":"browser"}"#);
+        let s = serde_json::to_string(&Request::SlotLease { gate: crate::gate::GateName::browser(), expect_mb: None, timeout_s: 120, holder: holder() }).unwrap();
+        assert_eq!(s, r#"{"cmd":"slotLease","gate":"browser","expectMb":null,"timeoutS":120,"holder":{"session":"s","pane":"p"}}"#);
         let s = serde_json::to_string(&Reply::Waiting { reason: "r".into(), awaiting_user: true }).unwrap();
         assert_eq!(s, r#"{"reply":"waiting","data":{"reason":"r","awaitingUser":true}}"#);
     }
@@ -147,8 +186,14 @@ mod tests {
             Request::CancelReminder { id: "r1".into() },
             Request::Notify { title: "t".into(), body: None },
             Request::MemoryStatus,
-            Request::HeavyAcquire { expect_mb: None, label: "l".into(), gate: None },
-            Request::HeavyAcquire { expect_mb: None, label: "l".into(), gate: Some(crate::gate::GateName::browser()) },
+            Request::HeavyAcquire { expect_mb: None, label: "l".into(), gate: None, holder: None },
+            Request::HeavyAcquire { expect_mb: None, label: "l".into(), gate: Some(crate::gate::GateName::browser()), holder: Some(holder()) },
+            Request::SlotLease { gate: crate::gate::GateName::browser(), expect_mb: Some(5), timeout_s: 9, holder: holder() },
+            Request::AccountLease { pools: vec!["p".into()], timeout_s: 3, holder: holder() },
+            Request::LeaseRelease { id: "s1".into(), holder: holder() },
+            Request::LeaseRenew { id: "a2".into(), holder: holder() },
+            Request::LeaseReleaseHolder { holder: holder(), include_assistant: true },
+            Request::LeaseList,
             Request::WaitCapacity { expect_mb: 1, timeout_s: 2 },
             Request::QueueAdd(task().spec),
             Request::QueueList,
@@ -171,6 +216,9 @@ mod tests {
             Reply::Queued { task: task(), position: 2 },
             Reply::Tasks(vec![task()]),
             Reply::Error { message: "e".into() },
+            Reply::Lease(lease()),
+            Reply::Leases { leases: vec![lease()], usage: vec![crate::gate::GateUsage { gate: crate::gate::GateName::browser(), in_use: 1, slots: 4 }] },
+            Reply::Released { count: 2 },
         ];
         for reply in replies {
             let f = ReplyFrame { id: 2, reply };

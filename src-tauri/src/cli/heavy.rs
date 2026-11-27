@@ -10,8 +10,10 @@
 use super::args::HeavyArgs;
 use crate::control::{self, ControlConn, Reply, Request};
 use crate::gate::slots::{self, lock_granted, try_lock_slot};
+use crate::gate::lease::LeaseHolder;
 use crate::gate::{Decision, GateName, GateState, HoldReason, Need, decide, reason_text};
 use crate::memory::{Limits, LimitsCache, Sample, level, sample_once};
+use std::collections::HashMap;
 use std::fs::File;
 use std::io;
 use std::path::Path;
@@ -177,8 +179,19 @@ fn record_holder(dir: &Path, gate: &GateName, n: u8, label: &str) {
     }
 }
 
+/// The pane this command runs in, from `HERDR_SESSION` and `HERDR_PANE_ID`; `None` unless both are set.
+fn holder_from_env(env: &HashMap<String, String>) -> Option<LeaseHolder> {
+    let get = |k: &str| env.get(k).filter(|v| !v.is_empty()).cloned();
+    Some(LeaseHolder { session: get("HERDR_SESSION")?, pane: get("HERDR_PANE_ID")? })
+}
+
+fn acquire_request(expect_mb: Option<u64>, label: String, gate: &GateName, holder: Option<LeaseHolder>) -> Request {
+    Request::HeavyAcquire { expect_mb, label, gate: Some(gate.clone()), holder }
+}
+
 async fn gui_acquire(conn: &mut ControlConn, gate: &GateName, expect_mb: Option<u64>, label: String, printer: &mut Printer) -> Gui {
-    let req = Request::HeavyAcquire { expect_mb, label, gate: Some(gate.clone()) };
+    let env: HashMap<String, String> = std::env::vars().collect();
+    let req = acquire_request(expect_mb, label, gate, holder_from_env(&env));
     let mut reply = control::request(conn, &req).await;
     loop {
         match reply {
@@ -564,6 +577,24 @@ mod tests {
         let mut bad = args(&["true"]);
         bad.gate = "Bad Gate".into();
         assert_eq!(run_heavy_with(bad, dir.path(), &ctl, LocalSampler::new(Some(20000))).await, 2);
+    }
+
+    #[test]
+    fn heavy_acquire_sends_holder_from_env() {
+        use std::collections::HashMap;
+        let env: HashMap<String, String> =
+            [("HERDR_SESSION", "s"), ("HERDR_PANE_ID", "p")].map(|(k, v)| (k.to_string(), v.to_string())).into();
+        let holder = holder_from_env(&env);
+        assert_eq!(holder, Some(LeaseHolder { session: "s".into(), pane: "p".into() }));
+        let frame = serde_json::to_string(&acquire_request(None, "x".into(), &GateName::heavy(), holder)).unwrap();
+        assert!(frame.contains(r#""holder":{"session":"s","pane":"p"}"#), "{frame}");
+        let mut partial = env.clone();
+        partial.remove("HERDR_PANE_ID");
+        assert_eq!(holder_from_env(&partial), None);
+        partial.insert("HERDR_PANE_ID".into(), String::new());
+        assert_eq!(holder_from_env(&partial), None);
+        let frame = serde_json::to_string(&acquire_request(None, "x".into(), &GateName::heavy(), holder_from_env(&HashMap::new()))).unwrap();
+        assert!(!frame.contains("holder"), "{frame}");
     }
 
     #[cfg(unix)]
