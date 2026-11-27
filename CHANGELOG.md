@@ -2,6 +2,17 @@
 
 Semua perubahan penting pada Herdr Shell dicatat di sini. Format mengikuti [Keep a Changelog](https://keepachangelog.com/id-ID/1.1.0/) dan proyek ini memakai [Semantic Versioning](https://semver.org/lang/id/).
 
+## [0.3.0-alpha.5] - 2026-11-27
+
+### Ditambahkan
+- herdr tidak perlu dipasang dulu: saat dibuka, Herdr Shell mencari herdr, dan kalau belum ada langsung memasangnya lewat installer resmi herdr.dev (`install.sh` di Linux/macOS ke `~/.local/bin`, `install.ps1` di Windows), lalu memuat daftar session. Kalau gagal (misalnya offline), layar "herdr belum terpasang" menampilkan pesan error, tombol "Pasang herdr", dan perintah manual.
+
+### Diubah
+- Paket `.deb` ikut memasang `curl` (dipakai installer herdr).
+
+### Diperbaiki
+- herdr yang baru dipasang saat aplikasi berjalan kini langsung ditemukan ("Coba lagi" tidak lagi butuh restart). Di Windows, pencarian memakai PATH user terbaru dari registry.
+
 ## [0.3.0-alpha.4] - 2026-11-27
 
 ### Ditambahkan

@@ -382,3 +382,12 @@ Pengukuran otomatis (Linux, release; xlsx lewat child `table-convert` dari build
 | "Scroll halus (Linux)" tidak tampil di macOS/Windows; pilihan tersimpan setelah restart | - | belum | belum |
 | Markdown panjang (500+ blok): scroll cepat dengan roda dan scrollbar terasa mulus; tidak ada lompatan posisi saat scroll naik | belum | belum | belum |
 | Markdown panjang: buka ulang tab, posisi scroll kembali tepat; klik link anchor ke heading jauh, Alt+K pada blok, hover tombol mention, seleksi lintas blok, diagram mermaid dan gambar tetap benar | belum | belum | belum |
+
+## Pasang herdr otomatis (0.3.0-alpha.5)
+
+| Skenario | Linux | macOS | Windows |
+| --- | --- | --- | --- |
+| Mesin tanpa herdr: buka app, layar "Memasang herdr…" muncul, lalu daftar session tampil tanpa restart | belum | belum | belum |
+| herdr sudah terpasang (PATH atau `~/.local/bin`): app langsung terbuka, installer tidak jalan | belum | belum | belum |
+| Offline tanpa herdr: layar "herdr belum terpasang" berisi pesan error, tombol "Pasang herdr", dan perintah manual; setelah online "Pasang herdr" berhasil | belum | belum | belum |
+| Setelah dipasang app, `herdr --version` dan `herdr update` jalan di terminal baru | belum | belum | belum |
