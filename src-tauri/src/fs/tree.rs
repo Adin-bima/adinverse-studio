@@ -9,6 +9,8 @@ pub struct Entry {
     pub name: String,
     pub rel: String,
     pub is_dir: bool,
+    /// The entry is itself a symbolic link (its target may be anywhere, or missing).
+    pub is_link: bool,
     pub ignored: bool,
     pub hidden: bool,
 }
@@ -50,6 +52,7 @@ pub fn list_dir(root: &Path, rel: &str, show_ignored: bool) -> Result<Vec<Entry>
     for name in all {
         let path = dir.join(&name);
         let is_dir = path.is_dir();
+        let is_link = path.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink());
         let shown = visible.contains(&name);
         let rel_path = rel_of(&canon_root, &path);
         out.push(Entry {
@@ -58,6 +61,7 @@ pub fn list_dir(root: &Path, rel: &str, show_ignored: bool) -> Result<Vec<Entry>
             name,
             rel: rel_path,
             is_dir,
+            is_link,
         });
     }
     out.sort_by(|a, b| {
@@ -143,6 +147,46 @@ mod tests {
         std::fs::write(d.path().join(".git/HEAD"), "").unwrap();
         let (f, _) = list_files(d.path(), 100);
         assert_eq!(f, [".github/ci.yml"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinks_are_listed_and_expandable() {
+        use std::os::unix::fs::symlink;
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path().join("root");
+        let out = d.path().join("out");
+        std::fs::create_dir_all(r.join("real")).unwrap();
+        std::fs::create_dir_all(&out).unwrap();
+        git_init(&r);
+        std::fs::write(r.join("real/in.txt"), "x").unwrap();
+        std::fs::write(r.join("file.txt"), "x").unwrap();
+        std::fs::write(out.join("o.txt"), "x").unwrap();
+        symlink("file.txt", r.join("lnk-file")).unwrap();
+        symlink("real", r.join("lnk-dir")).unwrap();
+        symlink(&out, r.join("lnk-out-dir")).unwrap();
+        symlink(out.join("o.txt"), r.join("lnk-out-file")).unwrap();
+        symlink("nowhere", r.join("lnk-broken")).unwrap();
+        symlink(".", r.join("lnk-loop")).unwrap();
+
+        let top = list_dir(&r, "", false).unwrap();
+        let get = |n: &str| top.iter().find(|e| e.name == n).unwrap_or_else(|| panic!("{n} missing"));
+        assert!(get("lnk-file").is_link && !get("lnk-file").is_dir);
+        assert!(get("lnk-dir").is_link && get("lnk-dir").is_dir);
+        assert!(get("lnk-out-dir").is_link && get("lnk-out-dir").is_dir);
+        assert!(get("lnk-out-file").is_link && !get("lnk-out-file").is_dir);
+        assert!(get("lnk-broken").is_link && !get("lnk-broken").is_dir);
+        assert!(!get("real").is_link && !get("file.txt").is_link);
+
+        let sub = list_dir(&r, "lnk-dir", false).unwrap();
+        assert_eq!(sub[0].rel, "lnk-dir/in.txt");
+        let sub = list_dir(&r, "lnk-out-dir", false).unwrap();
+        assert_eq!(sub[0].rel, "lnk-out-dir/o.txt");
+        // A loop lists one level at a time and never recurses by itself.
+        assert!(list_dir(&r, "lnk-loop/lnk-loop", false).is_ok());
+        assert_eq!(list_dir(&r, "lnk-dir/..", false), Err(FsError::Outside));
+        let (files, _) = list_files(&r, 1000);
+        assert!(files.iter().all(|f| !f.starts_with("lnk-dir/") && !f.starts_with("lnk-loop/")));
     }
 
     #[test]

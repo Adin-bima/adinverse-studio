@@ -9,6 +9,7 @@ Semua perubahan penting pada Adinverse Studio dicatat di sini. Format mengikuti 
 
 ### Diperbaiki
 - Mengklik space, agent, atau tab sesi saat panel Antrian terbuka kini langsung menutup panel, tanpa harus menekan tombol Antrian lagi.
+- File dan folder symlink kini tampil di explorer dengan tanda tautan, bisa dibuka dan dibuka isinya (juga bila menunjuk ke luar folder space); menyimpan lewat symlink menulis ke targetnya dan tautan tetap ada.
 
 ## [0.5.0-alpha.1] - 2026-11-28
 

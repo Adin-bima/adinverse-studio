@@ -45,3 +45,9 @@ test('a hidden path revealed from the terminal is shown alone, marked ignored', 
   expect(withForced(full, forced).map((x) => x.rel)).toEqual(['.superpowers', 'src', 'a.ts']);
   expect(withForced(full, forced)[0].ignored).toBe(true);
 });
+
+test('visibleRows carries the link flag of a row', () => {
+  const link: TreeNode = { ...n('lnk', true), isLink: true };
+  const rows = visibleRows({ ...n('', true), children: [link, n('b.ts', false)] }, new Set());
+  expect(rows.map((r) => r.isLink)).toEqual([true, undefined]);
+});

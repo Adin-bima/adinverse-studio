@@ -355,4 +355,18 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         assert!(matches!(read_file(d.path(), "../x"), Err(FsError::Outside | FsError::NotFound)));
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn reads_through_symlinks_and_reports_a_broken_one() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("r");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(d.path().join("o.txt"), "isi").unwrap();
+        std::os::unix::fs::symlink(d.path().join("o.txt"), root.join("lnk")).unwrap();
+        std::os::unix::fs::symlink("nowhere", root.join("broken")).unwrap();
+        assert!(matches!(read_file(&root, "lnk").unwrap(), FileContent::Text { .. }));
+        assert_eq!(read_file(&root, "broken").unwrap_err(), FsError::NotFound);
+        assert!(file_meta(&root, "lnk").is_some());
+    }
 }

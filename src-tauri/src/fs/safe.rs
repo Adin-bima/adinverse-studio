@@ -1,5 +1,5 @@
 use serde::{Serialize, Serializer};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FsError {
@@ -38,8 +38,11 @@ impl From<std::io::Error> for FsError {
     }
 }
 
-/// Join `rel` onto `root`, canonicalize, and require the result to stay inside the canonical root.
-/// Empty `rel` means the root itself. Absolute `rel` and `..` escapes are rejected.
+/// Join `rel` onto the canonical `root` and require it to exist. Empty `rel` means the root
+/// itself. The check is lexical: `rel` must hold only plain names (no `..`, no absolute path),
+/// so a symlink inside the root that points elsewhere stays reachable, as in an editor
+/// sidebar; the user made that link. A broken link resolves too (it exists as an entry).
+/// The returned path is `root/rel`, not the link's target.
 pub fn resolve(root: &Path, rel: &str) -> Result<PathBuf, FsError> {
     let canon_root = root.canonicalize()?;
     if rel.is_empty() {
@@ -49,13 +52,16 @@ pub fn resolve(root: &Path, rel: &str) -> Result<PathBuf, FsError> {
     if rel_path.is_absolute() || rel_path.has_root() {
         return Err(FsError::Outside);
     }
-    let joined = canon_root.join(rel_path);
-    let canon = joined.canonicalize()?;
-    if canon.starts_with(&canon_root) {
-        Ok(canon)
-    } else {
-        Err(FsError::Outside)
+    let mut joined = canon_root;
+    for c in rel_path.components() {
+        match c {
+            Component::Normal(n) => joined.push(n),
+            Component::CurDir => {}
+            _ => return Err(FsError::Outside),
+        }
     }
+    joined.symlink_metadata()?;
+    Ok(joined)
 }
 
 #[cfg(test)]
@@ -78,12 +84,17 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn rejects_symlink_out_of_root() {
+    fn allows_symlink_out_of_root_but_not_dotdot_through_it() {
         let d = tempfile::tempdir().unwrap();
         std::fs::create_dir(d.path().join("r")).unwrap();
         std::fs::write(d.path().join("secret"), "s").unwrap();
         std::os::unix::fs::symlink("../secret", d.path().join("r/link")).unwrap();
-        assert_eq!(resolve(&d.path().join("r"), "link"), Err(FsError::Outside));
+        std::os::unix::fs::symlink("nowhere", d.path().join("r/broken")).unwrap();
+        let root = d.path().join("r");
+        let canon = root.canonicalize().unwrap();
+        assert_eq!(resolve(&root, "link").unwrap(), canon.join("link"));
+        assert_eq!(resolve(&root, "broken").unwrap(), canon.join("broken"));
+        assert_eq!(resolve(&root, "link/../x"), Err(FsError::Outside));
     }
 
     #[test]

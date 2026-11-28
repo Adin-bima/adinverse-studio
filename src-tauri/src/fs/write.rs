@@ -37,7 +37,8 @@ fn as_editor(disk: &str) -> String {
 /// text comes back as `Conflict`, unless `force`. The file keeps its line endings and
 /// permissions, and is replaced by rename so a crash never leaves it half written.
 pub fn write_file(root: &Path, rel: &str, text: &str, base: &str, force: bool) -> Result<(), WriteError> {
-    let path = resolve(root, rel)?;
+    // A symlink is saved through to its target, so the link itself stays a link.
+    let path = resolve(root, rel)?.canonicalize()?;
     if !path.is_file() {
         return Err(FsError::NotFound.into());
     }
@@ -83,6 +84,19 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("a.ts"), content).unwrap();
         (d, root)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn saves_through_a_symlink_to_outside_and_keeps_the_link() {
+        let (d, root) = setup("x");
+        let target = d.path().join("outside.txt");
+        std::fs::write(&target, "old\n").unwrap();
+        std::os::unix::fs::symlink(&target, root.join("lnk")).unwrap();
+        write_file(&root, "lnk", "new\n", "old\n", false).unwrap();
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "new\n");
+        assert!(root.join("lnk").symlink_metadata().unwrap().file_type().is_symlink());
+        assert!(write_file(&root, "lnk/../a.ts", "n", "x", false).is_err());
     }
 
     #[test]

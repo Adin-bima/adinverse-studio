@@ -6,6 +6,7 @@ export type Row = {
   name: string;
   depth: number;
   isDir: boolean;
+  isLink?: boolean;
   expanded: boolean;
   ignored: boolean;
   hidden: boolean;
@@ -40,6 +41,7 @@ export function visibleRows(root: TreeNode, expanded: Set<string>): Row[] {
         name: n.name,
         depth,
         isDir: n.isDir,
+        isLink: n.isLink,
         expanded: open,
         ignored: n.ignored,
         hidden: n.hidden,

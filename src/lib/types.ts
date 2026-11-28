@@ -81,6 +81,8 @@ export type FsEntry = {
   name: string;
   rel: string;
   isDir: boolean;
+  /** The entry is itself a symbolic link. */
+  isLink?: boolean;
   ignored: boolean;
   hidden: boolean;
 };

@@ -511,6 +511,10 @@
 						<span class="mark mark-{mark}" aria-hidden="true">{mark}</span>
 						<span class="sr-only">, {MARK_TEXT[mark]}</span>
 					{/if}
+					{#if r.isLink}
+						<span class="link" aria-hidden="true">↗</span>
+						<span class="sr-only">, tautan simbolik</span>
+					{/if}
 					{#if r.ignored}
 						<span class="sr-only">, diabaikan</span>
 					{/if}
@@ -582,6 +586,12 @@
 		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
+	}
+	.link {
+		flex-shrink: 0;
+		margin-left: 4px;
+		font-size: 10px;
+		color: var(--dim);
 	}
 	.mark {
 		flex-shrink: 0;
