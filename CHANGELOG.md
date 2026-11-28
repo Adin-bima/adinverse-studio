@@ -4,6 +4,9 @@ Semua perubahan penting pada Adinverse Studio dicatat di sini. Format mengikuti 
 
 ## [Unreleased]
 
+### Diperbaiki
+- Sidebar dan tab bar TUI herdr kini tersembunyi lagi dengan herdr 0.9 (misalnya di macOS). herdr 0.9 melaporkan area pane di posisi 0,0, jadi app memotong sisi yang salah dan sidebar herdr tetap tampil di kiri terminal.
+
 ## [0.5.0-alpha.2] - 2026-11-28
 
 ### Ditambahkan

@@ -3,6 +3,7 @@
 	import { get } from 'svelte/store';
 	import type { UnlistenFn } from '@tauri-apps/api/event';
 	import * as api from './lib/api';
+	import { toPtyCoords } from './lib/layout-origin';
 	import { applyBranchChange } from './lib/branches';
 	import { refreshColors } from './lib/colors';
 	import { autoOpenSessions, pruneFavorites, refreshLabels } from './lib/favorites';
@@ -415,8 +416,9 @@
 		// Listen before anything attaches so no view or status is missed.
 		unlisten = await Promise.all([
 			// Late events for a closed tab are dropped.
-			api.onSessionView(({ name, view, ptySize }) => {
+			api.onSessionView(({ name, view: raw, ptySize }) => {
 				if (!$openTabs.includes(name)) return;
+				const view = toPtyCoords(raw, ptySize);
 				trackViewFocus(view, document.hasFocus());
 				views.update((m) => ({ ...m, [name]: view }));
 				ptySizes.update((m) => ({ ...m, [name]: ptySize }));
