@@ -77,6 +77,7 @@
 	import { needsRestart, normalizeRenderMode, settingsCommands } from './lib/settings';
 	import { trackViewFocus } from './lib/last-pane';
 	import { clampWidth, nextBlockedAgent } from './lib/sidebar';
+	import { initStudio } from './lib/studio-store';
 	import Sidebar from './components/Sidebar.svelte';
 	import HerdrTabBar from './components/HerdrTabBar.svelte';
 	import SessionTabs from './components/SessionTabs.svelte';
@@ -453,6 +454,16 @@
 		// While hidden the backend sends only big memory changes: catch up on return.
 		if (!hidden) loadMemory().catch(() => {});
 	}
+
+	let stopStudio: (() => void) | null = null;
+	onMount(() => {
+		let gone = false;
+		initStudio().then((u) => (gone ? u() : (stopStudio = u)));
+		return () => {
+			gone = true;
+			stopStudio?.();
+		};
+	});
 
 	onDestroy(() => {
 		flushPersist();

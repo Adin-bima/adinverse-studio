@@ -290,6 +290,10 @@ pub fn run() {
             commands::teams_list,
             commands::team_create,
             commands::team_close,
+            commands::team_set_mode,
+            commands::team_pause,
+            commands::team_resume,
+            commands::team_auto_check,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

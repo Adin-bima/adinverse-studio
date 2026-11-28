@@ -11,6 +11,7 @@
 	import { reportLines } from '../lib/team-settings';
 	import LimitsForm from './LimitsForm.svelte';
 	import TeamSettingsForm from './TeamSettingsForm.svelte';
+	import { refreshTeamFeature } from '../lib/studio-store';
 
 	let { onClose }: { onClose: () => void } = $props();
 
@@ -81,6 +82,7 @@
 
 	function teamSaved(r: api.InstallReport, labels: Record<string, string>) {
 		teamReport = reportLines(r, labels);
+		void refreshTeamFeature();
 		editTeam = false;
 	}
 

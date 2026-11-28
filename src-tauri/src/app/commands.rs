@@ -749,6 +749,34 @@ pub async fn team_close(t: Teams<'_>, session: String, name: String) -> Result<(
     t.inner().clone().close_team(&session, &name).await
 }
 
+#[tauri::command]
+pub async fn team_set_mode(
+    t: Teams<'_>,
+    session: String,
+    name: String,
+    mode: crate::team::model::TeamMode,
+    scope: Option<crate::team::auto::scope::ScopeReq>,
+) -> Result<crate::team::auto::service::ModeResult, String> {
+    t.inner().clone().set_mode(&session, &name, mode, scope).await
+}
+
+#[tauri::command]
+pub async fn team_pause(t: Teams<'_>, session: String, name: String) -> Result<crate::team::model::Team, String> {
+    t.inner().clone().pause(&session, &name).await
+}
+
+#[tauri::command]
+pub async fn team_resume(t: Teams<'_>, session: String, name: String) -> Result<crate::team::model::Team, String> {
+    t.inner().clone().resume(&session, &name).await
+}
+
+/// Off the async runtime: reads STUDIO.md and the Makefile.
+#[tauri::command]
+pub async fn team_auto_check(t: Teams<'_>, cwd: String) -> Result<crate::team::auto::service::AutoCheck, String> {
+    let t = t.inner().clone();
+    tokio::task::spawn_blocking(move || t.auto_check(&cwd)).await.map_err(|e| e.to_string())
+}
+
 type Queue<'a> = State<'a, Arc<crate::queue::scheduler::QueueService>>;
 
 /// Off the async runtime: the queue file is locked while it is read or written.

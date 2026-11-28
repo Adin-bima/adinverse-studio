@@ -298,6 +298,51 @@ export type Member = {
 	reportPath: string | null;
 	currentTask?: string | null;
 };
+export type TeamMode = 'manual' | 'fullAuto';
+export type ScopeKind = 'plans' | 'epic' | 'query';
+export type ScopeReq = { kind: ScopeKind; source: string; qaCheckMin?: number | null };
+export type ItemState = 'antre' | 'kerja' | 'nunggu_qa' | 'selesai' | 'buntu';
+export type ScopeItem = {
+	id: string;
+	title: string;
+	state: ItemState;
+	note: string | null;
+	commit: string | null;
+	pr: string | null;
+	qa: string | null;
+	updatedMs: number;
+};
+export type AutoPolicy = {
+	allow: string[];
+	targets: string[];
+	patterns: string[];
+	makefile: string;
+	makefileText: string;
+	takenMs: number;
+};
+export type AutoRun = {
+	scope: ScopeKind;
+	source: string;
+	items: ScopeItem[];
+	itemsSet: boolean;
+	qaCheckMin: number;
+	lastQaCheckMs: number;
+	finished: boolean;
+	policy: AutoPolicy;
+};
+export type ApprovalEntry = {
+	id: string;
+	session: string;
+	team: string;
+	pane: string;
+	persona: string;
+	kind: 'action' | 'decision' | 'makefileChanged';
+	target: string | null;
+	args: string[];
+	summary: string;
+	item: string | null;
+	createdMs: number;
+};
 export type Team = {
 	name: string;
 	kind: TeamKind;
@@ -312,6 +357,9 @@ export type Team = {
 	nextTask: number;
 	closed: boolean;
 	members: Member[];
+	paused?: boolean;
+	auto?: AutoRun | null;
+	approvals?: ApprovalEntry[];
 };
 export type TeamsFile = { version: number; teams: Team[] };
 export type NewTeam = {
@@ -320,13 +368,35 @@ export type NewTeam = {
 	seniors: string[];
 	session: string;
 	cwd: string;
+	mode?: TeamMode;
+	scope?: ScopeReq | null;
 };
+export type ModeResult = { team: Team; warnings: string[] };
+export type AutoCheck = { blockers: string[]; targets: string[]; suggested: string[]; allow: string[] };
 
 export const teamsList = () => invoke<TeamsFile>('teams_list');
 export const teamCreate = (req: NewTeam) => invoke<Team>('team_create', { req });
 export const teamClose = (session: string, name: string) => invoke<null>('team_close', { session, name });
+export const teamSetMode = (session: string, name: string, mode: TeamMode, scope: ScopeReq | null = null) =>
+	invoke<ModeResult>('team_set_mode', { session, name, mode, scope });
+export const teamPause = (session: string, name: string) => invoke<Team>('team_pause', { session, name });
+export const teamResume = (session: string, name: string) => invoke<Team>('team_resume', { session, name });
+export const teamAutoCheck = (cwd: string) => invoke<AutoCheck>('team_auto_check', { cwd });
 export const onTeams = (cb: (v: { teams: Team[] }) => void): Promise<UnlistenFn> =>
 	listen<{ teams: Team[] }>('teams-changed', (e) => cb(e.payload));
+
+/** `from` and `to` are pane ids; `from` is `studio` for a message from Studio itself. */
+export type TeamMessageEvent = {
+	session: string;
+	team: string;
+	from: string;
+	to: string;
+	direction: 'tugas' | 'laporan' | 'pesan';
+	task: string | null;
+	atMs: number;
+};
+export const onTeamMessage = (cb: (e: TeamMessageEvent) => void): Promise<UnlistenFn> =>
+	listen<TeamMessageEvent>('team-message', (e) => cb(e.payload));
 
 export const teamSettingsGet = () => invoke<TeamSettingsView>('team_settings_get');
 export const teamSettingsSave = (settings: TeamSettings, heavySlots: number, browserSlots: number) =>
@@ -434,15 +504,3 @@ export async function openExternal(url: string) {
 /** Clipboard as the terminal paste sees it; a screenshot is saved as a PNG and given by path. */
 export const clipboardPasteSnapshot = () =>
 	invoke<{ files: string[]; text: string | null; image: string | null }>('clipboard_paste_snapshot');
-
-// Tipe sementara untuk sidebar Studio; disatukan saat merge
-export type TeamMode = 'manual' | 'fullAuto';
-export type TeamMessageEvent = {
-	session: string;
-	team: string;
-	from: string;
-	to: string;
-	direction: 'tugas' | 'laporan' | 'pesan';
-	task: string | null;
-	atMs: number;
-};

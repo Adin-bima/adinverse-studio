@@ -2,6 +2,8 @@
 //! herdr (`workspace.create`, `pane.split`, `agent.start`); assistants' slots live in the gate.
 
 use super::launch::{ensure_installed, new_pane_id, start_persona};
+use super::auto::approvals::GrantBook;
+use super::auto::scope::ScopeReq;
 use super::model::*;
 use crate::app::Emitter;
 use crate::datafile::{read_json, update_json};
@@ -29,6 +31,10 @@ pub struct NewTeam {
     pub seniors: Vec<String>,
     pub session: String,
     pub cwd: String,
+    #[serde(default)]
+    pub mode: TeamMode,
+    #[serde(default)]
+    pub scope: Option<ScopeReq>,
 }
 
 pub struct TeamService {
@@ -48,6 +54,8 @@ pub struct TeamService {
     pub(super) outbox: Mutex<super::messages::Outbox>,
     /// One delivery decision at a time: the check of a recipient's status and the send must not interleave.
     pub(super) outbox_lock: tokio::sync::Mutex<()>,
+    /// One-time grants of approved actions; memory only.
+    pub(super) grants: Mutex<GrantBook>,
     /// Assistant spawns that passed the project limit but are not members yet, per repo and field.
     pending_spawns: Mutex<std::collections::BTreeMap<(Option<String>, String), usize>>,
 }
@@ -119,6 +127,7 @@ impl TeamService {
             create_lock: tokio::sync::Mutex::new(()),
             outbox: Mutex::default(),
             outbox_lock: tokio::sync::Mutex::new(()),
+            grants: Mutex::default(),
             pending_spawns: Mutex::default(),
         })
     }
@@ -226,6 +235,11 @@ impl TeamService {
             }
             team_name(req.kind, req.epic_key.as_deref(), &taken)?
         };
+        // Full auto is checked like `set_mode` does, before any herdr call or folder.
+        let auto = match req.mode {
+            TeamMode::FullAuto => Some(self.prepare_full_auto(&req.cwd, req.kind, req.scope.as_ref(), None)?.0),
+            TeamMode::Manual => None,
+        };
         let cwd = Path::new(&req.cwd);
         let project_dir = config_dir_for(cwd, &settings);
         let install_dir = project_dir.clone().or_else(|| dirs::home_dir().map(|h| h.join(".claude")));
@@ -289,12 +303,13 @@ impl TeamService {
                 created_ms: now,
                 reported_ms: None,
                 report_path: None,
+                current_task: None,
             })
             .collect();
         let team = Team {
             name: name.clone(),
             kind: req.kind,
-            mode: TeamMode::Manual,
+            mode: req.mode,
             session: req.session.clone(),
             workspace_id: ws,
             cwd: req.cwd.clone(),
@@ -305,7 +320,7 @@ impl TeamService {
             next_task: 1,
             closed: false,
             paused: false,
-            auto: None,
+            auto,
             approvals: Vec::new(),
             members,
         };
@@ -357,7 +372,12 @@ impl TeamService {
         if !errors.is_empty() {
             self.notifier.alert(&format!("Tim {name} dibuat"), &format!("{} pane gagal: {}", errors.len(), errors.join("; ")));
         }
-        saved.ok_or_else(|| format!("Tim {name} hilang saat dibuat"))
+        let saved = saved.ok_or_else(|| format!("Tim {name} hilang saat dibuat"))?;
+        if saved.mode == TeamMode::FullAuto {
+            self.announce_full_auto(&saved).await;
+            self.label_team(&saved).await;
+        }
+        Ok(saved)
     }
 
     /// Releases every lease of the live members (assistant slots too), closes the team's
@@ -537,6 +557,8 @@ pub(crate) mod tests {
             seniors: seniors.iter().map(|s| s.to_string()).collect(),
             session: "kerja".into(),
             cwd: f.repo.path().to_string_lossy().into_owned(),
+            mode: TeamMode::Manual,
+            scope: None,
         }
     }
 
@@ -685,6 +707,7 @@ pub(crate) mod tests {
             created_ms: 1000,
             reported_ms: None,
             report_path: None,
+            current_task: None,
         };
         f.svc.mutate(|file| file.teams[0].members.push(asst)).unwrap();
         assert_eq!(f.gate.holder_leases(&holder).len(), 1);
@@ -728,6 +751,7 @@ pub(crate) mod tests {
             created_ms: 1000,
             reported_ms: None,
             report_path: None,
+            current_task: None,
         };
         f.svc.mutate(|file| file.teams[0].members.push(asst)).unwrap();
         let c = f.svc.caller(&LeaseHolder { session: "kerja".into(), pane: "w9:p1".into() }).unwrap();
