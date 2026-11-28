@@ -4,6 +4,8 @@ Semua perubahan penting pada Adinverse Studio dicatat di sini. Format mengikuti 
 
 ## [Unreleased]
 
+## [0.5.0-alpha.1] - 2026-11-28
+
 ### Ditambahkan
 - Persona bawaan `studio-*` dipasang ke config dir Claude Code yang dipilih, lengkap dengan hook dan MCP. Bagian "Tim" di Pengaturan: preset RAM (Ringan, Sedang, Kuat), `STUDIO.md` per project, dan tool MCP `team_config`.
 - Gate bernama: `heavy` (bawaan 2 slot) dan `browser` (bawaan 4 slot), plus gate lain per kebutuhan. `adinverse-studio-cli heavy --gate <nama> -- <perintah>` memakai gate pilihan; tanpa `--gate` tetap gate `heavy`.
