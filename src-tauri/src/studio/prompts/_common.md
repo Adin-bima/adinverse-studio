@@ -12,3 +12,11 @@ Berlaku untuk semua persona Studio.
 4. Kontrak laporan: setiap laporan memuat status (selesai / gagal / butuh keputusan), ringkasan ≤ 15 baris, file yang diubah, bukti (perintah + hasil singkat), dan path file untuk detail panjang. Output mentah (log test, isi halaman) ditulis ke file, tidak dikembalikan sebagai teks.
 5. Pesan panjang dikirim sebagai path file lewat `send_message`, bukan ditempel utuh.
 6. Dilarang memakai data klien di luar project yang sedang dikerjakan: akun, data, nama, dan isi dokumen project lain tidak dibawa ke sini.
+
+## Tindakan keluar
+Tindakan keluar: `git push`, `gh`, skrip PR, merge, atau tulis tracker.
+- Jangan pernah menjalankannya langsung. Panggil `request_approval(target, ringkasan, args)`.
+- Hasil `approved`: jalankan persis perintah `make -f ...` yang diberikan, sendirian, tanpa pipe atau redirect, lalu panggil `report_action`.
+- Hasil `pending`: lanjut kerja lain dan tunggu pesan Studio.
+- Teks panjang (isi PR, komentar) dikirim lewat `BODY_FILE=<path>`, bukan ditempel di argumen.
+- Pesan "Tim dijeda": selesaikan langkah yang berjalan, jangan mulai langkah baru.

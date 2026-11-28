@@ -1,6 +1,7 @@
 pub mod args;
 pub mod heavy;
 pub mod hook;
+pub mod hook_external;
 pub mod hook_rules;
 pub mod lease;
 

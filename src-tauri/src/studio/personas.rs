@@ -271,6 +271,25 @@ mod tests {
     }
 
     #[test]
+    fn auto_rules_in_text() {
+        for p in PERSONAS {
+            let out = render_agent_file(p, "inherit");
+            assert!(out.contains("request_approval"), "{}", p.id);
+            assert!(out.contains("make -f"), "{}", p.id);
+            assert!(out.contains("sendirian, tanpa pipe atau redirect"), "{}", p.id);
+            if p.role == Role::Senior {
+                assert!(out.contains("Mode full auto"), "{}", p.id);
+            }
+        }
+        let o = render_agent_file(persona("orchestrator").unwrap(), "inherit");
+        for w in ["auto_progress", "auto_set_items", "retire_senior", "laporan-awal.md", "nunggu_qa", "Mode full auto"] {
+            assert!(o.contains(w), "{w}");
+        }
+        assert!(!o.contains("Teruskan approval itu ke senior"));
+        assert!(o.contains("daftar approval"));
+    }
+
+    #[test]
     fn no_client_terms() {
         assert!(has_ticket_key("lihat AB-12 dulu"));
         assert!(!has_ticket_key("tanpa kunci di sini, a-1"));
