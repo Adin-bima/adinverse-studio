@@ -996,6 +996,17 @@ mod tests {
         f.panes.set("kerja", &[("w1:p1", AgentStatus::Idle), ("w1:p2", AgentStatus::Idle)]);
     }
 
+    /// A studio message waits while the pane has not picked up the previous one (its status
+    /// has not moved); cycling the status releases what is queued.
+    async fn flush(f: &Fx) {
+        for _ in 0..3 {
+            for s in [AgentStatus::Working, AgentStatus::Idle] {
+                f.panes.set("kerja", &[("w1:p1", s), ("w1:p2", s)]);
+                f.svc.deliver_ready().await;
+            }
+        }
+    }
+
     fn prompts(f: &Fx) -> Vec<(String, String)> {
         f.api
             .calls
@@ -1230,6 +1241,7 @@ mod tests {
         let mk = auto_team(&f).await;
         ask(&f, "w1:p2", "merge-release", &["TAG=v1"]).await.unwrap();
         f.svc.decide("ap1", true, None).await.unwrap();
+        flush(&f).await;
         let sent = prompts(&f);
         let m = sent.iter().find(|(to, _)| to == "w1:p2").unwrap();
         assert!(m.1.starts_with("[studio from=studio persona=studio task=-] Approval ap1 untuk merge-release disetujui"), "{}", m.1);
@@ -1249,6 +1261,7 @@ mod tests {
         auto_team(&f).await;
         ask(&f, "w1:p2", "merge-release", &[]).await.unwrap();
         f.svc.decide("ap1", false, Some("belum waktunya".into())).await.unwrap();
+        flush(&f).await;
         let sent = prompts(&f);
         assert!(sent.iter().any(|(to, t)| to == "w1:p2" && t.contains("Approval ap1 untuk merge-release ditolak oleh user: belum waktunya.")), "{sent:?}");
         assert_eq!(f.svc.consume_grant(&holder("w1:p2"), "merge-release", &[])["ok"], false);
@@ -1299,6 +1312,7 @@ mod tests {
         assert_eq!(list.iter().filter(|a| a.kind == ApprovalKind::MakefileChanged).count(), 1);
         f.svc.decide(&list[0].id, true, None).await.unwrap();
         assert_eq!(f.svc.consume_grant(&h, "push", &[])["ok"], true);
+        flush(&f).await;
         assert!(prompts(&f).iter().any(|(to, t)| to == "w1:p1" && t.contains("Makefile tim disetujui ulang.")));
     }
 
@@ -1319,6 +1333,11 @@ mod tests {
         std::os::unix::fs::symlink(f.repo.path(), &link).unwrap();
         let mut r = req(&f, &["senior-fe"]);
         r.cwd = link.to_string_lossy().into_owned();
+        let key = repo_key(&link).unwrap();
+        let cfg = f.cfg.path().to_string_lossy().into_owned();
+        set(&f, |s| {
+            s.project_config_dirs.insert(key, cfg);
+        });
         f.svc.create_team(r).await.unwrap();
         idle(&f);
         let v = ask(&f, "w1:p2", "merge-release", &[]).await.unwrap();
@@ -1476,6 +1495,7 @@ mod tests {
         let al = alerts(&f);
         assert_eq!((al[0].0.as_str(), al[0].1.as_str()), ("Tim epic-toko selesai", "2 butir · laporan-akhir.md"));
         let path = Path::new(&team.results_dir).join("laporan-akhir.md");
+        flush(&f).await;
         assert!(texts(&f).iter().any(|t| t.contains(&format!("Lingkup selesai. Laporan: {}.", path.display()))));
         let spawn = TeamOp::SpawnAssistant { field: Some("fe".into()), kind: None, title: None, task: "x".into(), cwd: None, branch: None, timeout_s: 1 };
         let e = call(&f, "w1:p2", TeamOp::SpawnSenior { persona: "senior-be".into() }).await;

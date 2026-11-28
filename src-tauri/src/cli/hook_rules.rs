@@ -123,7 +123,18 @@ fn strip_prefixes(words: &mut Vec<String>) {
                     words.remove(0); // the duration
                 }
             }
-            _ if had_env => drop_options(words, &["-u", "-C", "-S", "--unset", "--chdir"]),
+            _ if had_env => {
+                drop_options(words, &["-u", "-C", "--unset", "--chdir"]);
+                // `env -S 'git push'`: the value is the command itself, not an option argument.
+                if words.first().is_some_and(|w| w == "-S" || w == "--split-string") && words.len() > 1 {
+                    let value = words.remove(1);
+                    words.remove(0);
+                    let mut cmd = shell_words::split(&value).unwrap_or_else(|_| value.split_whitespace().map(str::to_string).collect());
+                    cmd.append(words);
+                    *words = cmd;
+                    continue;
+                }
+            }
             _ => return,
         }
         if words.is_empty() {

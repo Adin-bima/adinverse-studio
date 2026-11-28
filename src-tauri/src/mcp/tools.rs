@@ -538,6 +538,44 @@ pub fn tool_list() -> Value {
             }
         },
         {
+            "name": "auto_progress",
+            "description": "Orchestrator full auto: laporkan status satu butir lingkup (kerja, nunggu_qa, selesai, buntu). buntu wajib berisi pertanyaan di note dan masuk daftar keputusan user. Jawaban: {state, counts}.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "item": { "type": "string", "description": "Id butir" },
+                    "state": { "type": "string", "enum": ["kerja", "nunggu_qa", "selesai", "buntu"], "description": "Status baru" },
+                    "note": { "type": "string", "description": "Catatan; wajib untuk buntu" },
+                    "commit": { "type": "string", "description": "Commit hasil (opsional)" },
+                    "pr": { "type": "string", "description": "Tautan PR (opsional)" },
+                    "qa": { "type": "string", "description": "Hasil atau tautan QA (opsional)" }
+                },
+                "required": ["item", "state"]
+            }
+        },
+        {
+            "name": "auto_set_items",
+            "description": "Orchestrator full auto: isi butir lingkup epic/query sekali saat mulai.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "items": {
+                        "type": "array",
+                        "description": "Butir lingkup, urut pengerjaan",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": { "type": "string", "description": "Id butir unik, mis. epic-1" },
+                                "title": { "type": "string", "description": "Judul singkat" }
+                            },
+                            "required": ["id", "title"]
+                        }
+                    }
+                },
+                "required": ["items"]
+            }
+        },
+        {
             "name": "cancel_reminder",
             "description": "Batalkan pengingat berdasarkan id.",
             "inputSchema": {
@@ -600,44 +638,6 @@ pub fn tool_list() -> Value {
                     "body": { "type": "string", "description": "Isi notifikasi (opsional)" }
                 },
                 "required": ["title"]
-            }
-        },
-        {
-            "name": "auto_set_items",
-            "description": "Orchestrator full auto: isi butir lingkup epic/query sekali saat mulai.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "items": {
-                        "type": "array",
-                        "description": "Butir lingkup, urut pengerjaan",
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "id": { "type": "string", "description": "Id butir unik, mis. epic-1" },
-                                "title": { "type": "string", "description": "Judul singkat" }
-                            },
-                            "required": ["id", "title"]
-                        }
-                    }
-                },
-                "required": ["items"]
-            }
-        },
-        {
-            "name": "auto_progress",
-            "description": "Orchestrator full auto: laporkan status satu butir lingkup (kerja, nunggu_qa, selesai, buntu). buntu wajib berisi pertanyaan di note dan masuk daftar keputusan user. Jawaban: {state, counts}.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "item": { "type": "string", "description": "Id butir" },
-                    "state": { "type": "string", "enum": ["kerja", "nunggu_qa", "selesai", "buntu"], "description": "Status baru" },
-                    "note": { "type": "string", "description": "Catatan; wajib untuk buntu" },
-                    "commit": { "type": "string", "description": "Commit hasil (opsional)" },
-                    "pr": { "type": "string", "description": "Tautan PR (opsional)" },
-                    "qa": { "type": "string", "description": "Hasil atau tautan QA (opsional)" }
-                },
-                "required": ["item", "state"]
             }
         },
         {
