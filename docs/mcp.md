@@ -166,7 +166,9 @@ Browser wajib lewat gate browser: panggil acquire_slot {gate:"browser"} dulu (le
 
 Kalau app belum berjalan, pesannya meminta app dibuka dulu. Perintah yang sudah dibungkus
 `adinverse-studio-cli heavy` lolos. Hook gagal terbuka: kalau input tidak terbaca, perintah
-diizinkan.
+diizinkan. Hook membuka awalan `timeout`, `nohup`, `env -i` dan `bash -c '<perintah>'` / `sh -c '<perintah>'`
+(sampai 3 tingkat) sebelum mencocokkan. Batas yang diketahui: `$(perintah)` dan backtick tidak
+ditelusuri, begitu juga `xargs`; hook adalah pengaman, bukan sandbox.
 
 Memory, heavy and queue tools talk to the running app and fall back to the data files
 (`memory_status` reads live from the system, the queue file is read and edited directly)

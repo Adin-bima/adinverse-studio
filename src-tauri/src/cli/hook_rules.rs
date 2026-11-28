@@ -1,5 +1,8 @@
 //! Pure rules for the `PreToolUse` hook: split a Bash command into segments and decide
 //! whether a segment must go through the heavy or browser gate.
+//!
+//! Known limits: command substitution (`$(...)`, backticks) and `xargs` are not looked into;
+//! the hook is a guard rail, not a sandbox.
 
 pub const BUILTIN_BROWSER: &[&str] = &[
     "playwright",
@@ -97,21 +100,81 @@ fn is_assignment(word: &str) -> bool {
     }
 }
 
+const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh"];
+const MAX_SHELL_DEPTH: usize = 3;
+
+/// Drops leading assignments and prefix words (`sudo`, `env -i`, `timeout 60`, `nohup` …)
+/// so the real command is first. `timeout`'s duration and the options of `env`/`timeout`
+/// go with them.
+fn strip_prefixes(words: &mut Vec<String>) {
+    loop {
+        let skip = words.iter().take_while(|w| is_assignment(w) || PREFIX_WORDS.contains(&basename(w))).count();
+        let had_env = words[..skip].last().is_some_and(|w| basename(w) == "env");
+        words.drain(..skip);
+        let first = words.first().map(|w| basename(w).to_string());
+        match first.as_deref() {
+            Some("nohup") => {
+                words.remove(0);
+            }
+            Some("timeout") => {
+                words.remove(0);
+                drop_options(words, &["-s", "-k", "--signal", "--kill-after"]);
+                if !words.is_empty() {
+                    words.remove(0); // the duration
+                }
+            }
+            _ if had_env => drop_options(words, &["-u", "-C", "-S", "--unset", "--chdir"]),
+            _ => return,
+        }
+        if words.is_empty() {
+            return;
+        }
+    }
+}
+
+/// Removes leading `-x` / `--x[=v]` words; the ones in `with_value` also take the next word.
+fn drop_options(words: &mut Vec<String>, with_value: &[&str]) {
+    while words.first().is_some_and(|w| w.starts_with('-') && w != "--") {
+        let w = words.remove(0);
+        if with_value.contains(&w.as_str()) && !words.is_empty() {
+            words.remove(0);
+        }
+    }
+}
+
+/// The command string of `bash -c '<cmd>'` (also `-lc`, `-ec` …).
+fn shell_dash_c(words: &[String]) -> Option<&str> {
+    if !SHELLS.contains(&basename(words.first()?)) {
+        return None;
+    }
+    let i = words[1..].iter().position(|w| w.len() > 1 && w.starts_with('-') && !w.starts_with("--") && w.contains('c'))? + 1;
+    words.get(i + 1).map(String::as_str)
+}
+
+/// Command segments of `cmd`. Prefix words and `bash -c '<cmd>'` are looked through
+/// (`$(...)` and backticks are not: a known gap).
 pub fn segments(cmd: &str) -> Vec<Vec<String>> {
+    segments_at(cmd, 0)
+}
+
+fn segments_at(cmd: &str, depth: usize) -> Vec<Vec<String>> {
     let mut out = Vec::new();
     for piece in split_pieces(cmd) {
         let piece = piece.trim().trim_start_matches(['(', '{']).trim();
         let piece = if piece.ends_with(')') && !piece.contains(['"', '\'']) { piece.trim_end_matches(')') } else { piece };
         let mut words = shell_words::split(piece)
             .unwrap_or_else(|_| piece.split_whitespace().map(str::to_string).collect());
-        let skip = words
-            .iter()
-            .take_while(|w| is_assignment(w) || PREFIX_WORDS.contains(&basename(w)))
-            .count();
-        words.drain(..skip);
-        if !words.is_empty() {
-            out.push(words);
+        strip_prefixes(&mut words);
+        if words.is_empty() {
+            continue;
         }
+        if depth < MAX_SHELL_DEPTH {
+            if let Some(inner) = shell_dash_c(&words) {
+                out.extend(segments_at(inner, depth + 1));
+                continue;
+            }
+        }
+        out.push(words);
     }
     out
 }
@@ -265,6 +328,50 @@ mod tests {
         let words: Vec<String> = s.iter().map(|w| w.join(" ")).collect();
         assert_eq!(words, ["cd web", "pnpm test 2>&1", "tee out.txt", "ls", "echo a && b"]);
         assert_eq!(segments("echo 'unterminated"), vec![vec!["echo".to_string(), "'unterminated".to_string()]]);
+    }
+
+    #[test]
+    fn wrappers_are_stripped_before_matching() {
+        let h = &["cargo test", "pnpm exec vitest"];
+        for cmd in [
+            "timeout 60 cargo test",
+            "timeout -s KILL 60 cargo test",
+            "timeout --signal=KILL -k 5 1m cargo test",
+            "nohup cargo test &",
+            "env -i cargo test",
+            "env -i FOO=1 cargo test",
+            "env -u HOME cargo test",
+            "nohup timeout 5 env -i cargo test",
+        ] {
+            let t = deny_text(run_heavy(h, cmd));
+            assert!(t.contains("adinverse-studio-cli heavy -- cargo test"), "{cmd}: {t}");
+        }
+        assert_eq!(run_heavy(h, "timeout 60 ls"), Verdict::Allow);
+        assert_eq!(run_heavy(h, "nohup adinverse-studio-cli heavy -- cargo test"), Verdict::Allow);
+    }
+
+    #[test]
+    fn shell_dash_c_is_unwrapped() {
+        let h = &["cargo test"];
+        for cmd in [
+            "bash -c 'cargo test'",
+            "sh -c \"cd x && cargo test\"",
+            "bash -lc 'cargo test'",
+            "/bin/bash -c 'timeout 5 cargo test'",
+            "bash -c \"bash -c 'cargo test'\"",
+        ] {
+            assert!(matches!(run_heavy(h, cmd), Verdict::Deny(_)), "{cmd}");
+        }
+        assert_eq!(run_heavy(h, "bash -c 'echo hi'"), Verdict::Allow);
+        assert_eq!(run_heavy(h, "bash script.sh"), Verdict::Allow);
+        assert_eq!(run_heavy(h, "bash -c 'adinverse-studio-cli heavy -- cargo test'"), Verdict::Allow);
+        assert!(needs_browser_lease("bash -c 'playwright test'", &["playwright".to_string()]));
+    }
+
+    /// Known limitation, kept documented: command substitution is not looked into.
+    #[test]
+    fn command_substitution_is_a_known_gap() {
+        assert_eq!(run_heavy(&["cargo test"], "echo $(cargo test)"), Verdict::Allow);
     }
 
     #[test]
