@@ -5,6 +5,7 @@ use super::project::{Backend, ProjectLayer};
 use super::settings::TeamSettings;
 use crate::gate::GateName;
 use crate::memory::limits::Limits;
+use crate::team::auto::policy::full_auto_blockers;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -18,6 +19,14 @@ pub struct CallerInfo {
     pub task_id: Option<String>,
     pub senior_pane: Option<String>,
     pub orchestrator_pane: Option<String>,
+    /// `manual` atau `fullAuto`.
+    #[serde(default)]
+    pub mode: String,
+    #[serde(default)]
+    pub paused: bool,
+    /// `{scope, source, allow, makefile, targets, qa_check_min, items_path}`; hanya di full auto.
+    #[serde(default)]
+    pub auto: Option<Value>,
 }
 
 fn paths(v: Vec<std::path::PathBuf>) -> Vec<String> {
@@ -55,6 +64,12 @@ fn project_json(settings: &TeamSettings, l: &ProjectLayer, caller: Option<&Calle
         "done_definition": l.has_done_definition(),
         "errors": l.errors,
         "warnings": l.warnings,
+        "auto": {
+            "makefile": l.front.auto.makefile,
+            "targets": l.external_targets(),
+            "suggested_allow": l.front.auto.external,
+            "full_auto_blockers": full_auto_blockers(settings.enabled, Some(l)),
+        },
     })
 }
 
@@ -97,6 +112,9 @@ pub fn team_config(
             "task_id": c.task_id,
             "senior_pane": c.senior_pane,
             "orchestrator_pane": c.orchestrator_pane,
+            "mode": c.mode,
+            "paused": c.paused,
+            "auto": c.auto,
         })),
         "personas": personas,
         "assistant_limits": assistant_limits,
@@ -150,7 +168,27 @@ Lolos review.
             task_id: None,
             senior_pane: None,
             orchestrator_pane: Some("p9".into()),
+            mode: "manual".into(),
+            paused: false,
+            auto: None,
         }
+    }
+
+    #[test]
+    fn auto_fields() {
+        let mut c = caller();
+        c.mode = "fullAuto".into();
+        c.auto = Some(json!({"scope": "plans", "source": "p.md", "allow": ["push"], "makefile": "ops/studio.mk", "targets": [], "qa_check_min": 30, "items_path": null}));
+        let v = team_config(&kuat(), &Limits::default(), Some(&layer()), Some(&c));
+        assert_eq!(v["team"]["mode"], "fullAuto");
+        assert_eq!(v["team"]["paused"], false);
+        assert_eq!(v["team"]["auto"]["allow"], json!(["push"]));
+        let blockers = v["project"]["auto"]["full_auto_blockers"].as_array().unwrap();
+        assert!(blockers.iter().any(|b| b.as_str().unwrap().contains("auto.makefile belum diisi")));
+        assert!(v["project"]["auto"]["makefile"].is_null());
+        let v = team_config(&kuat(), &Limits::default(), Some(&layer()), Some(&caller()));
+        assert_eq!(v["team"]["mode"], "manual");
+        assert!(v["team"]["auto"].is_null());
     }
 
     #[test]

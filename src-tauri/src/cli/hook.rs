@@ -339,6 +339,7 @@ mod tests {
             created_ms: 0,
             reported_ms: None,
             report_path: None,
+            current_task: None,
         };
         let auto = policy.map(|policy| AutoRun {
             scope: ScopeKind::Plans,

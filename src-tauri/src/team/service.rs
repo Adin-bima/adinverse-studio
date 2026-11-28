@@ -166,6 +166,23 @@ impl TeamService {
                 .iter()
                 .find(|o| o.role == Role::Orchestrator && o.state != MemberState::Retired)
                 .map(|o| o.pane.clone()),
+            mode: match team.mode {
+                TeamMode::Manual => "manual",
+                TeamMode::FullAuto => "fullAuto",
+            }
+            .to_string(),
+            paused: team.paused,
+            auto: team.auto.as_ref().filter(|_| team.mode == TeamMode::FullAuto).map(|a| {
+                serde_json::json!({
+                    "scope": a.scope.word(),
+                    "source": a.source,
+                    "allow": a.policy.allow,
+                    "makefile": a.policy.makefile,
+                    "targets": a.policy.targets,
+                    "qa_check_min": a.qa_check_min,
+                    "items_path": null,
+                })
+            }),
         })
     }
 
