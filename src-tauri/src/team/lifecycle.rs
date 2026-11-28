@@ -667,6 +667,9 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn overlapping_retires_notify_and_close_once() {
         let f = reported().await;
+        // The report prompt holds the senior back for a moment; let the hold lapse so the
+        // auto retire note is typed at once instead of queued.
+        set_now(&f, 1000 + AUTO_RETIRE_MS);
         let (a, b) = tokio::join!(
             f.svc.retire("kerja", "w9:p1", RetireWhy::Auto),
             f.svc.retire("kerja", "w9:p1", RetireWhy::Auto)
