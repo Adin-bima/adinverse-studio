@@ -91,6 +91,8 @@
 	import { gateUsage } from '../lib/gates';
 	import QuotaList from './QuotaList.svelte';
 	import StudioRoster from './StudioRoster.svelte';
+	import ApprovalList from './ApprovalList.svelte';
+	import { approvals } from '../lib/approvals-store';
 	import AgentList from './AgentList.svelte';
 	import FavoritesList from './FavoritesList.svelte';
 	import SpaceGroup from './SpaceGroup.svelte';
@@ -241,6 +243,11 @@
 	const BRANCH_TIMEOUT_MS = 2000;
 
 	const branchTimers = new Set<ReturnType<typeof setTimeout>>();
+	function focusApprovalPane(sess: string, paneId: string) {
+		const p = $views[sess]?.panes.find((x) => x.id === paneId);
+		if (p) jumpToAgent({ session: sess, workspaceId: p.workspaceId, paneId });
+	}
+
 	onDestroy(() => {
 		branchRefresh.cancel();
 		branchTimers.forEach(clearTimeout);
@@ -1185,6 +1192,9 @@
 		{/if}
 
 		<AgentList title="Agent butuh kamu" status="blocked" rows={$activeBlockedAgents} onPick={jumpToAgent} showSession={false} others={otherBlocked} othersLabel="{sum(otherBlocked)} butuh kamu di sesi lain" />
+		{#if $approvals.length > 0}
+			<ApprovalList entries={$approvals} compact onFocusPane={focusApprovalPane} />
+		{/if}
 		{#if studio}<QuotaList rows={quotaRows($gateUsage)} />{/if}
 		<AgentList title="Sedang jalan" status="working" rows={$activeWorkingAgents} onPick={jumpToAgent} showSession={false} others={otherWorking} othersLabel="{sum(otherWorking)} jalan di sesi lain" />
 

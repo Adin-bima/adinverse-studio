@@ -3,7 +3,7 @@ import { spaceDescription } from './describe';
 import { isLayoutNode, PRESETS } from './layouts';
 import { spaceName } from './sidebar';
 import type { SessionView } from './types';
-import type { SavedLayout } from './api';
+import type { SavedLayout, Team } from './api';
 
 export type PaletteItem = {
 	id: string;
@@ -168,4 +168,32 @@ export function rankItems(items: PaletteItem[], query: string, limit = 50): Pale
 	});
 	scored.sort((a, b) => b.s - a.s || KIND_RANK[a.item.kind] - KIND_RANK[b.item.kind] || a.i - b.i);
 	return scored.slice(0, limit).map((x) => x.item);
+}
+
+export type TeamAutoHandlers = {
+	openApprovals: () => void;
+	openMode: (session: string, name: string) => void;
+	setManual: (session: string, name: string) => void;
+	pause: (session: string, name: string) => void;
+	resume: (session: string, name: string) => void;
+};
+
+/** Approval list, mode and pause actions for the live teams of `session`; `pending` counts open approvals. */
+export function teamAutoItems(teams: Team[], session: string | null, pending: number, h: TeamAutoHandlers): PaletteItem[] {
+	const live = session ? teams.filter((t) => t.session === session && !t.closed) : [];
+	if (!session || (live.length === 0 && pending === 0)) return [];
+	const out = [actionItem('approvals', `Approval tim (${pending})…`, h.openApprovals)];
+	for (const t of live) {
+		out.push(
+			t.mode === 'fullAuto'
+				? actionItem(`teamMode:${session}/${t.name}`, `Mode tim ${t.name}: Manual`, () => h.setManual(session, t.name))
+				: actionItem(`teamMode:${session}/${t.name}`, `Mode tim ${t.name}: Full auto…`, () => h.openMode(session, t.name))
+		);
+		out.push(
+			t.paused
+				? actionItem(`teamResume:${session}/${t.name}`, `Lanjutkan tim ${t.name}`, () => h.resume(session, t.name))
+				: actionItem(`teamPause:${session}/${t.name}`, `Jeda tim ${t.name}`, () => h.pause(session, t.name))
+		);
+	}
+	return out;
 }

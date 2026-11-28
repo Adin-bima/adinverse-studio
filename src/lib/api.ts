@@ -237,6 +237,8 @@ export type TeamSettings = {
 	projectConfigDirs: Record<string, string>;
 	/** Sparse: a field not listed runs as a pane. */
 	assistantModes: Record<string, AssistantMode>;
+	/** Targets a full-auto team may run without asking, keyed by main checkout path. */
+	autoAllow?: Record<string, string[]>;
 };
 export type ConfigDir = {
 	path: string;

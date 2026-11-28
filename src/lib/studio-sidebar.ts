@@ -38,8 +38,10 @@ export const STUDIO_FILTERS: { id: StudioFilter; label: string }[] = [
 	{ id: 'queued', label: 'Antre' }
 ];
 
-export function autoBadge(team: Team): string | null {
-	return team.mode === 'fullAuto' ? 'AUTO' : null;
+export function autoBadge(team: Team): 'AUTO' | 'AUTO · jeda' | 'AUTO · selesai' | null {
+	if (team.mode !== 'fullAuto') return null;
+	if (team.auto?.finished) return 'AUTO · selesai';
+	return team.paused ? 'AUTO · jeda' : 'AUTO';
 }
 
 /** Orchestrator, then each senior followed by its assistants; orphan assistants last. */

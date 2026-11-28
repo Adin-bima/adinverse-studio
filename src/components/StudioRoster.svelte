@@ -14,6 +14,7 @@
 	import { toast } from '../lib/toast';
 	import type { SessionView } from '../lib/types';
 	import TeamGroup from './TeamGroup.svelte';
+	import TeamModeDialog from './TeamModeDialog.svelte';
 
 	let {
 		session,
@@ -34,6 +35,7 @@
 	} = $props();
 
 	let now = $state(Date.now());
+	let modeTeam = $state<api.Team | null>(null);
 	onMount(() => {
 		const t = setInterval(() => (now = Date.now()), 60_000);
 		let off = false;
@@ -117,9 +119,17 @@
 	}
 
 	function menuAt(g: StudioGroup, at: { x: number; y: number }) {
-		const model = teamMenu({ collapsed: collapsedKeys.has(g.key), name: g.name });
+		const team = $teams.find((t) => t.session === g.session && t.name === g.name);
+		const model = teamMenu({ collapsed: collapsedKeys.has(g.key), name: g.name, mode: team?.mode ?? 'manual', paused: team?.paused === true });
 		openMenu(model, at, async (id) => {
 			if (id === 'toggle') toggleCollapsed(session, g.key);
+			else if (id === 'mode' && team) {
+				if (team.mode === 'manual') modeTeam = team;
+				else await api.teamSetMode(team.session, team.name, 'manual', null).catch((e) => toast(api.errorText(e)));
+			} else if (id === 'pause' && team) {
+				const call = team.paused ? api.teamResume : api.teamPause;
+				await call(team.session, team.name).catch((e) => toast(api.errorText(e)));
+			}
 			else if (id === 'closeTeam') {
 				const ok = await askConfirm({
 					title: `Tutup tim ${g.name}?`,
@@ -170,6 +180,9 @@
 		Tim
 	</button>
 </div>
+{#if modeTeam}
+	<TeamModeDialog team={modeTeam} onClose={() => (modeTeam = null)} />
+{/if}
 </div>
 
 <style>

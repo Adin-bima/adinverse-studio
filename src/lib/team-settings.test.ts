@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { InstallReport, PersonaRow, PresetValues, TeamSettings, TeamSettingsView } from './api';
-import { applyPreset, fromTeamForm, personaRows, presetLabel, reportLines, toTeamForm } from './team-settings';
+import { applyPreset, fromTeamForm, personaRows, presetLabel, reportLines, toTeamForm, toggleAllow } from './team-settings';
 
 const settings: TeamSettings = {
 	version: 1,
@@ -19,7 +19,8 @@ const settings: TeamSettings = {
 	],
 	projectFiles: { '/r/app': '/r/app/STUDIO.md' },
 	projectConfigDirs: { '/r/app': '/h/.claude-kerja' },
-	assistantModes: { fe: 'subagent' }
+	assistantModes: { fe: 'subagent' },
+	autoAllow: {}
 };
 
 const preset = (over: Partial<PresetValues>): PresetValues => ({
@@ -95,7 +96,7 @@ describe('toTeamForm / fromTeamForm', () => {
 
 	it('drops project rows without a repo and requires absolute paths', () => {
 		const f = toTeamForm(view);
-		f.projects.push({ repo: '  ', file: '/x/STUDIO.md', configDir: '' });
+		f.projects.push({ repo: '  ', file: '/x/STUDIO.md', configDir: '', allow: [] });
 		const ok = fromTeamForm(f, settings);
 		expect(ok.ok && ok.settings.projectFiles).toEqual(settings.projectFiles);
 		f.projects[0].file = 'STUDIO.md';
@@ -188,5 +189,27 @@ describe('personaRows', () => {
 			['senior-qa', false],
 			['qa-assistant', true]
 		]);
+	});
+});
+
+describe('autoAllow', () => {
+	it('roundtrip', () => {
+		const base = { ...settings, autoAllow: { '/r/app': ['push', 'pr'] } };
+		const f = toTeamForm({ ...view, settings: base });
+		expect(f.projects.find((p) => p.repo === '/r/app')?.allow).toEqual(['push', 'pr']);
+		const r = fromTeamForm(f, base);
+		expect(r.ok && r.settings.autoAllow).toEqual({ '/r/app': ['push', 'pr'] });
+	});
+
+	it('toggle_merge_release_confirms', () => {
+		const f = toTeamForm(view);
+		const on = toggleAllow(f, '/r/app', 'merge-release', true);
+		expect(on.confirm).toBe('merge-release menggabungkan ke branch rilis tanpa kamu. Izinkan?');
+		expect(on.form.projects[0].allow).toContain('merge-release');
+		const push = toggleAllow(f, '/r/app', 'push', true);
+		expect(push.confirm).toBeUndefined();
+		expect(toggleAllow(push.form, '/r/app', 'push', true).form.projects[0].allow).toEqual(['push']);
+		expect(toggleAllow(push.form, '/r/app', 'push', false).form.projects[0].allow).toEqual([]);
+		expect(toggleAllow(f, '/r/app', 'merge-release', false).confirm).toBeUndefined();
 	});
 });

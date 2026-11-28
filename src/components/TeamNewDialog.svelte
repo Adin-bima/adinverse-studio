@@ -9,6 +9,8 @@
 		validateTeamNew,
 		type TeamNewForm
 	} from '../lib/team-new';
+	import { allowWarnings, scopeFromForm, type ScopeForm } from '../lib/team-auto';
+	import ScopeFields from './ScopeFields.svelte';
 
 	let { session, cwd, onClose }: { session: string; cwd: string; onClose: () => void } = $props();
 
@@ -20,6 +22,21 @@
 	let seniors = $state<string[]>([]);
 	let error = $state('');
 	let busy = $state(false);
+	let auto = $state(false);
+	let scope = $state<ScopeForm>({ kind: 'plans', source: '', qaCheckMin: '30' });
+	let check = $state.raw<api.AutoCheck | null>(null);
+	let checkError = $state('');
+
+	$effect(() => {
+		if (!auto) return;
+		checkError = '';
+		api.teamAutoCheck(cwd).then(
+			(c) => (check = c),
+			(e) => (checkError = api.errorText(e))
+		);
+	});
+	const blockers = $derived(auto ? (check ? check.blockers : [checkError || 'Memeriksa folder…']) : []);
+	const warnings = $derived(auto && check ? allowWarnings(check.allow, scope.kind) : []);
 
 	const form = $derived<TeamNewForm>({ kind, epicKey, seniors });
 	const choices = $derived(view ? seniorChoices(view) : []);
@@ -56,6 +73,15 @@
 			error = bad;
 			return;
 		}
+		let scopeReq: api.ScopeReq | null = null;
+		if (auto) {
+			const r = scopeFromForm(scope, kind, epicKey.trim());
+			if (!r.ok) {
+				error = r.error;
+				return;
+			}
+			scopeReq = r.scope;
+		}
 		busy = true;
 		error = '';
 		try {
@@ -64,7 +90,9 @@
 				epicKey: kind === 'epic' ? epicKey.trim() : null,
 				seniors,
 				session,
-				cwd
+				cwd,
+				mode: auto ? 'fullAuto' : 'manual',
+				scope: scopeReq
 			});
 			onClose();
 		} catch (err) {
@@ -98,6 +126,18 @@
 				<input bind:value={epicKey} autocomplete="off" spellcheck="false" />
 			</label>
 		{/if}
+		<fieldset class="kinds">
+			<legend>Mode</legend>
+			<label><input type="radio" name="{uid}-mode" checked={!auto} onchange={() => (auto = false)} /> Manual</label>
+			<label><input type="radio" name="{uid}-mode" checked={auto} onchange={() => (auto = true)} /> Full auto</label>
+		</fieldset>
+		{#if auto}
+			{#if blockers.length > 0}
+				<ul class="blockers" role="alert">{#each blockers as b (b)}<li>{b}</li>{/each}</ul>
+			{/if}
+			<ScopeFields bind:form={scope} teamKind={kind} name="{uid}-scope" />
+			{#each warnings as w (w)}<p class="warn">{w}</p>{/each}
+		{/if}
 		{#if choices.length}
 			<fieldset class="seniors">
 				<legend>Senior</legend>
@@ -120,7 +160,7 @@
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
 		<div class="actions">
 			<button type="button" class="ghost" onclick={onClose}>Batal</button>
-			<button type="submit" class="primary" disabled={busy || !enabled}>Buat tim</button>
+			<button type="submit" class="primary" disabled={busy || !enabled || blockers.length > 0}>Buat tim</button>
 		</div>
 	</form>
 </dialog>
@@ -181,6 +221,11 @@
 		background: var(--bg);
 		color: var(--text);
 		font: inherit;
+	}
+	.blockers {
+		margin: 0;
+		padding-left: 18px;
+		color: var(--danger);
 	}
 	.hint {
 		margin: 0;

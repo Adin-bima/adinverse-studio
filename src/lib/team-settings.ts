@@ -14,7 +14,7 @@ export type TeamForm = {
 	browser: string;
 	manualSeniors: boolean;
 	dirs: { path: string; label: string; selected: boolean; exists: boolean }[];
-	projects: { repo: string; file: string; configDir: string }[];
+	projects: { repo: string; file: string; configDir: string; allow: string[] }[];
 };
 
 export type TeamFormResult =
@@ -52,7 +52,13 @@ export function toTeamForm(v: TeamSettingsView): TeamForm {
 		dirs: v.configDirs.map((d) => ({ path: d.path, label: d.label, selected: d.selected, exists: d.exists })),
 		projects: Object.keys(s.projectFiles)
 			.concat(Object.keys(s.projectConfigDirs).filter((k) => !(k in s.projectFiles)))
-			.map((repo) => ({ repo, file: s.projectFiles[repo] ?? '', configDir: s.projectConfigDirs[repo] ?? '' }))
+			.concat(Object.keys(s.autoAllow ?? {}).filter((k) => !(k in s.projectFiles) && !(k in s.projectConfigDirs)))
+			.map((repo) => ({
+				repo,
+				file: s.projectFiles[repo] ?? '',
+				configDir: s.projectConfigDirs[repo] ?? '',
+				allow: [...(s.autoAllow?.[repo] ?? [])]
+			}))
 	};
 }
 
@@ -87,6 +93,7 @@ export function fromTeamForm(f: TeamForm, base: TeamSettings): TeamFormResult {
 
 	const projectFiles: Record<string, string> = {};
 	const projectConfigDirs: Record<string, string> = {};
+	const autoAllow: Record<string, string[]> = {};
 	for (const p of f.projects) {
 		const repo = p.repo.trim();
 		if (repo === '') continue;
@@ -95,6 +102,7 @@ export function fromTeamForm(f: TeamForm, base: TeamSettings): TeamFormResult {
 		if (![repo, file, dir].every((x) => x === '' || isAbsolute(x))) return { ok: false, error: 'Path project harus absolut' };
 		if (file !== '') projectFiles[repo] = file;
 		if (dir !== '') projectConfigDirs[repo] = dir;
+		if (p.allow.length > 0) autoAllow[repo] = [...new Set([...(autoAllow[repo] ?? []), ...p.allow])];
 	}
 
 	return {
@@ -112,9 +120,21 @@ export function fromTeamForm(f: TeamForm, base: TeamSettings): TeamFormResult {
 			manualSeniors: f.manualSeniors,
 			configDirs: f.dirs.map((d) => ({ path: d.path, selected: d.selected })),
 			projectFiles,
-			projectConfigDirs
+			projectConfigDirs,
+			autoAllow
 		}
 	};
+}
+
+/** Adds or removes one allowed target; turning on `merge-release` asks for confirmation first. */
+export function toggleAllow(f: TeamForm, repo: string, target: string, on: boolean): { form: TeamForm; confirm?: string } {
+	const projects = f.projects.map((p) => {
+		if (p.repo !== repo) return p;
+		const rest = p.allow.filter((a) => a !== target);
+		return { ...p, allow: on ? [...rest, target] : rest };
+	});
+	const confirm = on && target === 'merge-release' ? 'merge-release menggabungkan ke branch rilis tanpa kamu. Izinkan?' : undefined;
+	return { form: { ...f, projects }, confirm };
 }
 
 /** Copies the preset numbers; personas, dirs and projects stay as they are. */
