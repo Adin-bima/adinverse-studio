@@ -5,7 +5,8 @@
 	import { openInExternalEditor, revealInFileManager } from '../lib/api';
 	import { isMentionKey } from '../lib/mention';
 import { viewerContentMenu } from '../lib/menus';
-import { menuPoint, openMenu as openContextMenu } from '../lib/menu-store';
+import { askConfirm, menuPoint, openMenu as openContextMenu } from '../lib/menu-store';
+	import { canEdit, editKey, edits, endEdit, isDirtyKey, startEdit, viewFor } from '../lib/edit-session';
 	import { mentionRange } from '../lib/selection';
 	import { mentionDraft, sendPathToFocusedPane, type MentionDraft } from '../lib/send';
 	import { writeText } from '@tauri-apps/plugin-clipboard-manager';
@@ -39,7 +40,9 @@ import { menuPoint, openMenu as openContextMenu } from '../lib/menu-store';
 	}: { gi: number; group: ViewerGroup; focused: boolean; onTabDrag?: (ti: number, e: PointerEvent) => void } = $props();
 
 	const tab = $derived(group.tabs[group.active] ?? null);
-	const isMd = $derived(!!tab && (tab.mode === 'render' || tab.mode === 'source'));
+	const editingTab = $derived(!!tab && !!$edits[editKey(tab.root, tab.rel)]);
+	/** The Markdown view draws this tab; an edited Markdown tab is drawn by CodeView instead. */
+	const isMd = $derived(!!tab && viewFor(tab.mode, editingTab) === 'markdown');
 	const base = (rel: string) => rel.split('/').pop() ?? rel;
 	let picked = $state<[number, number] | null>(null);
 	let mdView = $state<ReturnType<typeof MarkdownView> | null>(null);
@@ -51,6 +54,33 @@ import { menuPoint, openMenu as openContextMenu } from '../lib/menu-store';
 		pointAtSelection: () => { x: number; y: number } | null;
 	} | null>(null);
 	let paneEl: HTMLDivElement | undefined = $state();
+	let editInfo = $state({ editable: false, prettier: false });
+	const dirtyTab = $derived(!!tab && isDirtyKey($edits, tab.root, tab.rel));
+
+	/** Asks before unsaved edits of `t` are thrown away; true when there are none or the user agrees. */
+	async function okToDiscard(t: { root: string; rel: string }): Promise<boolean> {
+		if (!isDirtyKey($edits, t.root, t.rel)) return true;
+		const ok = await askConfirm({
+			title: 'Buang perubahan?',
+			body: `${base(t.rel)} punya perubahan yang belum disimpan.`,
+			confirmLabel: 'Buang',
+			danger: true
+		});
+		return !!ok;
+	}
+
+	async function closeAt(ti: number) {
+		const t = group.tabs[ti];
+		if (!t || !(await okToDiscard(t))) return;
+		endEdit(editKey(t.root, t.rel));
+		const at = group.tabs.findIndex((x) => x.root === t.root && x.rel === t.rel);
+		if (at >= 0) viewer.update((s) => closeTab(s, gi as 0 | 1, at));
+	}
+
+	async function stopEditing() {
+		if (!tab || !(await okToDiscard(tab))) return;
+		endEdit(editKey(tab.root, tab.rel));
+	}
 	let menu = $state<{ x: number; y: number; ti: number } | null>(null);
 	let tabEls: Record<number, HTMLElement | undefined> = $state({});
 	let menuEl: HTMLDivElement | undefined = $state();
@@ -114,7 +144,7 @@ import { menuPoint, openMenu as openContextMenu } from '../lib/menu-store';
 				]
 			: []),
 		{ label: 'Reset zoom viewer', act: () => void zoomBy('viewer', 'reset') },
-		{ label: 'Tutup', act: (_r, _l, ti) => viewer.update((s) => closeTab(s, gi as 0 | 1, ti)) }
+		{ label: 'Tutup', act: (_r, _l, ti) => void closeAt(ti) }
 	]);
 
 	function menuKey(e: KeyboardEvent) {
@@ -189,7 +219,7 @@ import { menuPoint, openMenu as openContextMenu } from '../lib/menu-store';
 		const isTable = tab.mode === 'table';
 		const text = isTable ? '' : (mdView && isMd ? mdView.selectedText() : (codeView?.selectedText() ?? ''));
 		const canCopy = isTable ? !!tableView?.hasSelection() : text !== '';
-		const canSelectAll = !isTable && tab.mode !== 'render' && !!(isMd ? mdView : codeView) && tab.mode !== 'image' && tab.mode !== 'binary';
+		const canSelectAll = !isTable && !(isMd && tab.mode === 'render') && !!(isMd ? mdView : codeView) && tab.mode !== 'image' && tab.mode !== 'binary';
 		openContextMenu(viewerContentMenu(tab.rel, { canCopy, canSelectAll }), at, (id) => {
 			if (id === 'copy') {
 				if (isTable) void tableView?.copySelection();
@@ -232,13 +262,13 @@ import { menuPoint, openMenu as openContextMenu } from '../lib/menu-store';
 						onpointerdown={(e) => onTabDrag?.(ti, e)}
 						onclick={() => viewer.update((s) => activateTab(s, gi, ti))}
 					>
-						{base(t.rel)}
+						{base(t.rel)}{#if isDirtyKey($edits, t.root, t.rel)}<span class="dirty" aria-label="belum disimpan" title="Belum disimpan">●</span>{/if}
 					</button>
 					<button
 						class="vtab-close icon-btn"
 						aria-label="Tutup {t.rel}"
 						title="Tutup"
-						onclick={() => viewer.update((s) => closeTab(s, gi as 0 | 1, ti))}
+						onclick={() => void closeAt(ti)}
 					>
 						<HugeiconsIcon icon={Cancel01Icon} size={14} strokeWidth={1.8} />
 					</button>
@@ -258,7 +288,18 @@ import { menuPoint, openMenu as openContextMenu } from '../lib/menu-store';
 		{@const tabIdx = group.tabs.findIndex((x) => x.root === tab.root && x.rel === tab.rel)}
 		<div class="path-row">
 			<PathHeader title={base(tab.rel)} path={joinPath(tab.root, tab.rel)} />
-			{#if tab.mode === 'code' && isRawable(tab.rel)}
+			{#if canEdit(tab.mode, editInfo.editable)}
+				{#if editingTab}
+					{#if editInfo.prettier}
+						<button class="as-table" title="Format dengan Prettier project (Shift+Alt+F)" onclick={() => void codeView?.format()}>Format</button>
+					{/if}
+					<button class="as-table" class:primary={dirtyTab} title="Simpan (Ctrl+S)" onclick={() => void codeView?.save()}>Simpan</button>
+					<button class="as-table" onclick={() => void stopEditing()}>Selesai</button>
+				{:else}
+					<button class="as-table" title="Edit file ini" onclick={() => tab && startEdit(editKey(tab.root, tab.rel))}>Edit</button>
+				{/if}
+			{/if}
+			{#if tab.mode === 'code' && isRawable(tab.rel) && !editingTab}
 				<button class="as-table" onclick={() => tabIdx >= 0 && viewer.update((s) => setMode(s, gi, tabIdx, 'table'))}>
 					Lihat tabel
 				</button>
@@ -300,14 +341,16 @@ import { menuPoint, openMenu as openContextMenu } from '../lib/menu-store';
 					}}
 				/>
 			{:else}
+				{@const mdEdit = tab.mode === 'render' || tab.mode === 'source'}
 				<CodeView
 					bind:this={codeView}
 					root={tab.root}
 					rel={tab.rel}
-					scroll={tab.scroll}
+					scroll={mdEdit ? 0 : tab.scroll}
 					sent={tab.sent}
-					onScroll={(top) => ti >= 0 && viewer.update((s) => setScroll(s, gi, ti, top))}
+					onScroll={(top) => !mdEdit && ti >= 0 && viewer.update((s) => setScroll(s, gi, ti, top))}
 					onSelect={(r) => (picked = r)}
+					onEditInfo={(i) => (editInfo = i)}
 				/>
 			{/if}
 		{/key}
@@ -404,6 +447,16 @@ import { menuPoint, openMenu as openContextMenu } from '../lib/menu-store';
 	.path-row > :global(:first-child) {
 		flex: 1;
 		min-width: 0;
+	}
+	.dirty {
+		margin-left: 5px;
+		color: var(--warn);
+		font-size: 9px;
+		vertical-align: 1px;
+	}
+	.as-table.primary {
+		border-color: var(--working);
+		color: var(--text);
 	}
 	.as-table {
 		flex-shrink: 0;

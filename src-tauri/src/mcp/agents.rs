@@ -908,11 +908,20 @@ const DRAIN_GRACE: Duration = Duration::from_millis(300);
 /// rc file cannot stop it with SIGTTIN), and the whole group is killed once the child exits or
 /// times out, so a leftover job holding stdout cannot block the read. Output is collected
 /// through a channel with a deadline; reader threads are never joined.
-pub fn run_bounded(mut c: std::process::Command, timeout: Duration) -> Result<Captured, Bounded> {
-    use std::io::Read;
+pub fn run_bounded(c: std::process::Command, timeout: Duration) -> Result<Captured, Bounded> {
+    run_bounded_with_input(c, None, timeout)
+}
+
+/// `run_bounded` that writes `input` to the child's stdin (closed afterwards) instead of null.
+pub fn run_bounded_with_input(
+    mut c: std::process::Command,
+    input: Option<Vec<u8>>,
+    timeout: Duration,
+) -> Result<Captured, Bounded> {
+    use std::io::{Read, Write};
     use std::process::Stdio;
     use std::sync::mpsc;
-    c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    c.stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -932,6 +941,12 @@ pub fn run_bounded(mut c: std::process::Command, timeout: Duration) -> Result<Ca
         c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
     let mut child = c.spawn().map_err(Bounded::Spawn)?;
+    if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
+        // A thread, so a child that stops reading cannot block us past the deadline.
+        std::thread::spawn(move || {
+            let _ = stdin.write_all(&input);
+        });
+    }
     let (tx, rx) = mpsc::channel::<(u8, Vec<u8>)>();
     let pipes: [(u8, Option<Box<dyn Read + Send>>); 2] = [
         (0, child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>)),

@@ -59,7 +59,7 @@ export type SettingsSection = { id: 'tampilan' | 'umum' | 'agent' | 'memori'; ti
 export function settingsModel(linux: boolean): SettingsSection[] {
 	return [
 		{ id: 'tampilan', title: 'Tampilan', rows: ['ui-zoom', 'viewer-zoom', 'terminal-renderer', ...(linux ? ['smooth-scroll', 'render-mode'] : [])] },
-		{ id: 'umum', title: 'Umum', rows: ['autostart'] },
+		{ id: 'umum', title: 'Umum', rows: ['autostart', 'format-on-save'] },
 		{ id: 'agent', title: 'Agent & MCP', rows: ['mcp-install'] },
 		{ id: 'memori', title: 'Batas memori', rows: ['limits'] }
 	].filter((s) => s.rows.length > 0) as SettingsSection[];

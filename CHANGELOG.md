@@ -22,6 +22,8 @@ Semua perubahan penting pada Adinverse Studio dicatat di sini. Format mengikuti 
 - Mode Studio menampilkan daftar tim dengan status, badge, tugas, slot, akun, dan umur tiap anggota, plus tombol `+ Tim` dan menu tutup tim.
 - Bagian Kuota di sidebar Studio: slot `heavy`, `browser`, asisten, dan pool akun; yang penuh berwarna peringatan.
 - Animasi pesan antar pane di sidebar Studio, dengan fallback tanpa gerakan (chip yang memudar) saat OS meminta reduce motion atau mode Render CPU.
+- Edit file teks langsung di viewer: tombol "Edit" di baris path membuka editor dengan "Simpan" (`Ctrl+S`), "Format" lewat Prettier milik project (`Shift+Alt+F`), pengaturan "Format saat simpan", tanda ● untuk perubahan yang belum disimpan, banner kalau file berubah di disk, dan konfirmasi "Buang perubahan?" saat keluar atau menutup tab.
+- File Markdown juga bisa diedit: "Edit" di tampilan render maupun source membuka editor dengan syntax highlighting Markdown, lalu "Selesai" kembali ke tampilan sebelumnya dengan isi terbaru.
 
 ## [0.4.0-alpha.1] - 2026-11-27
 

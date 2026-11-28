@@ -138,7 +138,8 @@ export const defaultPrefs = (): Persisted => ({
 	viewerZoom: 1,
 	renderMode: 'default',
 	terminalRenderer: 'auto',
-	smoothScroll: false
+	smoothScroll: false,
+	formatOnSave: false
 });
 
 /** Everything saved in `state.json`, as last restored or updated. */
