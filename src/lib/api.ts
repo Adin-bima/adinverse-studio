@@ -62,6 +62,8 @@ export type Persisted = {
 	mentionFormat: 'path' | 'at';
 	/** Per session, sidebar group key to its sort mode; absent = herdr order. */
 	groupSort: Record<string, Record<string, string>>;
+	/** Per session, only the Studio sidebar mode is stored; absent = default. */
+	sidebarMode: Record<string, 'studio'>;
 	terminalMinimized: boolean;
 	viewerHidden: boolean;
 	/** Whole-window zoom factor, 0.5-2. */
@@ -444,4 +446,3 @@ export type TeamMessageEvent = {
 	task: string | null;
 	atMs: number;
 };
-export type SidebarMode = 'default' | 'studio';
