@@ -4,6 +4,8 @@ Semua perubahan penting pada Adinverse Studio dicatat di sini. Format mengikuti 
 
 ## [Unreleased]
 
+## [0.5.0-alpha.2] - 2026-11-28
+
 ### Ditambahkan
 - Tipe tim "Bebas" (bawaan di "Tim baru..."): tanpa kunci epic dan tanpa triage, semua senior aktif tercentang, nama tim bisa diisi sendiri (kosong menjadi `tim`, `tim-2`, ...).
 
