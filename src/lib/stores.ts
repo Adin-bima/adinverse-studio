@@ -3,6 +3,7 @@ import * as api from './api';
 import type { LiveStatus, Persisted, PtySize, SessionInfo } from './api';
 import { terminalMinimized, toggleHidden, viewerHiddenEff } from './panels';
 import { clampWidth } from './sidebar';
+import { withMode, type SidebarMode } from './studio-mode';
 import { parseGroupSort, withGroupSort, type SortMode } from './space-sort';
 import { toast } from './toast';
 import type { SessionView } from './types';
@@ -130,6 +131,7 @@ export const defaultPrefs = (): Persisted => ({
 	mentionIncludeLines: false,
 	mentionFormat: 'path',
 	groupSort: {},
+	sidebarMode: {},
 	terminalMinimized: false,
 	viewerHidden: false,
 	uiZoom: 1,
@@ -277,6 +279,11 @@ export function setShowIgnored(show: boolean) {
 /** Sidebar sort of one group (GUI view only); "herdr" removes the entry. */
 export function setGroupSort(session: string, key: string, mode: SortMode) {
 	updatePrefs({ groupSort: withGroupSort(parseGroupSort(get(prefs).groupSort), session, key, mode) });
+}
+
+/** Sidebar mode of one session; "default" removes the entry. */
+export function setSidebarMode(session: string, mode: SidebarMode) {
+	updatePrefs({ sidebarMode: withMode(get(prefs).sidebarMode ?? {}, session, mode) });
 }
 
 export function toggleCollapsed(session: string, key: string) {

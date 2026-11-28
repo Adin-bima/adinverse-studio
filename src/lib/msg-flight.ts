@@ -1,4 +1,5 @@
-import type { SidebarMode, TeamMessageEvent } from './api';
+import type { TeamMessageEvent } from './api';
+import type { SidebarMode } from './studio-mode';
 
 export const FLIGHT_MS = 500;
 export const LINGER_MS = 800;

@@ -7,6 +7,8 @@ pub const STATE_FILE: &str = "state.json";
 pub const MAX_SEEN: usize = 500;
 /// Cap on stored group sort entries (all sessions together).
 pub const MAX_GROUP_SORT: usize = 500;
+/// Cap on stored sidebar mode entries (one per session).
+pub const MAX_SIDEBAR_MODE: usize = 200;
 const MAX_COLOR: u8 = 7;
 
 /// Bad entries are skipped; a value of the wrong shape gives an empty map.
@@ -29,6 +31,17 @@ fn lenient_strings<'de, D: serde::Deserializer<'de>>(d: D) -> Result<HashMap<Str
         .into_iter()
         .flatten()
         .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+        .collect())
+}
+
+/// Only the value `"studio"` is kept; other entries are skipped, a value of the wrong shape gives an empty map.
+fn lenient_sidebar_mode<'de, D: serde::Deserializer<'de>>(d: D) -> Result<HashMap<String, String>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(v.as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(_, v)| v.as_str() == Some("studio"))
+        .map(|(k, _)| (k.clone(), "studio".to_string()))
         .collect())
 }
 
@@ -139,6 +152,17 @@ fn prune_group_sort(p: &Persisted) -> HashMap<String, HashMap<String, String>> {
     out
 }
 
+/// Keeps at most `MAX_SIDEBAR_MODE` entries: open and favorite sessions first, then by name.
+fn prune_sidebar_mode(p: &Persisted) -> HashMap<String, String> {
+    if p.sidebar_mode.len() <= MAX_SIDEBAR_MODE {
+        return p.sidebar_mode.clone();
+    }
+    let preferred: Vec<&String> = p.open_tabs.iter().chain(p.favorite_sessions.iter().map(|f| &f.name)).collect();
+    let mut names: Vec<&String> = p.sidebar_mode.keys().collect();
+    names.sort_by_key(|n| (!preferred.contains(n), n.as_str()));
+    names.into_iter().take(MAX_SIDEBAR_MODE).map(|n| (n.clone(), p.sidebar_mode[n].clone())).collect()
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Persisted {
@@ -187,6 +211,9 @@ pub struct Persisted {
     /// Sidebar sort per session and group key ("" = "Space lain"); absent = herdr order.
     #[serde(deserialize_with = "lenient_group_sort")]
     pub group_sort: HashMap<String, HashMap<String, String>>,
+    /// Sidebar mode per session; only `"studio"` is stored, absent = default.
+    #[serde(deserialize_with = "lenient_sidebar_mode")]
+    pub sidebar_mode: HashMap<String, String>,
     /// Terminal shrunk to a strip while a file is open in the viewer.
     #[serde(deserialize_with = "lenient_bool")]
     pub terminal_minimized: bool,
@@ -264,6 +291,7 @@ impl Default for Persisted {
             mention_include_lines: false,
             mention_format: "path".into(),
             group_sort: HashMap::new(),
+            sidebar_mode: HashMap::new(),
             terminal_minimized: false,
             viewer_hidden: false,
             ui_zoom: 1.0,
@@ -405,8 +433,14 @@ pub fn save(path: &Path, p: &Persisted) -> std::io::Result<()> {
     let pruned;
     let too_many_seen = p.seen.values().map(HashMap::len).sum::<usize>() > MAX_SEEN;
     let too_many_sorts = p.group_sort.values().map(HashMap::len).sum::<usize>() > MAX_GROUP_SORT;
-    let p = if too_many_seen || too_many_sorts {
-        pruned = Persisted { seen: prune_seen(p), group_sort: prune_group_sort(p), ..p.clone() };
+    let too_many_modes = p.sidebar_mode.len() > MAX_SIDEBAR_MODE;
+    let p = if too_many_seen || too_many_sorts || too_many_modes {
+        pruned = Persisted {
+            seen: prune_seen(p),
+            group_sort: prune_group_sort(p),
+            sidebar_mode: prune_sidebar_mode(p),
+            ..p.clone()
+        };
         &pruned
     } else {
         p
@@ -509,6 +543,7 @@ mod tests {
             mention_include_lines: true,
             mention_format: "at".into(),
             group_sort: HashMap::from([("s".into(), HashMap::from([("".into(), "name".into())]))]),
+            sidebar_mode: HashMap::from([("s".into(), "studio".into())]),
             terminal_minimized: true,
             viewer_hidden: true,
             ui_zoom: 1.25,
@@ -748,6 +783,23 @@ mod tests {
         assert_eq!(p.favorite_sessions.len(), 1);
         let p: Persisted = serde_json::from_str(r#"{"viewerSplit":"column","mentionFormat":"at","treeWidth":333}"#).unwrap();
         assert_eq!((p.viewer_split.as_str(), p.mention_format.as_str(), p.tree_width), ("column", "at", 333));
+    }
+
+    #[test]
+    fn sidebar_mode_is_lenient_and_pruned() {
+        let p: Persisted = serde_json::from_str(r#"{"sidebarMode":{"kerja":"studio","lain":"x","dua":3}}"#).unwrap();
+        assert_eq!(p.sidebar_mode, HashMap::from([("kerja".to_string(), "studio".to_string())]));
+        let p: Persisted = serde_json::from_str(r#"{"openTabs":["a"]}"#).unwrap();
+        assert!(p.sidebar_mode.is_empty());
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(STATE_FILE);
+        let mut p = Persisted::default();
+        p.open_tabs = vec!["s249".into()];
+        p.sidebar_mode = (0..250).map(|i| (format!("s{i}"), "studio".to_string())).collect();
+        save(&path, &p).unwrap();
+        let back = load(&path);
+        assert_eq!(back.sidebar_mode.len(), MAX_SIDEBAR_MODE);
+        assert!(back.sidebar_mode.contains_key("s249"));
     }
 
     #[test]
