@@ -129,6 +129,18 @@ impl TeamService {
         self.api.call(session, "agent.prompt", json!({ "target": item.to, "text": item.text })).await?;
         let now = (self.clock)();
         self.outbox.lock().unwrap_or_else(|p| p.into_inner()).held.insert((session.to_string(), item.to.clone()), now);
+        if item.direction == "tugas" {
+            let label = task_label(item.task.as_deref(), &item.body);
+            let to = item.to.as_str();
+            let saved = self.mutate(|f| {
+                if let Some((t, i)) = f.member_mut(session, to) {
+                    t.members[i].current_task = Some(label);
+                }
+            });
+            if let Err(e) = saved {
+                eprintln!("label tugas {to}: {e}");
+            }
+        }
         let team = self.lock().member(session, &item.to).map(|(t, _)| t.name.clone()).unwrap_or_default();
         let event = TeamMessageEvent {
             session: session.to_string(),
@@ -297,6 +309,7 @@ mod tests {
             created_ms: 0,
             reported_ms: None,
             report_path: None,
+            current_task: None,
         }
     }
 

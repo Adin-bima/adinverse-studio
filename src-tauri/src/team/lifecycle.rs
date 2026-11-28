@@ -350,6 +350,18 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn laporan_keeps_current_task() {
+        let f = team_with_assistant().await;
+        f.svc.mutate(|file| file.teams[0].members.iter_mut().find(|m| m.pane == "w1:p2").unwrap().current_task = Some("fe-1 · lama".into())).unwrap();
+        f.panes.set("kerja", &[("w1:p2", AgentStatus::Idle)]);
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        let file = write_report(&f, "laporan.md");
+        f.svc.handle(holder("w9:p1"), report("selesai", "beres", &file), &out).await.unwrap();
+        let senior = f.svc.view().teams[0].members.iter().find(|m| m.pane == "w1:p2").cloned().unwrap();
+        assert_eq!(senior.current_task.as_deref(), Some("fe-1 · lama"));
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn report_validation() {
         let f = team_with_assistant().await;
         let (out, _r, _c) = ReplySink::test_pair(1);

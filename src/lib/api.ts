@@ -298,6 +298,7 @@ export type Member = {
 	reportPath: string | null;
 	currentTask?: string | null;
 };
+export type TeamMode = 'manual' | 'fullAuto';
 export type Team = {
 	name: string;
 	kind: TeamKind;
@@ -327,6 +328,19 @@ export const teamCreate = (req: NewTeam) => invoke<Team>('team_create', { req })
 export const teamClose = (session: string, name: string) => invoke<null>('team_close', { session, name });
 export const onTeams = (cb: (v: { teams: Team[] }) => void): Promise<UnlistenFn> =>
 	listen<{ teams: Team[] }>('teams-changed', (e) => cb(e.payload));
+
+/** `from` and `to` are pane ids; `from` is `studio` for a message from Studio itself. */
+export type TeamMessageEvent = {
+	session: string;
+	team: string;
+	from: string;
+	to: string;
+	direction: 'tugas' | 'laporan' | 'pesan';
+	task: string | null;
+	atMs: number;
+};
+export const onTeamMessage = (cb: (e: TeamMessageEvent) => void): Promise<UnlistenFn> =>
+	listen<TeamMessageEvent>('team-message', (e) => cb(e.payload));
 
 export const teamSettingsGet = () => invoke<TeamSettingsView>('team_settings_get');
 export const teamSettingsSave = (settings: TeamSettings, heavySlots: number, browserSlots: number) =>
@@ -434,15 +448,3 @@ export async function openExternal(url: string) {
 /** Clipboard as the terminal paste sees it; a screenshot is saved as a PNG and given by path. */
 export const clipboardPasteSnapshot = () =>
 	invoke<{ files: string[]; text: string | null; image: string | null }>('clipboard_paste_snapshot');
-
-// Tipe sementara untuk sidebar Studio; disatukan saat merge
-export type TeamMode = 'manual' | 'fullAuto';
-export type TeamMessageEvent = {
-	session: string;
-	team: string;
-	from: string;
-	to: string;
-	direction: 'tugas' | 'laporan' | 'pesan';
-	task: string | null;
-	atMs: number;
-};

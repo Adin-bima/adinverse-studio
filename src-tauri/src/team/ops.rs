@@ -148,6 +148,7 @@ impl TeamService {
             created_ms: (self.clock)(),
             reported_ms: None,
             report_path: None,
+            current_task: None,
         };
         let name = team.name.clone();
         let added = self.mutate(|f| match f.teams.iter_mut().find(|t| !t.closed && t.session == session && t.name == name) {
@@ -407,6 +408,7 @@ impl TeamService {
             created_ms: (self.clock)(),
             reported_ms: None,
             report_path: None,
+            current_task: None,
         };
         let team_name = team.name.clone();
         let added = self.mutate(|f| match f.teams.iter_mut().find(|t| !t.closed && t.session == session && t.name == team_name) {
@@ -982,6 +984,57 @@ mod tests {
         assert_eq!(prompts(&f), ["[studio from=w1:p1 persona=orchestrator task=-] satu", "[studio from=w1:p1 persona=orchestrator task=-] dua"]);
         let sent = f.events.0.lock().unwrap().iter().filter(|(e, _)| e == EV_TEAM_MESSAGE).count();
         assert_eq!(sent, 2);
+    }
+
+    fn senior_task(f: &crate::team::service::tests::Fx) -> Option<String> {
+        f.svc.view().teams[0].members.iter().find(|m| m.pane == "w1:p2").unwrap().current_task.clone()
+    }
+
+    #[tokio::test]
+    async fn tugas_sets_current_task() {
+        let f = fx();
+        fe_team(&f).await;
+        statuses(&f, AgentStatus::Idle);
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        f.svc.handle(holder("w1:p1"), say("w1:p2", "bagi tugas toko"), &out).await.unwrap();
+        assert_eq!(senior_task(&f).as_deref(), Some("bagi tugas toko"));
+        let events = f.events.0.lock().unwrap().clone();
+        let ev = events.iter().find(|(e, _)| e == EV_TEAM_MESSAGE).expect("team-message event");
+        assert_eq!(ev.1["task"], serde_json::Value::Null);
+        assert_eq!(ev.1["direction"], "tugas");
+        assert_eq!(ev.1["from"], "w1:p1");
+        assert_eq!(ev.1["to"], "w1:p2");
+        assert!(events.iter().any(|(e, _)| e == crate::team::model::EV_TEAMS));
+    }
+
+    #[tokio::test]
+    async fn studio_message_event_is_from_studio_and_keeps_label() {
+        let f = fx();
+        fe_team(&f).await;
+        statuses(&f, AgentStatus::Idle);
+        f.svc.send_studio("kerja", "w1:p2", None, "catatan").await;
+        let events = f.events.0.lock().unwrap().clone();
+        let ev = events.iter().find(|(e, _)| e == EV_TEAM_MESSAGE).expect("team-message event");
+        assert_eq!(ev.1["from"], "studio");
+        assert_eq!(ev.1["to"], "w1:p2");
+        assert_eq!(ev.1["direction"], "pesan");
+        assert_eq!(senior_task(&f), None);
+    }
+
+    #[tokio::test]
+    async fn queued_tugas_sets_label_on_delivery() {
+        let f = fx();
+        fe_team(&f).await;
+        statuses(&f, AgentStatus::Working);
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        let v = f.svc.handle(holder("w1:p1"), say("w1:p2", "bagi tugas toko"), &out).await.unwrap();
+        assert_eq!(v["queued"], true);
+        assert_eq!(senior_task(&f), None);
+        f.svc.deliver_ready().await;
+        assert_eq!(senior_task(&f), None);
+        statuses(&f, AgentStatus::Idle);
+        f.svc.deliver_ready().await;
+        assert_eq!(senior_task(&f).as_deref(), Some("bagi tugas toko"));
     }
 
     #[tokio::test]

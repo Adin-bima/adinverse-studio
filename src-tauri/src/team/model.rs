@@ -71,6 +71,8 @@ pub struct Member {
     pub created_ms: u64,
     pub reported_ms: Option<u64>,
     pub report_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_task: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -207,6 +209,22 @@ pub fn envelope(from: &str, persona: &str, task: Option<&str>, body: &str) -> St
     )
 }
 
+/// Short label of a task message: first non-empty line of `body`, trimmed, cut at 60
+/// characters (plus `…`); prefixed with `<task> · ` when there is a task id.
+pub fn task_label(task: Option<&str>, body: &str) -> String {
+    const MAX: usize = 60;
+    let line = body.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+    let line = if line.chars().count() > MAX {
+        format!("{}…", line.chars().take(MAX).collect::<String>())
+    } else {
+        line.to_string()
+    };
+    match task {
+        Some(t) => format!("{t} · {line}"),
+        None => line,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TeamMessageEvent {
@@ -240,6 +258,7 @@ mod tests {
             created_ms: 0,
             reported_ms: None,
             report_path: None,
+            current_task: None,
         }
     }
 
@@ -371,5 +390,27 @@ mod tests {
         assert_eq!(t.mode, TeamMode::Manual);
         assert_eq!(t.name, "epic-toko");
         assert_eq!(t.next_task, 2);
+    }
+
+    #[test]
+    fn task_label_cuts_first_line() {
+        assert_eq!(task_label(Some("fe-1"), "\n  kerjakan form validasi\nbaris dua"), "fe-1 · kerjakan form validasi");
+        assert_eq!(task_label(None, "\n  kerjakan form validasi\nbaris dua"), "kerjakan form validasi");
+        let long = "a".repeat(70);
+        assert_eq!(task_label(None, &long), format!("{}…", "a".repeat(60)));
+        assert_eq!(task_label(None, &"a".repeat(60)), "a".repeat(60));
+    }
+
+    #[test]
+    fn old_teams_json_reads() {
+        let json = serde_json::json!({
+            "pane": "w1:p2", "workspaceId": "w1", "persona": "senior-fe", "role": "senior",
+            "field": null, "parent": null, "taskId": null, "title": null, "cwd": "/tmp/x",
+            "branch": null, "state": "working", "leaseIds": [], "createdMs": 0,
+            "reportedMs": null, "reportPath": null
+        });
+        let m: Member = serde_json::from_value(json).unwrap();
+        assert_eq!(m.current_task, None);
+        assert!(serde_json::to_value(&m).unwrap().get("currentTask").is_none());
     }
 }
