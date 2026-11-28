@@ -3,6 +3,7 @@
 	import { ArrowDown01Icon, ArrowRight01Icon } from '@hugeicons/core-free-icons';
 	import { menuPoint } from '../lib/menu-store';
 	import type { StudioGroup, StudioRow } from '../lib/studio-sidebar';
+	import { FLIGHT_MS, type Flight } from '../lib/msg-flight';
 	import TeamItem from './TeamItem.svelte';
 
 	let {
@@ -11,7 +12,10 @@
 		activePane,
 		onToggle,
 		onMenu,
-		onPick
+		onPick,
+		flights,
+		marks,
+		chips
 	}: {
 		group: StudioGroup;
 		collapsed: boolean;
@@ -19,7 +23,21 @@
 		onToggle: (key: string) => void;
 		onMenu: (g: StudioGroup, at: { x: number; y: number }) => void;
 		onPick: (row: StudioRow) => void;
+		/** Flights of this team in their fly phase. */
+		flights: Flight[];
+		marks: Map<string, 'from' | 'to'>;
+		chips: Map<string, string>;
 	} = $props();
+
+	/** Starts at the sender row; one frame later moves to the receiver row (no loop). */
+	function fly(node: HTMLElement, f: Flight) {
+		node.style.transform = `translateY(${f.fromY}px)`;
+		const id = requestAnimationFrame(() => {
+			node.style.transition = `transform ${FLIGHT_MS}ms cubic-bezier(0.4, 0, 0.2, 1)`;
+			node.style.transform = `translateY(${f.toY}px)`;
+		});
+		return { destroy: () => cancelAnimationFrame(id) };
+	}
 
 	const listId = $derived(`team-group-${group.key.replace(/[^a-zA-Z0-9_-]/g, '_')}`);
 </script>
@@ -42,12 +60,15 @@
 			<span class="meta">{group.rows.length} anggota{collapsed ? ' · tertutup' : ''}</span>
 		</button>
 	</div>
-	<ul class="items" id={listId} aria-label={group.name} style="position: relative">
+	<ul class="items" id={listId} aria-label={group.name} data-team={group.name} style="position: relative">
 		{#if !collapsed}
 			{#each group.rows as row (row.pane)}
-				<TeamItem {row} active={row.pane === activePane} msgMark={null} chip={null} {onPick} />
+				<TeamItem {row} active={row.pane === activePane} msgMark={marks.get(row.pane) ?? null} chip={chips.get(row.pane) ?? null} {onPick} />
 			{/each}
 		{/if}
+		{#each flights as f (f.id)}
+			<span class="msg-dot" aria-hidden="true" use:fly={f}></span>
+		{/each}
 	</ul>
 </li>
 
@@ -112,5 +133,23 @@
 	}
 	.items:empty {
 		display: none;
+	}
+	.msg-dot {
+		position: absolute;
+		right: 6px;
+		top: 0;
+		width: 9px;
+		height: 9px;
+		margin-top: -4px;
+		border-radius: 50%;
+		background: var(--msg);
+		box-shadow: 0 0 0 3px var(--msg-faded);
+		pointer-events: none;
+		z-index: 2;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.msg-dot {
+			display: none;
+		}
 	}
 </style>

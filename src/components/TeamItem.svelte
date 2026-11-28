@@ -39,13 +39,13 @@
 				<span class="name" class:strong={!row.nested}>{row.name}</span>
 				{#if row.auto}<span class="auto-tag">AUTO</span>{/if}
 				{#if row.badge}<span class="badge" style:color={BADGE[row.badge]}>{row.badge}</span>{/if}
+				{#if chip}<span class="msg-chip">{chip}</span>{/if}
 			</span>
 			<span class="desc">{row.desc}</span>
 			<span class="meta">{row.meta}</span>
 		</span>
 		<span class="sr-only">, {row.marker.text}</span>
 	</button>
-	{#if chip}<span class="chip" aria-hidden="true">{chip}</span>{/if}
 </li>
 
 <style>
@@ -133,18 +133,26 @@
 		font-size: 11px;
 		overflow-wrap: anywhere;
 	}
-	.chip {
-		position: absolute;
-		top: 4px;
-		right: 4px;
+	.msg-chip {
 		color: var(--msg);
 		font-family: var(--mono);
 		font-size: 11px;
-		pointer-events: none;
+		animation: msg-chip-fade 2s forwards;
 	}
-	.member.from,
+	@keyframes msg-chip-fade {
+		from {
+			opacity: 1;
+		}
+		to {
+			opacity: 0;
+		}
+	}
+	.member.from {
+		outline: 1.5px dashed var(--msg-faded);
+		outline-offset: -3px;
+	}
 	.member.to {
-		outline: 1px dashed var(--msg);
-		outline-offset: -1px;
+		outline: 1.5px dashed var(--msg);
+		outline-offset: -3px;
 	}
 </style>

@@ -3,6 +3,7 @@ import type { TeamMessageEvent } from './api';
 import {
 	MAX_FLIGHTS,
 	arrowFor,
+	rowsFromLayout,
 	chipsOf,
 	motionMode,
 	planFlight,
@@ -125,5 +126,16 @@ describe('rowMarks and chipsOf', () => {
 			fly(flight(2, 'A', 'C', 'y'), 'chip')
 		]);
 		expect(latest.get('A')).toBe('↓ y');
+	});
+});
+
+describe('rows_from_layout', () => {
+	it('centre and order', () => {
+		const m = rowsFromLayout([
+			{ pane: 'a', top: 0, height: 56, name: 'Orkestrator' },
+			{ pane: 'b', top: 56, height: 40, name: 'Senior FE' }
+		]);
+		expect(m.get('a')).toEqual({ y: 28, index: 0, name: 'Orkestrator' });
+		expect(m.get('b')).toEqual({ y: 76, index: 1, name: 'Senior FE' });
 	});
 });

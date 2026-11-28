@@ -85,3 +85,10 @@ export function chipsOf(flights: Live[]): Map<string, string> {
 	for (const { flight } of chips) out.set(flight.from, `${flight.arrow} ${flight.toName}`);
 	return out;
 }
+
+/** Row positions from measured DOM boxes (`offsetTop`, `offsetHeight`), in DOM order. */
+export function rowsFromLayout(
+	items: { pane: string; top: number; height: number; name: string }[]
+): Map<string, RowPos> {
+	return new Map(items.map((it, index) => [it.pane, { y: it.top + it.height / 2, index, name: it.name }]));
+}
