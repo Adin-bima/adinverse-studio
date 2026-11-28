@@ -216,7 +216,7 @@ struct Validator {
     front: Frontmatter,
 }
 
-fn is_name(s: &str, max: usize, extra: &[char]) -> bool {
+pub(crate) fn is_name(s: &str, max: usize, extra: &[char]) -> bool {
     let mut chars = s.chars();
     let first_ok = chars.next().is_some_and(|c| c.is_ascii_lowercase());
     first_ok

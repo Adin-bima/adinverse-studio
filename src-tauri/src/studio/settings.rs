@@ -66,6 +66,8 @@ pub struct TeamSettings {
     pub project_files: BTreeMap<String, String>,
     /// Keyed by main checkout path.
     pub project_config_dirs: BTreeMap<String, String>,
+    /// Targets allowed without a click in full auto. Keyed by main checkout path (`repo_key`).
+    pub auto_allow: BTreeMap<String, Vec<String>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -167,6 +169,13 @@ impl TeamSettings {
             }
             if !s.model.is_empty() && !MODELS.contains(&s.model.as_str()) {
                 return Err(format!("Model {} tidak dikenal", s.model));
+            }
+        }
+        for targets in self.auto_allow.values() {
+            for t in targets {
+                if !crate::studio::project::is_name(t, 32, &['-']) {
+                    return Err(format!("Target {t} tidak valid"));
+                }
             }
         }
         Ok(())
@@ -376,6 +385,21 @@ mod tests {
         assert!(save(dir.path(), &TeamSettings { team_limit: 9, ..s }).is_err());
         std::fs::write(dir.path().join(TEAM_FILE), b"{nope").unwrap();
         assert_eq!(load(dir.path(), Some(15_667)), TeamSettings::default_for(Some(15_667)));
+    }
+
+    #[test]
+    fn auto_allow_roundtrip() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = kuat();
+        s.auto_allow.insert("/r".into(), vec!["push".into()]);
+        save(dir.path(), &s).unwrap();
+        assert_eq!(load(dir.path(), Some(15_667)), s);
+        s.auto_allow.insert("/r".into(), vec!["Push!".into()]);
+        assert_eq!(save(dir.path(), &s).unwrap_err(), "Target Push! tidak valid");
+        let mut v: serde_json::Value = serde_json::to_value(kuat()).unwrap();
+        v.as_object_mut().unwrap().remove("autoAllow");
+        std::fs::write(dir.path().join(TEAM_FILE), v.to_string()).unwrap();
+        assert!(load(dir.path(), Some(15_667)).auto_allow.is_empty());
     }
 
     #[test]

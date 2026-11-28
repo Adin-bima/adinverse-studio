@@ -72,8 +72,21 @@ pub fn normalize_project_keys(s: &mut TeamSettings) -> Result<(), String> {
     }
     let files = map(&s.project_files)?;
     let dirs = map(&s.project_config_dirs)?;
+    let mut allow: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+    for (k, v) in &s.auto_allow {
+        let p = Path::new(k.trim());
+        let key = if p.is_absolute() { repo_key(p) } else { None }
+            .ok_or_else(|| format!("{k} bukan repo git"))?;
+        let e = allow.entry(key).or_default();
+        for t in v {
+            if !e.contains(t) {
+                e.push(t.clone());
+            }
+        }
+    }
     s.project_files = files;
     s.project_config_dirs = dirs;
+    s.auto_allow = allow;
     Ok(())
 }
 
@@ -211,7 +224,11 @@ mod tests {
         let mut s = TeamSettings::default();
         s.project_files.insert(wt.join("sub").to_string_lossy().into_owned(), "/a/STUDIO.md".into());
         s.project_config_dirs.insert(format!("{}/", repo.join("pkg").display()), "/cfg/x".into());
+        s.auto_allow.insert(wt.to_string_lossy().into_owned(), vec!["push".into()]);
+        s.auto_allow.insert(repo.to_string_lossy().into_owned(), vec!["push".into(), "open-pr".into()]);
         normalize_project_keys(&mut s).unwrap();
+        assert_eq!(s.auto_allow.len(), 1);
+        assert_eq!(s.auto_allow[&key], vec!["push".to_string(), "open-pr".to_string()]);
         assert_eq!(s.project_files.keys().collect::<Vec<_>>(), vec![&key]);
         assert_eq!(s.project_files[&key], "/a/STUDIO.md");
         assert_eq!(s.project_config_dirs.keys().collect::<Vec<_>>(), vec![&key]);

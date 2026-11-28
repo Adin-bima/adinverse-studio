@@ -5,3 +5,4 @@ pub mod messages;
 pub mod ops;
 pub mod service;
 pub mod triage;
+pub mod auto;
