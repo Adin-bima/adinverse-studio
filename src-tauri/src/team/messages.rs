@@ -157,12 +157,25 @@ impl TeamService {
         Ok(())
     }
 
+    /// A team that is paused only takes messages from Studio.
+    fn is_paused(&self, session: &str, pane: &str) -> bool {
+        self.lock().member(session, pane).is_some_and(|(t, _)| t.paused)
+    }
+
     /// Sends now when nothing waits ahead and the recipient is `Idle`/`Done` and not just
-    /// sent one; otherwise queues. Caller holds `outbox_lock`.
+    /// sent one; otherwise queues. A paused recipient is sent only Studio's messages and
+    /// the agents' messages wait behind. Caller holds `outbox_lock`.
     pub(super) async fn push(&self, session: &str, item: Queued) -> Result<Value, String> {
         let key = (session.to_string(), item.to.clone());
-        let empty = self.outbox.lock().unwrap_or_else(|p| p.into_inner()).queues.get(&key).is_none_or(VecDeque::is_empty);
-        if empty && !self.is_held(&key) && matches!(self.pane_status(session, &item.to), AgentStatus::Idle | AgentStatus::Done) {
+        let paused = self.is_paused(session, &item.to);
+        let empty = self
+            .outbox
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .queues
+            .get(&key)
+            .is_none_or(|q| !q.iter().any(|i| !paused || i.from == "studio"));
+        if empty && !(paused && item.from != "studio") && !self.is_held(&key) && matches!(self.pane_status(session, &item.to), AgentStatus::Idle | AgentStatus::Done) {
             self.send_now(session, &item).await.map_err(|e| format!("gagal mengirim pesan: {e}"))?;
             return Ok(json!({ "delivered": true }));
         }
@@ -186,6 +199,9 @@ impl TeamService {
         };
         let target = resolve_target(&team, &sender.pane, to)?;
         let recipient = team.members.iter().find(|m| m.pane == target && is_live(m)).cloned().ok_or_else(|| format!("Penerima {to} tidak ada di tim ini"))?;
+        if direction(&team, &sender, &recipient) == "tugas" {
+            Self::guard_work(&team)?;
+        }
         // A note from the owning senior to a reported assistant is a rejection.
         let rejects = sender.role == Role::Senior
             && recipient.role == Role::Assistant
@@ -269,13 +285,18 @@ impl TeamService {
             if !matches!(status, AgentStatus::Idle | AgentStatus::Done) || self.is_held(&key) {
                 continue;
             }
-            let head = self.outbox.lock().unwrap_or_else(|p| p.into_inner()).queues.get(&key).and_then(|q| q.front().cloned());
-            let Some(head) = head else { continue };
+            // A paused team is sent only Studio's messages; the rest stays queued.
+            let paused = self.is_paused(session, pane);
+            let head = self.outbox.lock().unwrap_or_else(|p| p.into_inner()).queues.get(&key).and_then(|q| {
+                let at = q.iter().position(|i| !paused || i.from == "studio")?;
+                Some((at, q[at].clone()))
+            });
+            let Some((at, head)) = head else { continue };
             match self.send_now(session, &head).await {
                 Ok(()) => {
                     let mut o = self.outbox.lock().unwrap_or_else(|p| p.into_inner());
                     if let Some(q) = o.queues.get_mut(&key) {
-                        q.pop_front();
+                        q.remove(at);
                         if q.is_empty() {
                             o.queues.remove(&key);
                         }

@@ -104,6 +104,7 @@ impl TeamService {
         if caller.role != Role::Orchestrator {
             return Err("Hanya orchestrator yang boleh membuat senior".into());
         }
+        Self::guard_work(&team)?;
         let def = persona(persona_id).filter(|p| p.role == Role::Senior).ok_or_else(|| format!("Persona {persona_id} bukan senior"))?;
         if !self.studio.get().persona_on(def.id) {
             return Err(format!("{} dimatikan di Pengaturan", def.label));
@@ -182,6 +183,12 @@ impl TeamService {
             }
         })?;
         started.map_err(|e| format!("{} gagal dijalankan: {e}", def.label))?;
+        if team.mode == TeamMode::FullAuto {
+            let m = self.lock().member(session, &pane).map(|(_, m)| m.clone());
+            if let Some(m) = m {
+                self.apply_auto_label(session, &team, &m).await;
+            }
+        }
         Ok(json!({ "pane": pane, "persona": def.id }))
     }
 
@@ -306,6 +313,7 @@ impl TeamService {
         out: &ReplySink,
     ) -> Result<Value, String> {
         let checked = self.check_assistant(holder, req)?;
+        Self::guard_work(&checked.team)?;
         // Read now, so a change in Settings applies to the next call.
         if self.studio.get().assistant_mode(&checked.field) == AssistantMode::Subagent {
             return self.subagent_call(checked).await;
@@ -469,6 +477,12 @@ impl TeamService {
         })?;
         if !working {
             return Err(self.undo_assistant(holder, &child, &ws, &[], false, "tim sudah ditutup".into()).await);
+        }
+        if team.mode == TeamMode::FullAuto {
+            let m = self.lock().member(session, &pane).map(|(_, m)| m.clone());
+            if let Some(m) = m {
+                self.apply_auto_label(session, &team, &m).await;
+            }
         }
         Ok(json!({ "spawned": true, "mode": "pane", "pane": pane, "task_id": id, "workspace_id": ws, "results_dir": results_dir }))
     }

@@ -13,7 +13,7 @@ pub enum ScopeKind {
 }
 
 impl ScopeKind {
-    fn word(self) -> &'static str {
+    pub(crate) fn word(self) -> &'static str {
         match self {
             Self::Plans => "plans",
             Self::Epic => "epic",
