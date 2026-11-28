@@ -770,6 +770,21 @@ pub async fn team_resume(t: Teams<'_>, session: String, name: String) -> Result<
     t.inner().clone().resume(&session, &name).await
 }
 
+#[tauri::command]
+pub fn approvals_list(t: Teams<'_>) -> Vec<crate::team::auto::approvals::ApprovalEntry> {
+    t.approvals()
+}
+
+#[tauri::command]
+pub async fn approval_decide(t: Teams<'_>, id: String, approve: bool, reason: Option<String>) -> Result<(), String> {
+    t.inner().clone().decide(&id, approve, reason).await
+}
+
+#[tauri::command]
+pub async fn approval_decide_team(t: Teams<'_>, session: String, team: String, approve: bool) -> Result<usize, String> {
+    t.inner().clone().decide_team(&session, &team, approve).await
+}
+
 /// Off the async runtime: reads STUDIO.md and the Makefile.
 #[tauri::command]
 pub async fn team_auto_check(t: Teams<'_>, cwd: String) -> Result<crate::team::auto::service::AutoCheck, String> {

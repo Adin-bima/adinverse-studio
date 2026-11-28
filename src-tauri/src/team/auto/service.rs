@@ -1,16 +1,20 @@
 //! Mode changes, pause/resume and the `[auto]` pane label of a team.
 
+use super::approvals::{ApprovalEntry, ApprovalKind, GRANT_TTL_MS, Grant, approval_id};
 use super::audit::{self, AuditLine};
-use super::policy::{AutoPolicy, full_auto_blockers, take_policy};
+use super::makecall::{command_for, validate_args};
+use super::policy::{AutoPolicy, MAX_MAKEFILE_BYTES, canon, full_auto_blockers, take_policy};
 use super::scope::{AutoRun, ScopeReq, allow_warnings, validate_scope};
+use crate::gate::lease::LeaseHolder;
 use crate::studio::layer::{load_layer, repo_key};
 use crate::studio::personas::persona;
 use crate::team::model::*;
 use crate::team::service::TeamService;
 use serde::Serialize;
-use serde_json::json;
-use std::path::Path;
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -267,6 +271,446 @@ impl TeamService {
     }
 }
 
+/// Event with the pending approvals of every live team.
+pub const EV_APPROVALS: &str = "approvals-changed";
+
+const MAX_SUMMARY_CHARS: usize = 500;
+
+/// What removing an approval entry found.
+enum Removal {
+    Removed,
+    Paused,
+    Gone,
+}
+
+impl TeamService {
+    /// Pending approvals of every live team.
+    pub fn approvals(&self) -> Vec<ApprovalEntry> {
+        self.lock().live().flat_map(|t| t.approvals.iter().cloned()).collect()
+    }
+
+    fn emit_approvals(&self) {
+        self.emitter.emit(EV_APPROVALS, json!({ "approvals": self.approvals() }));
+    }
+
+    /// The next `ap<n>`: above every number in the lists and every number handed out before.
+    fn alloc_approval_id(&self, f: &TeamsFile) -> String {
+        let max = f
+            .live()
+            .flat_map(|t| t.approvals.iter())
+            .filter_map(|a| a.id.strip_prefix("ap")?.parse::<u64>().ok())
+            .max()
+            .unwrap_or(0);
+        let mut cur = self.approval_seq.load(Ordering::SeqCst);
+        loop {
+            let next = cur.max(max) + 1;
+            match self.approval_seq.compare_exchange(cur, next, Ordering::SeqCst, Ordering::SeqCst) {
+                Ok(_) => return approval_id(next),
+                Err(seen) => cur = seen,
+            }
+        }
+    }
+
+    fn trail(&self, team: &Team, mut line: AuditLine) {
+        line.at = self.audit_at();
+        if let Err(e) = audit::append(Path::new(&team.results_dir), &line) {
+            eprintln!("jejak {}: {e}", team.name);
+        }
+    }
+
+    /// Targets a team may ask for: the snapshot when it has one, else the project layer now.
+    fn external_targets_of(&self, team: &Team) -> Vec<String> {
+        match &team.auto {
+            Some(a) => a.policy.targets.clone(),
+            None => load_layer(Path::new(&team.cwd), &self.studio.get()).map(|l| l.external_targets()).unwrap_or_default(),
+        }
+    }
+
+    /// Canonical path of the team Makefile: the snapshot's, or (Manual from the start) the
+    /// layer's now. A missing Makefile is the blocker text.
+    fn makefile_of(&self, team: &Team) -> Result<String, String> {
+        let path = match &team.auto {
+            Some(a) if !a.policy.makefile.is_empty() => PathBuf::from(&a.policy.makefile),
+            _ => {
+                let layer = load_layer(Path::new(&team.cwd), &self.studio.get()).ok_or("STUDIO.md tidak ditemukan untuk project ini")?;
+                canon(layer.makefile_path().ok_or("auto.makefile belum diisi di STUDIO.md")?)
+            }
+        };
+        if !path.is_file() {
+            return Err(format!("Makefile tim tidak ditemukan: {}", path.display()));
+        }
+        Ok(path.to_string_lossy().into_owned())
+    }
+
+    fn live_member(&self, h: &LeaseHolder) -> Option<(Team, Member)> {
+        let f = self.lock();
+        let (t, m) = f.member(&h.session, &h.pane)?;
+        (m.state != MemberState::Failed).then(|| (t.clone(), m.clone()))
+    }
+
+    /// `request_approval`: approved now (full auto, target allowed) or a pending entry the
+    /// user decides in the list. Never waits.
+    pub(crate) fn request_approval(&self, holder: &LeaseHolder, target: &str, summary: &str, args: Vec<String>) -> Result<Value, String> {
+        let (team, member) = self.live_member(holder).ok_or("pane ini bukan anggota tim Studio")?;
+        if let Err(reason) = Self::guard_work(&team) {
+            return Ok(json!({ "status": "rejected", "reason": reason }));
+        }
+        if !self.external_targets_of(&team).iter().any(|t| t == target) {
+            return Err(format!("Target {target} bukan tindakan keluar terdaftar"));
+        }
+        let summary = summary.trim();
+        let n = summary.chars().count();
+        if n == 0 || n > MAX_SUMMARY_CHARS {
+            return Err("Ringkasan 1 sampai 500 karakter".into());
+        }
+        validate_args(&args)?;
+        let makefile = self.makefile_of(&team)?;
+        let now = (self.clock)();
+        let allowed = team.mode == TeamMode::FullAuto && team.auto.as_ref().is_some_and(|a| a.policy.allow.iter().any(|t| t == target));
+        if allowed {
+            let id = self.alloc_approval_id(&self.lock());
+            self.grants.lock().unwrap_or_else(|p| p.into_inner()).issue(Grant {
+                id: id.clone(),
+                session: team.session.clone(),
+                team: team.name.clone(),
+                pane: holder.pane.clone(),
+                target: target.to_string(),
+                args: args.clone(),
+                by_user: false,
+                expires_ms: now + GRANT_TTL_MS,
+            });
+            self.trail(
+                &team,
+                AuditLine {
+                    pane: holder.pane.clone(),
+                    persona: member.persona.clone(),
+                    action: target.to_string(),
+                    args: args.clone(),
+                    summary: summary.to_string(),
+                    by: "auto".into(),
+                    result: "diizinkan".into(),
+                    approval: Some(id.clone()),
+                    ..AuditLine::default()
+                },
+            );
+            return Ok(json!({ "status": "approved", "id": id, "command": command_for(&makefile, target, &args), "expires_s": GRANT_TTL_MS / 1000 }));
+        }
+        let (session, name) = (team.session.clone(), team.name.clone());
+        let entry = |id: String| ApprovalEntry {
+            id,
+            session: session.clone(),
+            team: name.clone(),
+            pane: holder.pane.clone(),
+            persona: member.persona.clone(),
+            kind: ApprovalKind::Action,
+            target: Some(target.to_string()),
+            args: args.clone(),
+            summary: summary.to_string(),
+            item: None,
+            created_ms: now,
+        };
+        let (id, created) = self
+            .mutate(|f| {
+                let id = self.alloc_approval_id(f);
+                let t = f.teams.iter_mut().find(|t| !t.closed && t.session == session && t.name == name)?;
+                if let Some(same) = t.approvals.iter().find(|a| {
+                    a.kind == ApprovalKind::Action && a.pane == holder.pane && a.target.as_deref() == Some(target) && a.args == args
+                }) {
+                    return Some((same.id.clone(), false));
+                }
+                t.approvals.push(entry(id.clone()));
+                Some((id, true))
+            })?
+            .ok_or_else(|| format!("Tim {name} tidak ditemukan"))?;
+        if created {
+            self.notifier.alert(&format!("Butuh approval: {name}"), &format!("{target}: {summary}"));
+            self.emit_approvals();
+        }
+        Ok(json!({ "status": "pending", "id": id }))
+    }
+
+    /// Drops entry `id` of a team. With `unpaused`, a paused team keeps it.
+    fn remove_entry(&self, session: &str, name: &str, id: &str, unpaused: bool) -> Result<Removal, String> {
+        self.mutate(|f| {
+            let Some(t) = f.teams.iter_mut().find(|t| !t.closed && t.session == session && t.name == name) else {
+                return Removal::Gone;
+            };
+            if unpaused && t.paused {
+                return Removal::Paused;
+            }
+            let before = t.approvals.len();
+            t.approvals.retain(|a| a.id != id);
+            if t.approvals.len() < before { Removal::Removed } else { Removal::Gone }
+        })
+    }
+
+    /// The user's answer to an entry of the approval list. Only this click makes a grant for
+    /// a target outside the allow list; nothing an agent sends does.
+    pub async fn decide(self: &Arc<Self>, id: &str, approve: bool, reason: Option<String>) -> Result<(), String> {
+        let found = self.lock().live().find_map(|t| t.approvals.iter().find(|a| a.id == id).map(|a| (t.clone(), a.clone())));
+        let (team, entry) = found.ok_or_else(|| format!("Approval {id} tidak ditemukan"))?;
+        if approve && team.paused && entry.kind != ApprovalKind::Decision {
+            return Err(format!("Tim {} dijeda; lanjutkan dulu", team.name));
+        }
+        let result = match entry.kind {
+            ApprovalKind::Decision => return Err("Keputusan dijawab di pane orchestrator".into()),
+            ApprovalKind::Action => self.decide_action(&team, &entry, approve, reason).await,
+            ApprovalKind::MakefileChanged => self.decide_makefile(&team, &entry, approve).await,
+        };
+        if result.is_ok() {
+            self.emit_approvals();
+        }
+        result
+    }
+
+    async fn decide_action(self: &Arc<Self>, team: &Team, entry: &ApprovalEntry, approve: bool, reason: Option<String>) -> Result<(), String> {
+        let target = entry.target.clone().unwrap_or_default();
+        let mut line = AuditLine {
+            pane: entry.pane.clone(),
+            persona: entry.persona.clone(),
+            action: target.clone(),
+            args: entry.args.clone(),
+            summary: entry.summary.clone(),
+            by: "user".into(),
+            approval: Some(entry.id.clone()),
+            ..AuditLine::default()
+        };
+        if !approve {
+            match self.remove_entry(&entry.session, &entry.team, &entry.id, false)? {
+                Removal::Removed => {}
+                _ => return Err(format!("Approval {} tidak ditemukan", entry.id)),
+            }
+            let why = reason.map(|r| r.trim().to_string()).filter(|r| !r.is_empty());
+            let tail = why.as_ref().map(|r| format!(": {r}")).unwrap_or_default();
+            line.result = "ditolak".into();
+            line.note = why;
+            self.trail(team, line);
+            self.send_studio(&entry.session, &entry.pane, None, &format!("Approval {} untuk {target} ditolak oleh user{tail}.", entry.id)).await;
+            return Ok(());
+        }
+        let makefile = self.makefile_of(team)?;
+        let command = command_for(&makefile, &target, &entry.args);
+        let now = (self.clock)();
+        // Issued before the entry goes, taken back when the entry cannot go (paused or
+        // already decided): a grant never outlives a failed decision.
+        self.grants.lock().unwrap_or_else(|p| p.into_inner()).issue(Grant {
+            id: entry.id.clone(),
+            session: entry.session.clone(),
+            team: entry.team.clone(),
+            pane: entry.pane.clone(),
+            target: target.clone(),
+            args: entry.args.clone(),
+            by_user: true,
+            expires_ms: now + GRANT_TTL_MS,
+        });
+        let removal = self.remove_entry(&entry.session, &entry.team, &entry.id, true);
+        if !matches!(removal, Ok(Removal::Removed)) {
+            let _ = self.grants.lock().unwrap_or_else(|p| p.into_inner()).consume(&entry.session, &entry.pane, &target, &entry.args, now);
+        }
+        match removal? {
+            Removal::Removed => {}
+            Removal::Paused => return Err(format!("Tim {} dijeda; lanjutkan dulu", entry.team)),
+            Removal::Gone => return Err(format!("Approval {} tidak ditemukan", entry.id)),
+        }
+        line.result = "diizinkan".into();
+        self.trail(team, line);
+        self.send_studio(
+            &entry.session,
+            &entry.pane,
+            None,
+            &format!("Approval {} untuk {target} disetujui. Jalankan sekali dalam 10 menit: {command}", entry.id),
+        )
+        .await;
+        Ok(())
+    }
+
+    async fn decide_makefile(self: &Arc<Self>, team: &Team, entry: &ApprovalEntry, approve: bool) -> Result<(), String> {
+        let mut line = AuditLine {
+            pane: entry.pane.clone(),
+            persona: entry.persona.clone(),
+            action: "makefile".into(),
+            summary: entry.summary.clone(),
+            by: "user".into(),
+            approval: Some(entry.id.clone()),
+            result: if approve { "diizinkan" } else { "ditolak" }.into(),
+            ..AuditLine::default()
+        };
+        if !approve {
+            if !matches!(self.remove_entry(&entry.session, &entry.team, &entry.id, false)?, Removal::Removed) {
+                return Err(format!("Approval {} tidak ditemukan", entry.id));
+            }
+            self.trail(team, line);
+            return Ok(());
+        }
+        let path = team.auto.as_ref().map(|a| a.policy.makefile.clone()).filter(|p| !p.is_empty()).ok_or("Tim ini tidak punya snapshot Makefile")?;
+        let text = std::fs::read_to_string(&path).map_err(|_| format!("Makefile tim tidak ditemukan: {path}"))?;
+        if text.len() > MAX_MAKEFILE_BYTES {
+            return Err("Makefile tim lebih dari 64 KB".into());
+        }
+        let outcome = self.mutate(|f| {
+            let Some(t) = f.teams.iter_mut().find(|t| !t.closed && t.session == entry.session && t.name == entry.team) else {
+                return Removal::Gone;
+            };
+            if t.paused {
+                return Removal::Paused;
+            }
+            let before = t.approvals.len();
+            t.approvals.retain(|a| a.id != entry.id);
+            if t.approvals.len() == before {
+                return Removal::Gone;
+            }
+            if let Some(a) = t.auto.as_mut() {
+                a.policy.makefile_text = text.clone();
+            }
+            Removal::Removed
+        })?;
+        match outcome {
+            Removal::Removed => {}
+            Removal::Paused => return Err(format!("Tim {} dijeda; lanjutkan dulu", entry.team)),
+            Removal::Gone => return Err(format!("Approval {} tidak ditemukan", entry.id)),
+        }
+        line.note = Some("snapshot Makefile diperbarui".into());
+        self.trail(team, line);
+        let orch = team.members.iter().find(|m| m.role == crate::studio::personas::Role::Orchestrator && alive(m));
+        if let Some(o) = orch {
+            self.send_studio(&entry.session, &o.pane, None, "Makefile tim disetujui ulang.").await;
+        }
+        Ok(())
+    }
+
+    /// Answers every `Action` and `MakefileChanged` entry of a team; returns how many.
+    pub async fn decide_team(self: &Arc<Self>, session: &str, team: &str, approve: bool) -> Result<usize, String> {
+        let t = self.live_team(session, team)?;
+        if approve && t.paused {
+            return Err(format!("Tim {} dijeda; lanjutkan dulu", t.name));
+        }
+        let ids: Vec<String> = t.approvals.iter().filter(|a| a.kind != ApprovalKind::Decision).map(|a| a.id.clone()).collect();
+        let mut done = 0;
+        for id in ids {
+            match self.decide(&id, approve, None).await {
+                Ok(()) => done += 1,
+                // Answered by someone else meanwhile.
+                Err(e) if e.ends_with("tidak ditemukan") => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(done)
+    }
+
+    /// For the hook of a team pane: may `holder` run this team Makefile call now? The hook has
+    /// identified the Makefile; here the Makefile content is checked against the snapshot.
+    /// Uses up the one-time grant on success. Replies `{ok, reason?}`.
+    pub fn consume_grant(&self, holder: &LeaseHolder, target: &str, args: &[String]) -> Value {
+        let no = |reason: String| json!({ "ok": false, "reason": reason });
+        let Some((team, member)) = self.live_member(holder) else {
+            return no("Makefile tim hanya untuk anggota tim Studio".into());
+        };
+        if team.paused {
+            return no(format!("Tim {} dijeda", team.name));
+        }
+        let expected = match &team.auto {
+            Some(a) if !a.policy.makefile.is_empty() => PathBuf::from(&a.policy.makefile),
+            _ => match load_layer(Path::new(&team.cwd), &self.studio.get()).and_then(|l| l.makefile_path()) {
+                Some(p) => canon(p),
+                None => return no("Makefile tim tidak ditemukan untuk project ini".into()),
+            },
+        };
+        // Manual from the start has no snapshot: only the path is compared.
+        if let Some(a) = &team.auto {
+            let same = std::fs::read_to_string(&expected).is_ok_and(|now| now == a.policy.makefile_text);
+            if !same {
+                self.note_makefile_changed(&team, holder, &member);
+                return no("Makefile tim berubah sejak mode dipilih; minta user menyetujui di daftar approval".into());
+            }
+        }
+        let now = (self.clock)();
+        let grant = self.grants.lock().unwrap_or_else(|p| p.into_inner()).consume(&holder.session, &holder.pane, target, args, now);
+        match grant {
+            Err(reason) => no(reason),
+            Ok(g) => {
+                self.trail(
+                    &team,
+                    AuditLine {
+                        pane: holder.pane.clone(),
+                        persona: member.persona.clone(),
+                        action: target.to_string(),
+                        args: args.to_vec(),
+                        by: if g.by_user { "user" } else { "auto" }.into(),
+                        result: "dijalankan".into(),
+                        approval: Some(g.id),
+                        ..AuditLine::default()
+                    },
+                );
+                json!({ "ok": true })
+            }
+        }
+    }
+
+    /// One pending "Makefile tim berubah" entry per team, however often the call is retried.
+    fn note_makefile_changed(&self, team: &Team, holder: &LeaseHolder, member: &Member) {
+        let now = (self.clock)();
+        let created = self.mutate(|f| {
+            let t = f.teams.iter_mut().find(|t| !t.closed && t.session == team.session && t.name == team.name)?;
+            if t.approvals.iter().any(|a| a.kind == ApprovalKind::MakefileChanged) {
+                return Some(false);
+            }
+            let id = self.alloc_approval_id(&*f);
+            let t = f.teams.iter_mut().find(|t| !t.closed && t.session == team.session && t.name == team.name)?;
+            t.approvals.push(ApprovalEntry {
+                id,
+                session: team.session.clone(),
+                team: team.name.clone(),
+                pane: holder.pane.clone(),
+                persona: member.persona.clone(),
+                kind: ApprovalKind::MakefileChanged,
+                target: None,
+                args: Vec::new(),
+                summary: "Makefile tim berubah sejak mode dipilih".into(),
+                item: None,
+                created_ms: now,
+            });
+            Some(true)
+        });
+        match created {
+            Ok(Some(true)) => {
+                self.notifier.alert(&format!("Makefile tim berubah: {}", team.name), "Setujui ulang di daftar approval");
+                self.emit_approvals();
+            }
+            Ok(_) => {}
+            Err(e) => eprintln!("approval Makefile {}: {e}", team.name),
+        }
+    }
+
+    /// `report_action`: the result of an approved action, into the trail. Only the pane the
+    /// approval was issued to may report it.
+    pub(crate) fn report_action(&self, holder: &LeaseHolder, approval: &str, ok: bool, note: Option<String>) -> Result<Value, String> {
+        let (team, member) = self.live_member(holder).ok_or("pane ini bukan anggota tim Studio")?;
+        let text = std::fs::read_to_string(Path::new(&team.results_dir).join(audit::AUDIT_FILE)).unwrap_or_default();
+        let owned = text
+            .lines()
+            .filter_map(|l| serde_json::from_str::<AuditLine>(l).ok())
+            .find(|l| l.approval.as_deref() == Some(approval) && l.pane == holder.pane && l.result == "diizinkan")
+            .ok_or_else(|| format!("Approval {approval} bukan milik pane ini"))?;
+        let note = note.map(|n| n.trim().chars().take(MAX_SUMMARY_CHARS).collect::<String>()).filter(|n| !n.is_empty());
+        self.trail(
+            &team,
+            AuditLine {
+                pane: holder.pane.clone(),
+                persona: member.persona.clone(),
+                action: owned.action,
+                args: owned.args,
+                summary: owned.summary,
+                by: owned.by,
+                result: if ok { "ok" } else { "gagal" }.into(),
+                note,
+                approval: Some(approval.to_string()),
+                ..AuditLine::default()
+            },
+        );
+        Ok(json!({ "logged": true }))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -453,5 +897,237 @@ mod tests {
         let auto = r.team.auto.unwrap();
         assert_eq!(auto.items.len(), 1);
         assert_eq!(auto.items[0].state, ItemState::Antre);
+    }
+
+    async fn auto_team(f: &Fx) -> String {
+        write_project(f, true);
+        team(f).await;
+        idle(f);
+        let r = f.svc.set_mode("kerja", "epic-toko", TeamMode::FullAuto, Some(scope(ScopeKind::Plans, "a.md"))).await.unwrap();
+        f.api.calls.lock().unwrap().clear();
+        r.team.auto.unwrap().policy.makefile
+    }
+
+    async fn ask(f: &Fx, pane: &str, target: &str, args: &[&str]) -> Result<serde_json::Value, String> {
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        let op = TeamOp::RequestApproval { target: target.into(), summary: "kirim hasil".into(), args: args.iter().map(|a| a.to_string()).collect() };
+        f.svc.handle(holder(pane), op, &out).await
+    }
+
+    fn args(a: &[&str]) -> Vec<String> {
+        a.iter().map(|s| s.to_string()).collect()
+    }
+
+    fn trail_lines(f: &Fx) -> Vec<AuditLine> {
+        let dir = f.svc.view().teams[0].results_dir.clone();
+        std::fs::read_to_string(std::path::Path::new(&dir).join(audit::AUDIT_FILE))
+            .unwrap_or_default()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn auto_allowed_is_approved_now() {
+        let f = fx();
+        let mk = auto_team(&f).await;
+        let v = ask(&f, "w1:p2", "push", &["BRANCH=fe-1"]).await.unwrap();
+        assert_eq!(v["status"], "approved");
+        assert_eq!(v["command"], format!("make -f {mk} push BRANCH=fe-1"));
+        assert_eq!(v["expires_s"], 600);
+        let lines = trail_lines(&f);
+        assert_eq!(lines.len(), 1);
+        assert_eq!((lines[0].by.as_str(), lines[0].result.as_str()), ("auto", "diizinkan"));
+        assert!(f.svc.approvals().is_empty());
+    }
+
+    #[tokio::test]
+    async fn not_allowed_goes_to_list() {
+        let f = fx();
+        auto_team(&f).await;
+        let v = ask(&f, "w1:p2", "merge-release", &[]).await.unwrap();
+        assert_eq!(v["status"], "pending");
+        let id = v["id"].as_str().unwrap().to_string();
+        assert_eq!(id, "ap1");
+        let events = f.events.0.lock().unwrap();
+        assert!(events.iter().any(|(e, p)| e == EV_APPROVALS && p["approvals"][0]["id"] == "ap1"));
+        drop(events);
+        assert_eq!(f.alerts.0.lock().unwrap().len(), 1);
+        let again = ask(&f, "w1:p2", "merge-release", &[]).await.unwrap();
+        assert_eq!(again["id"], "ap1");
+        assert_eq!(f.alerts.0.lock().unwrap().len(), 1);
+        assert_eq!(f.svc.approvals().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn manual_never_auto() {
+        let f = fx();
+        write_project(&f, true);
+        team(&f).await;
+        let v = ask(&f, "w1:p2", "push", &[]).await.unwrap();
+        assert_eq!(v["status"], "pending");
+    }
+
+    #[tokio::test]
+    async fn decide_sends_command() {
+        let f = fx();
+        let mk = auto_team(&f).await;
+        ask(&f, "w1:p2", "merge-release", &["TAG=v1"]).await.unwrap();
+        f.svc.decide("ap1", true, None).await.unwrap();
+        let sent = prompts(&f);
+        let m = sent.iter().find(|(to, _)| to == "w1:p2").unwrap();
+        assert!(m.1.starts_with("[studio from=studio persona=studio task=-] Approval ap1 untuk merge-release disetujui"), "{}", m.1);
+        assert!(m.1.contains(&format!("make -f {mk} merge-release TAG=v1")), "{}", m.1);
+        assert!(f.svc.approvals().is_empty());
+        let h = holder("w1:p2");
+        assert_eq!(f.svc.consume_grant(&h, "merge-release", &args(&["TAG=v1"]))["ok"], true);
+        assert_eq!(f.svc.consume_grant(&h, "merge-release", &args(&["TAG=v1"]))["ok"], false);
+        let lines = trail_lines(&f);
+        assert!(lines.iter().any(|l| l.by == "user" && l.result == "diizinkan"));
+        assert!(lines.iter().any(|l| l.by == "user" && l.result == "dijalankan" && l.approval.as_deref() == Some("ap1")));
+    }
+
+    #[tokio::test]
+    async fn decide_deny_tells_requester() {
+        let f = fx();
+        auto_team(&f).await;
+        ask(&f, "w1:p2", "merge-release", &[]).await.unwrap();
+        f.svc.decide("ap1", false, Some("belum waktunya".into())).await.unwrap();
+        let sent = prompts(&f);
+        assert!(sent.iter().any(|(to, t)| to == "w1:p2" && t.contains("Approval ap1 untuk merge-release ditolak oleh user: belum waktunya.")), "{sent:?}");
+        assert_eq!(f.svc.consume_grant(&holder("w1:p2"), "merge-release", &[])["ok"], false);
+        assert_eq!(f.svc.decide("ap1", true, None).await.unwrap_err(), "Approval ap1 tidak ditemukan");
+    }
+
+    #[tokio::test]
+    async fn pause_revokes_grants() {
+        let f = fx();
+        auto_team(&f).await;
+        ask(&f, "w1:p2", "push", &[]).await.unwrap();
+        f.svc.pause("kerja", "epic-toko").await.unwrap();
+        let h = holder("w1:p2");
+        let v = f.svc.consume_grant(&h, "push", &[]);
+        assert_eq!(v["ok"], false);
+        assert!(v["reason"].as_str().unwrap().contains("dijeda"), "{v}");
+        let paused = ask(&f, "w1:p2", "push", &[]).await.unwrap();
+        assert_eq!(paused, json!({"status": "rejected", "reason": "Tim epic-toko dijeda"}));
+        f.svc.resume("kerja", "epic-toko").await.unwrap();
+        assert_eq!(f.svc.consume_grant(&h, "push", &[])["ok"], false);
+    }
+
+    #[tokio::test]
+    async fn paused_team_cannot_approve() {
+        let f = fx();
+        auto_team(&f).await;
+        ask(&f, "w1:p2", "merge-release", &[]).await.unwrap();
+        f.svc.pause("kerja", "epic-toko").await.unwrap();
+        assert_eq!(f.svc.decide("ap1", true, None).await.unwrap_err(), "Tim epic-toko dijeda; lanjutkan dulu");
+        assert_eq!(f.svc.approvals().len(), 1);
+        f.svc.resume("kerja", "epic-toko").await.unwrap();
+        f.svc.decide("ap1", true, None).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn makefile_change_blocks_once() {
+        let f = fx();
+        auto_team(&f).await;
+        ask(&f, "w1:p2", "push", &[]).await.unwrap();
+        std::fs::write(f.repo.path().join("ops/studio.mk"), "push:\n\t@echo lain\n").unwrap();
+        let h = holder("w1:p2");
+        for _ in 0..2 {
+            let v = f.svc.consume_grant(&h, "push", &[]);
+            assert_eq!(v["ok"], false);
+            assert!(v["reason"].as_str().unwrap().contains("berubah"), "{v}");
+        }
+        let list = f.svc.approvals();
+        assert_eq!(list.iter().filter(|a| a.kind == ApprovalKind::MakefileChanged).count(), 1);
+        f.svc.decide(&list[0].id, true, None).await.unwrap();
+        assert_eq!(f.svc.consume_grant(&h, "push", &[])["ok"], true);
+        assert!(prompts(&f).iter().any(|(to, t)| to == "w1:p1" && t.contains("Makefile tim disetujui ulang.")));
+    }
+
+    #[tokio::test]
+    async fn non_member_gets_no_grant() {
+        let f = fx();
+        auto_team(&f).await;
+        let v = f.svc.consume_grant(&holder("w9:p9"), "push", &[]);
+        assert_eq!(v, json!({"ok": false, "reason": "Makefile tim hanya untuk anggota tim Studio"}));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn manual_team_with_symlinked_base_works() {
+        let f = fx();
+        write_project(&f, true);
+        let link = f.data.path().join("tautan");
+        std::os::unix::fs::symlink(f.repo.path(), &link).unwrap();
+        let mut r = req(&f, &["senior-fe"]);
+        r.cwd = link.to_string_lossy().into_owned();
+        f.svc.create_team(r).await.unwrap();
+        idle(&f);
+        let v = ask(&f, "w1:p2", "merge-release", &[]).await.unwrap();
+        assert_eq!(v["status"], "pending");
+        f.svc.decide("ap1", true, None).await.unwrap();
+        assert_eq!(f.svc.consume_grant(&holder("w1:p2"), "merge-release", &[])["ok"], true);
+    }
+
+    #[tokio::test]
+    async fn wrong_target_and_args() {
+        let f = fx();
+        auto_team(&f).await;
+        let e = ask(&f, "w1:p2", "hapus", &[]).await.unwrap_err();
+        assert!(e.contains("bukan tindakan keluar terdaftar"), "{e}");
+        let e = ask(&f, "w1:p2", "push", &["MSG=a b"]).await.unwrap_err();
+        assert!(e.contains("Nilai MSG"), "{e}");
+        let e = ask(&f, "w1:p2", "push", &[]).await;
+        assert!(e.is_ok());
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        let op = TeamOp::RequestApproval { target: "push".into(), summary: " ".into(), args: vec![] };
+        assert_eq!(f.svc.handle(holder("w1:p2"), op, &out).await.unwrap_err(), "Ringkasan 1 sampai 500 karakter");
+        let e = ask(&f, "w9:p9", "push", &[]).await.unwrap_err();
+        assert_eq!(e, "pane ini bukan anggota tim Studio");
+    }
+
+    #[tokio::test]
+    async fn decide_team_and_decision() {
+        let f = fx();
+        auto_team(&f).await;
+        ask(&f, "w1:p2", "merge-release", &[]).await.unwrap();
+        ask(&f, "w1:p2", "open-pr", &[]).await.unwrap();
+        f.svc
+            .mutate(|t| {
+                t.teams[0].approvals.push(ApprovalEntry {
+                    id: "ap9".into(),
+                    session: "kerja".into(),
+                    team: "epic-toko".into(),
+                    pane: "w1:p1".into(),
+                    persona: "orchestrator".into(),
+                    kind: ApprovalKind::Decision,
+                    target: None,
+                    args: vec![],
+                    summary: "pilih".into(),
+                    item: None,
+                    created_ms: 1,
+                })
+            })
+            .unwrap();
+        assert_eq!(f.svc.decide_team("kerja", "epic-toko", true).await.unwrap(), 2);
+        assert_eq!(f.svc.decide("ap9", true, None).await.unwrap_err(), "Keputusan dijawab di pane orchestrator");
+        assert_eq!(f.svc.approvals().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn report_action_owner_only() {
+        let f = fx();
+        auto_team(&f).await;
+        ask(&f, "w1:p2", "push", &[]).await.unwrap();
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        let rep = |ok| TeamOp::ReportAction { approval: "ap1".into(), ok, note: Some("selesai".into()) };
+        let e = f.svc.handle(holder("w1:p1"), rep(true), &out).await.unwrap_err();
+        assert_eq!(e, "Approval ap1 bukan milik pane ini");
+        let v = f.svc.handle(holder("w1:p2"), rep(true), &out).await.unwrap();
+        assert_eq!(v, json!({"logged": true}));
+        let last = trail_lines(&f).pop().unwrap();
+        assert_eq!((last.result.as_str(), last.note.as_deref(), last.action.as_str()), ("ok", Some("selesai"), "push"));
     }
 }

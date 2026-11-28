@@ -38,6 +38,13 @@ pub enum TeamOp {
     ReportTask { status: String, summary: String, report_path: String },
     RetireAssistant { pane: String },
     RecordTriage { item: String, domain: String, evidence: String },
+    RequestApproval {
+        target: String,
+        summary: String,
+        #[serde(default)]
+        args: Vec<String>,
+    },
+    ReportAction { approval: String, ok: bool, note: Option<String> },
 }
 
 fn domain_word(d: Domain) -> &'static str {
@@ -89,6 +96,8 @@ impl TeamService {
             TeamOp::ReportTask { status, summary, report_path } => self.report_task(&holder, &status, &summary, &report_path).await,
             TeamOp::RetireAssistant { pane } => self.retire_assistant(&holder, &pane).await,
             TeamOp::RecordTriage { item, domain, evidence } => self.record_triage(&holder, &item, &domain, &evidence),
+            TeamOp::RequestApproval { target, summary, args } => self.request_approval(&holder, &target, &summary, args),
+            TeamOp::ReportAction { approval, ok, note } => self.report_action(&holder, &approval, ok, note),
         }
     }
 

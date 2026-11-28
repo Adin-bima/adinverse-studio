@@ -27,7 +27,7 @@ pub struct AutoPolicy {
     pub taken_ms: u64,
 }
 
-fn canon(p: PathBuf) -> PathBuf {
+pub(crate) fn canon(p: PathBuf) -> PathBuf {
     std::fs::canonicalize(&p).unwrap_or(p)
 }
 

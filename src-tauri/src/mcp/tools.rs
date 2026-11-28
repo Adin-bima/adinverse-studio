@@ -687,6 +687,19 @@ pub fn tool_list() -> Value {
             }
         },
         {
+            "name": "report_action",
+            "description": "Laporkan hasil tindakan yang sudah di-approve (ok atau gagal) ke jejak tim.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "approval": { "type": "string", "description": "Id approval, mis. ap1" },
+                    "ok": { "type": "boolean", "description": "Berhasil atau tidak" },
+                    "note": { "type": "string", "description": "Catatan singkat (opsional)" }
+                },
+                "required": ["approval", "ok"]
+            }
+        },
+        {
             "name": "report_task",
             "description": "Asisten: laporkan tugas selesai. Studio melepas slot heavy, slot browser, dan akun pinjamanmu (slot assistant:* tetap sampai senior memensiunkanmu), menandai tugas review, dan mengirim ringkasan + path ke senior. Tulis detail ke file laporan di folder hasil. Jawaban: {reported:true, released:<jumlah lease yang dilepas>}.",
             "inputSchema": {
@@ -697,6 +710,19 @@ pub fn tool_list() -> Value {
                     "report_path": { "type": "string", "description": "Path file laporan yang sudah ada; relatif terhadap folder hasil tugas" }
                 },
                 "required": ["status", "summary", "report_path"]
+            }
+        },
+        {
+            "name": "request_approval",
+            "description": "Minta izin tindakan keluar (target Makefile tim). Jawaban approved berisi perintah make persis yang boleh dijalankan sekali; pending = tunggu pesan Studio.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "target": { "type": "string", "description": "Target Makefile tim, mis. push" },
+                    "summary": { "type": "string", "description": "Ringkasan tindakan, 1 sampai 500 karakter" },
+                    "args": { "type": "array", "items": { "type": "string" }, "description": "Argumen NAMA=nilai, mis. BRANCH=fe-1" }
+                },
+                "required": ["target", "summary"]
             }
         },
         {
@@ -858,6 +884,27 @@ pub async fn call(name: &str, args: Value, ctx: &McpCtx) -> Result<Value, String
             }
             let a = parse::<TriageArg>(args)?;
             super::team_tools::team_call(ctx, crate::team::ops::TeamOp::RecordTriage { item: a.item, domain: a.domain, evidence: a.evidence }).await
+        }
+        "request_approval" => {
+            #[derive(Deserialize)]
+            struct ApprovalArg {
+                target: String,
+                summary: String,
+                #[serde(default)]
+                args: Vec<String>,
+            }
+            let a = parse::<ApprovalArg>(args)?;
+            super::team_tools::team_call(ctx, crate::team::ops::TeamOp::RequestApproval { target: a.target, summary: a.summary, args: a.args }).await
+        }
+        "report_action" => {
+            #[derive(Deserialize)]
+            struct ActionArg {
+                approval: String,
+                ok: bool,
+                note: Option<String>,
+            }
+            let a = parse::<ActionArg>(args)?;
+            super::team_tools::team_call(ctx, crate::team::ops::TeamOp::ReportAction { approval: a.approval, ok: a.ok, note: a.note }).await
         }
         "retire_assistant" => {
             #[derive(Deserialize)]
@@ -1024,7 +1071,7 @@ mod tests {
         let names: Vec<_> = tool_list().as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
         assert_eq!(
             names,
-            ["acquire_slot", "cancel_reminder", "cancel_task", "lease_account", "list_leases", "list_queue", "list_reminders", "memory_status", "notify", "queue_task", "record_triage", "release_account", "release_by_holder", "release_slot", "remind", "renew_lease", "report_task", "retire_assistant", "send_message", "spawn_assistant", "spawn_senior", "team_config", "wait_for_capacity"]
+            ["acquire_slot", "cancel_reminder", "cancel_task", "lease_account", "list_leases", "list_queue", "list_reminders", "memory_status", "notify", "queue_task", "record_triage", "release_account", "release_by_holder", "release_slot", "remind", "renew_lease", "report_action", "report_task", "request_approval", "retire_assistant", "send_message", "spawn_assistant", "spawn_senior", "team_config", "wait_for_capacity"]
         );
     }
 

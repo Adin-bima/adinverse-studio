@@ -330,13 +330,14 @@ export type AutoRun = {
 	finished: boolean;
 	policy: AutoPolicy;
 };
+export type ApprovalKind = 'action' | 'decision' | 'makefileChanged';
 export type ApprovalEntry = {
 	id: string;
 	session: string;
 	team: string;
 	pane: string;
 	persona: string;
-	kind: 'action' | 'decision' | 'makefileChanged';
+	kind: ApprovalKind;
 	target: string | null;
 	args: string[];
 	summary: string;
@@ -381,6 +382,13 @@ export const teamSetMode = (session: string, name: string, mode: TeamMode, scope
 	invoke<ModeResult>('team_set_mode', { session, name, mode, scope });
 export const teamPause = (session: string, name: string) => invoke<Team>('team_pause', { session, name });
 export const teamResume = (session: string, name: string) => invoke<Team>('team_resume', { session, name });
+export const approvalsList = () => invoke<ApprovalEntry[]>('approvals_list');
+export const approvalDecide = (id: string, approve: boolean, reason: string | null = null) =>
+	invoke<null>('approval_decide', { id, approve, reason });
+export const approvalDecideTeam = (session: string, team: string, approve: boolean) =>
+	invoke<number>('approval_decide_team', { session, team, approve });
+export const onApprovals = (cb: (v: { approvals: ApprovalEntry[] }) => void): Promise<UnlistenFn> =>
+	listen<{ approvals: ApprovalEntry[] }>('approvals-changed', (e) => cb(e.payload));
 export const teamAutoCheck = (cwd: string) => invoke<AutoCheck>('team_auto_check', { cwd });
 export const onTeams = (cb: (v: { teams: Team[] }) => void): Promise<UnlistenFn> =>
 	listen<{ teams: Team[] }>('teams-changed', (e) => cb(e.payload));

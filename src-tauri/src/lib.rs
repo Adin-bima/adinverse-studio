@@ -294,6 +294,9 @@ pub fn run() {
             commands::team_pause,
             commands::team_resume,
             commands::team_auto_check,
+            commands::approvals_list,
+            commands::approval_decide,
+            commands::approval_decide_team,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

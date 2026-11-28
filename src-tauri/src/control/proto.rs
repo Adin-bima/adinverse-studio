@@ -75,6 +75,9 @@ pub enum Request {
     },
     /// Operasi tim dari pane `holder`: nol atau lebih `Waiting`, lalu `Json` atau `Error`.
     Team { holder: LeaseHolder, op: crate::team::ops::TeamOp },
+    /// Hook of a team pane: may `holder` run team Makefile target `target` with `args` now? The
+    /// hook has already identified the Makefile. Uses up the one-time grant when it may. `Json({ok, reason?})`.
+    ConsumeGrant { holder: LeaseHolder, target: String, args: Vec<String> },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -219,6 +222,15 @@ mod tests {
             Request::TeamConfig { cwd: "/x".into(), holder: None },
             Request::TeamConfig { cwd: "/x".into(), holder: Some(holder()) },
             Request::Team { holder: holder(), op: crate::team::ops::TeamOp::SpawnSenior { persona: "senior-be".into() } },
+            Request::Team {
+                holder: holder(),
+                op: crate::team::ops::TeamOp::RequestApproval { target: "push".into(), summary: "kirim".into(), args: vec!["BRANCH=fe-1".into()] },
+            },
+            Request::Team {
+                holder: holder(),
+                op: crate::team::ops::TeamOp::ReportAction { approval: "ap1".into(), ok: false, note: Some("gagal".into()) },
+            },
+            Request::ConsumeGrant { holder: holder(), target: "push".into(), args: vec!["BRANCH=fe-1".into()] },
         ];
         for req in reqs {
             let f = RequestFrame { id: 1, req };

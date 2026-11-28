@@ -96,7 +96,8 @@ fn handle_sync(svc: &ReminderService, memory: Option<&MemoryWatch>, queue: Optio
         | Request::LeaseReleaseHolder { .. }
         | Request::LeaseList
         | Request::TeamConfig { .. }
-        | Request::Team { .. } => {
+        | Request::Team { .. }
+        | Request::ConsumeGrant { .. } => {
             Reply::Error { message: "belum tersedia".into() }
         }
     }
@@ -195,6 +196,16 @@ impl ControlHandler for AppControl {
                             Ok(v) => Reply::Json(v),
                             Err(message) => Reply::Error { message },
                         },
+                    };
+                    out.send(reply).await;
+                }
+                (Request::ConsumeGrant { holder, target, args }, _) => {
+                    let reply = match teams {
+                        None => Reply::Error { message: "tim belum berjalan".into() },
+                        // Reads STUDIO.md and the team Makefile: off the async runtime.
+                        Some(t) => tokio::task::spawn_blocking(move || Reply::Json(t.consume_grant(&holder, &target, &args)))
+                            .await
+                            .unwrap_or_else(|e| Reply::Error { message: e.to_string() }),
                     };
                     out.send(reply).await;
                 }

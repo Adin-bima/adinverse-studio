@@ -56,6 +56,8 @@ pub struct TeamService {
     pub(super) outbox_lock: tokio::sync::Mutex<()>,
     /// One-time grants of approved actions; memory only.
     pub(super) grants: Mutex<GrantBook>,
+    /// Last approval number handed out (see `next_approval_id`).
+    pub(super) approval_seq: std::sync::atomic::AtomicU64,
     /// Assistant spawns that passed the project limit but are not members yet, per repo and field.
     pending_spawns: Mutex<std::collections::BTreeMap<(Option<String>, String), usize>>,
 }
@@ -128,6 +130,7 @@ impl TeamService {
             outbox: Mutex::default(),
             outbox_lock: tokio::sync::Mutex::new(()),
             grants: Mutex::default(),
+            approval_seq: std::sync::atomic::AtomicU64::new(0),
             pending_spawns: Mutex::default(),
         })
     }
