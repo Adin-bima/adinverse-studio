@@ -37,7 +37,7 @@ pub trait HookRule {
 const PREFIX_WORDS: &[&str] = &["env", "sudo", "time", "nice", "command"];
 const WRAPPERS: &[&str] = &["adinverse-studio-cli", "herdr-shell-cli"];
 
-fn basename(word: &str) -> &str {
+pub fn basename(word: &str) -> &str {
     let b = word.rsplit(['/', '\\']).next().unwrap_or(word);
     b.strip_suffix(".exe").unwrap_or(b)
 }
@@ -89,7 +89,7 @@ fn split_pieces(cmd: &str) -> Vec<String> {
     pieces
 }
 
-fn is_assignment(word: &str) -> bool {
+pub fn is_assignment(word: &str) -> bool {
     match word.split_once('=') {
         Some((name, _)) => {
             !name.is_empty()
@@ -143,7 +143,7 @@ fn drop_options(words: &mut Vec<String>, with_value: &[&str]) {
 }
 
 /// The command string of `bash -c '<cmd>'` (also `-lc`, `-ec` …).
-fn shell_dash_c(words: &[String]) -> Option<&str> {
+pub fn shell_dash_c(words: &[String]) -> Option<&str> {
     if !SHELLS.contains(&basename(words.first()?)) {
         return None;
     }
@@ -159,11 +159,7 @@ pub fn segments(cmd: &str) -> Vec<Vec<String>> {
 
 fn segments_at(cmd: &str, depth: usize) -> Vec<Vec<String>> {
     let mut out = Vec::new();
-    for piece in split_pieces(cmd) {
-        let piece = piece.trim().trim_start_matches(['(', '{']).trim();
-        let piece = if piece.ends_with(')') && !piece.contains(['"', '\'']) { piece.trim_end_matches(')') } else { piece };
-        let mut words = shell_words::split(piece)
-            .unwrap_or_else(|_| piece.split_whitespace().map(str::to_string).collect());
+    for mut words in raw_segments(cmd) {
         strip_prefixes(&mut words);
         if words.is_empty() {
             continue;
@@ -177,6 +173,28 @@ fn segments_at(cmd: &str, depth: usize) -> Vec<Vec<String>> {
         out.push(words);
     }
     out
+}
+
+/// Command segments of `cmd` as typed: split at the separators, words split like a shell, but
+/// no prefix word, assignment or `bash -c` is looked through.
+pub fn raw_segments(cmd: &str) -> Vec<Vec<String>> {
+    let mut out = Vec::new();
+    for piece in split_pieces(cmd) {
+        let piece = piece.trim().trim_start_matches(['(', '{']).trim();
+        let piece = if piece.ends_with(')') && !piece.contains(['"', '\'']) { piece.trim_end_matches(')') } else { piece };
+        let words = shell_words::split(piece)
+            .unwrap_or_else(|_| piece.split_whitespace().map(str::to_string).collect());
+        if !words.is_empty() {
+            out.push(words);
+        }
+    }
+    out
+}
+
+/// Splits the leading `VAR=value` words off a segment: `(assignments, rest)`.
+pub fn strip_prefix(words: &[String]) -> (Vec<String>, Vec<String>) {
+    let n = words.iter().take_while(|w| is_assignment(w)).count();
+    (words[..n].to_vec(), words[n..].to_vec())
 }
 
 /// The gate of `adinverse-studio-cli heavy [--gate g] -- cmd` (default `heavy`); `None` when
@@ -328,6 +346,15 @@ mod tests {
         let words: Vec<String> = s.iter().map(|w| w.join(" ")).collect();
         assert_eq!(words, ["cd web", "pnpm test 2>&1", "tee out.txt", "ls", "echo a && b"]);
         assert_eq!(segments("echo 'unterminated"), vec![vec!["echo".to_string(), "'unterminated".to_string()]]);
+    }
+
+    #[test]
+    fn raw_segments_keep_prefixes() {
+        let raw: Vec<String> = raw_segments("FOO=1 sudo env BAR=2 ls | tee x && bash -c 'ls'").iter().map(|w| w.join(" ")).collect();
+        assert_eq!(raw, ["FOO=1 sudo env BAR=2 ls", "tee x", "bash -c ls"]);
+        let (assign, rest) = strip_prefix(&["A=1".to_string(), "B=2".to_string(), "make".to_string(), "C=3".to_string()]);
+        assert_eq!((assign, rest), (vec!["A=1".to_string(), "B=2".to_string()], vec!["make".to_string(), "C=3".to_string()]));
+        assert_eq!(segments("FOO=1 ls"), vec![vec!["ls".to_string()]]);
     }
 
     #[test]

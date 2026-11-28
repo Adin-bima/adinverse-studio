@@ -75,6 +75,9 @@ pub enum Request {
     },
     /// Operasi tim dari pane `holder`: nol atau lebih `Waiting`, lalu `Json` atau `Error`.
     Team { holder: LeaseHolder, op: crate::team::ops::TeamOp },
+    /// The hook asks the GUI to spend the one-time grant for a team Makefile call from the pane
+    /// `holder`: `Json {"ok": true}` or `Json {"ok": false, "reason": …}`.
+    ConsumeGrant { holder: LeaseHolder, target: String, args: Vec<String> },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

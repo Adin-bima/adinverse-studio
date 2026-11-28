@@ -65,7 +65,7 @@ fn lexical(p: &Path) -> PathBuf {
     out
 }
 
-fn resolve(p: &Path, cwd: &Path) -> PathBuf {
+pub(crate) fn resolve(p: &Path, cwd: &Path) -> PathBuf {
     let abs = if p.is_absolute() { p.to_path_buf() } else { cwd.join(p) };
     std::fs::canonicalize(&abs).unwrap_or_else(|_| lexical(&abs))
 }

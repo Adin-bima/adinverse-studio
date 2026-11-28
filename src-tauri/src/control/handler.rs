@@ -96,6 +96,7 @@ fn handle_sync(svc: &ReminderService, memory: Option<&MemoryWatch>, queue: Optio
         | Request::LeaseReleaseHolder { .. }
         | Request::LeaseList
         | Request::TeamConfig { .. }
+        | Request::ConsumeGrant { .. }
         | Request::Team { .. } => {
             Reply::Error { message: "belum tersedia".into() }
         }
