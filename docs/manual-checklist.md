@@ -414,3 +414,25 @@ Persiapan: build debug, session uji, repo uji dengan `STUDIO.md` generik berisi 
 | Asisten `report_task`: Senior FE menerima laporan; setelah 30 menit (atau ubah jam lewat build debug) asisten dipensiunkan otomatis, notifikasi muncul, slot asisten kembali bebas | belum | belum | belum |
 | Palet "Tutup tim bugfix": semua pane tim tertutup, folder hasil tetap ada | belum | belum | belum |
 | Pengaturan, Tim, "Jalankan asisten sebagai": Asisten FE = Subagent, Simpan; Senior FE `spawn_assistant`: tidak ada space baru, Senior FE memanggil tool `Agent` dengan `subagent_type` `studio-fe-assistant`; subagent mencoba `cargo test`: ditolak hook dengan saran yang sama; jawaban akhir subagent berupa laporan dan file laporan ada di `tasks/fe-<n>/`; status bar `assistant:fe` tidak berubah | belum | belum | belum |
+
+## Sidebar mode Studio
+
+Persiapan: build debug, session uji dengan satu tim dari "Tim persona" (orchestrator, Senior FE, satu asisten), fitur tim aktif di Pengaturan.
+
+| Skenario | Linux | macOS | Windows |
+| --- | --- | --- | --- |
+| Fitur tim mati: toggle Default/Studio tidak tampil. Nyalakan: toggle tampil; Studio menampilkan `Tim · <session>` | belum | belum | belum |
+| Grup tim bisa ditutup dan dibuka; keadaannya tersimpan setelah restart | belum | belum | belum |
+| Klik baris anggota memfokuskan pane-nya | belum | belum | belum |
+| `+ Tim` membuka dialog tim baru; menu tim (klik kanan) berisi Buka/Tutup grup dan "Tutup tim..." | belum | belum | belum |
+| Kuota tampil di bawah "Agent butuh kamu" | belum | belum | belum |
+| Matikan fitur tim di Pengaturan saat mode Studio: sidebar kembali ke Default | belum | belum | belum |
+| Orchestrator mengirim tugas ke Senior FE: titik magenta turun di tepi kanan dari baris orchestrator ke Senior FE (sekitar 500 ms); pengirim berborder dashed pudar, penerima dashed penuh dan bertahan sekitar 800 ms setelah titik sampai | belum | belum | belum |
+| Laporan asisten: titik naik dari asisten ke senior | belum | belum | belum |
+| Lima pesan cepat: paling banyak 3 titik sekaligus | belum | belum | belum |
+| Grup ditutup: tidak ada animasi | belum | belum | belum |
+| OS "reduce motion" aktif (atau mode `Render CPU`): chip `↓ Senior FE` di baris pengirim memudar sekitar 2 detik tanpa titik | belum | belum | belum |
+| Pane menunggu `heavy`: badge `antre` dan meta `antre heavy #1` | belum | belum | belum |
+| Asisten melapor: badge `review` dan meta `laporan siap · <umur>` | belum | belum | belum |
+| Asisten pensiun: hilang dari daftar | belum | belum | belum |
+| Slot `heavy` penuh: baris Kuota `heavy` berwarna peringatan | belum | belum | belum |

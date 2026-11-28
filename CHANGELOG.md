@@ -18,6 +18,10 @@ Semua perubahan penting pada Adinverse Studio dicatat di sini. Format mengikuti 
 - Hook gate untuk perintah heavy dan browser: perintah yang melewati gate ditolak dengan saran `adinverse-studio-cli heavy -- ...`.
 - `queue_task` menerima `persona` (asisten Studio) dan ikut hitungan slot asisten.
 - Pengaturan, Tim: opsi "Jalankan asisten sebagai: Pane / Subagent" per bidang. Mode Subagent tidak membuat space dan tidak memakai slot asisten.
+- Sidebar mode Studio: toggle Default/Studio di sidebar, tersimpan per session dan hanya tampil saat fitur tim aktif.
+- Mode Studio menampilkan daftar tim dengan status, badge, tugas, slot, akun, dan umur tiap anggota, plus tombol `+ Tim` dan menu tutup tim.
+- Bagian Kuota di sidebar Studio: slot `heavy`, `browser`, asisten, dan pool akun; yang penuh berwarna peringatan.
+- Animasi pesan antar pane di sidebar Studio, dengan fallback tanpa gerakan (chip yang memudar) saat OS meminta reduce motion atau mode Render CPU.
 
 ## [0.4.0-alpha.1] - 2026-11-27
 
