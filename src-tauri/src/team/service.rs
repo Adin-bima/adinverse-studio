@@ -48,6 +48,26 @@ pub struct TeamService {
     pub(super) outbox: Mutex<super::messages::Outbox>,
     /// One delivery decision at a time: the check of a recipient's status and the send must not interleave.
     pub(super) outbox_lock: tokio::sync::Mutex<()>,
+    /// Assistant spawns that passed the project limit but are not members yet, per repo and field.
+    pending_spawns: Mutex<std::collections::BTreeMap<(Option<String>, String), usize>>,
+}
+
+/// A place taken in the project limit by a spawn in flight; gives it back on drop.
+pub(super) struct PendingSpawn<'a> {
+    map: &'a Mutex<std::collections::BTreeMap<(Option<String>, String), usize>>,
+    key: (Option<String>, String),
+}
+
+impl Drop for PendingSpawn<'_> {
+    fn drop(&mut self) {
+        let mut m = self.map.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(n) = m.get_mut(&self.key) {
+            *n = n.saturating_sub(1);
+            if *n == 0 {
+                m.remove(&self.key);
+            }
+        }
+    }
 }
 
 impl TeamService {
@@ -99,6 +119,7 @@ impl TeamService {
             create_lock: tokio::sync::Mutex::new(()),
             outbox: Mutex::default(),
             outbox_lock: tokio::sync::Mutex::new(()),
+            pending_spawns: Mutex::default(),
         })
     }
 
@@ -137,6 +158,27 @@ impl TeamService {
                 .find(|o| o.role == Role::Orchestrator && o.state != MemberState::Retired)
                 .map(|o| o.pane.clone()),
         })
+    }
+
+    /// Spawns of `field` in `repo` that are in flight (not members yet).
+    pub(super) fn pending_spawns(&self, repo: Option<&str>, field: &str) -> usize {
+        self.pending_spawns.lock().unwrap_or_else(|p| p.into_inner()).get(&(repo.map(str::to_string), field.to_string())).copied().unwrap_or(0)
+    }
+
+    /// Takes a place for a spawn in flight. Call under `create_lock`, with the limit checked.
+    pub(super) fn begin_spawn(&self, repo: Option<&str>, field: &str) -> PendingSpawn<'_> {
+        let key = (repo.map(str::to_string), field.to_string());
+        *self.pending_spawns.lock().unwrap_or_else(|p| p.into_inner()).entry(key.clone()).or_insert(0) += 1;
+        PendingSpawn { map: &self.pending_spawns, key }
+    }
+
+    /// Closes a herdr space. A space that is already gone counts as closed.
+    pub(super) async fn close_space(&self, session: &str, ws: &str) -> Result<(), String> {
+        match self.api.call(session, "workspace.close", json!({ "workspace_id": ws })).await {
+            Ok(_) => Ok(()),
+            Err(e) if e.contains("not_found") => Ok(()),
+            Err(e) => Err(e),
+        }
     }
 
     /// Applies `f` to the teams, writes `teams.json` and emits `teams-changed`.
@@ -327,22 +369,35 @@ impl TeamService {
             .ok_or_else(|| format!("Tim {name} tidak ditemukan"))?;
         let mut spaces = vec![team.workspace_id.clone()];
         for m in team.members.iter().filter(|m| m.state != MemberState::Retired) {
-            self.gate.release_holder(&LeaseHolder { session: session.to_string(), pane: m.pane.clone() }, true);
             if m.role == Role::Assistant && !spaces.contains(&m.workspace_id) {
                 spaces.push(m.workspace_id.clone());
             }
         }
+        // A member goes (leases and all) only when its space closed; the rest stays tracked.
+        let mut closed: Vec<String> = Vec::new();
+        let mut failed: Option<String> = None;
         for ws in spaces {
-            let _ = self.api.call(session, "workspace.close", json!({ "workspace_id": ws })).await;
+            match self.close_space(session, &ws).await {
+                Ok(()) => closed.push(ws),
+                Err(e) => failed = failed.or(Some(e)),
+            }
+        }
+        let gone: Vec<String> = team.members.iter().filter(|m| m.state != MemberState::Retired && closed.contains(&m.workspace_id)).map(|m| m.pane.clone()).collect();
+        for pane in &gone {
+            self.gate.release_holder(&LeaseHolder { session: session.to_string(), pane: pane.clone() }, true);
         }
         self.mutate(|f| {
             if let Some(t) = f.teams.iter_mut().find(|t| !t.closed && t.session == session && t.name == name) {
-                t.closed = true;
-                for m in &mut t.members {
+                for m in t.members.iter_mut().filter(|m| gone.contains(&m.pane)) {
                     m.state = MemberState::Retired;
                 }
+                t.closed = failed.is_none();
             }
-        })
+        })?;
+        match failed {
+            Some(e) => Err(format!("Gagal menutup space tim {name}: {e}")),
+            None => Ok(()),
+        }
     }
 }
 

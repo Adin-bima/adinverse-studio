@@ -103,28 +103,40 @@ impl TeamService {
         if target.parent.as_deref() != Some(caller.pane.as_str()) {
             return Err(NOT_OWNER.into());
         }
-        self.retire(&holder.session, pane, RetireWhy::Accepted).await;
+        self.retire(&holder.session, pane, RetireWhy::Accepted).await?;
         Ok(json!({ "retired": true }))
     }
 
     /// Frees everything the assistant holds (its `assistant:*` slots too), closes its space
     /// and marks it `Retired`. Its worktree and branch stay.
-    pub(crate) async fn retire(self: &Arc<Self>, session: &str, pane: &str, why: RetireWhy) {
-        let Some((team, me)) = self.lock().member(session, pane).filter(|(_, m)| m.role == Role::Assistant).map(|(t, m)| (t.name.clone(), m.clone())) else {
-            return;
-        };
-        let ws = me.workspace_id.clone();
-        self.gate.release_holder(&LeaseHolder { session: session.to_string(), pane: pane.to_string() }, true);
-        let _ = self.api.call(session, "workspace.close", json!({ "workspace_id": ws })).await;
-        let saved = self.mutate(|f| {
-            if let Some((t, i)) = f.member_mut(session, pane) {
-                t.members[i].state = MemberState::Retired;
+    pub(crate) async fn retire(self: &Arc<Self>, session: &str, pane: &str, why: RetireWhy) -> Result<(), String> {
+        // Claim the member first, atomically: an overlapping retire (or a stale auto retire
+        // after the senior accepted) finds it gone and returns.
+        let claimed = self.mutate(|f| {
+            let (t, i) = f.member_mut(session, pane)?;
+            let m = &mut t.members[i];
+            if m.role != Role::Assistant || (why == RetireWhy::Auto && m.state != MemberState::Review) {
+                return None;
             }
-        });
-        if let Err(e) = saved {
+            let before = m.state;
+            m.state = MemberState::Retired;
+            Some((t.name.clone(), m.clone(), before))
+        })?;
+        let Some((team, me, before)) = claimed else {
+            return Ok(());
+        };
+        let closed = self.close_space(session, &me.workspace_id).await;
+        if let Err(e) = closed {
+            // The agent may still run: keep it tracked, with its slots, and let the caller retry.
+            let _ = self.mutate(|f| {
+                if let Some(m) = f.teams.iter_mut().filter(|t| !t.closed && t.session == session).flat_map(|t| t.members.iter_mut()).find(|m| m.pane == pane && m.state == MemberState::Retired) {
+                    m.state = before;
+                }
+            });
             eprintln!("pensiun {pane}: {e}");
-            return;
+            return Err(format!("Gagal menutup space asisten {pane}: {e}"));
         }
+        self.gate.release_holder(&LeaseHolder { session: session.to_string(), pane: pane.to_string() }, true);
         if why == RetireWhy::Auto {
             let task = me.task_id.as_deref().unwrap_or("-");
             let path = me.report_path.as_deref().unwrap_or("-");
@@ -134,6 +146,7 @@ impl TeamService {
             }
             self.notifier.alert("Asisten dipensiunkan otomatis", &format!("{team} · {task}"));
         }
+        Ok(())
     }
 
     /// Checks every live team: reports nobody reviewed for `AUTO_RETIRE_MS` are retired, and
@@ -163,7 +176,7 @@ impl TeamService {
                 && m.reported_ms.is_some_and(|r| now.saturating_sub(r) >= AUTO_RETIRE_MS)
                 && !gone.contains(&(session.clone(), m.pane.clone()));
             if due {
-                self.retire(session, &m.pane, RetireWhy::Auto).await;
+                let _ = self.retire(session, &m.pane, RetireWhy::Auto).await;
             }
         }
     }
@@ -397,7 +410,7 @@ mod tests {
     async fn retire_keeps_recorded_branch() {
         let f = team_with_assistant().await;
         f.svc.mutate(|file| file.teams[0].members.iter_mut().find(|m| m.pane == "w9:p1").unwrap().branch = Some("fe-1-x".into())).unwrap();
-        f.svc.retire("kerja", "w9:p1", RetireWhy::Auto).await;
+        f.svc.retire("kerja", "w9:p1", RetireWhy::Accepted).await.unwrap();
         let m = f.svc.view().teams[0].members.iter().find(|m| m.pane == "w9:p1").cloned().unwrap();
         assert_eq!((m.state, m.branch.as_deref()), (MemberState::Retired, Some("fe-1-x")));
     }
@@ -623,5 +636,90 @@ mod tests {
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         assert_eq!(prompts(&f).len(), 1, "{:?}", prompts(&f));
         task.abort();
+    }
+
+    fn close_count(f: &Fx) -> usize {
+        f.api.count("workspace.close")
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn auto_retire_skips_a_member_not_in_review() {
+        let f = team_with_assistant().await;
+        f.svc.retire("kerja", "w9:p1", RetireWhy::Auto).await.unwrap();
+        assert_eq!(assistant(&f).state, MemberState::Working);
+        assert_eq!(close_count(&f), 0);
+        assert_eq!(f.gate.holder_leases(&holder("w9:p1")).len(), 2);
+        assert!(alerts(&f).is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn overlapping_retires_notify_and_close_once() {
+        let f = reported().await;
+        let (a, b) = tokio::join!(
+            f.svc.retire("kerja", "w9:p1", RetireWhy::Auto),
+            f.svc.retire("kerja", "w9:p1", RetireWhy::Auto)
+        );
+        a.unwrap();
+        b.unwrap();
+        assert_eq!(close_count(&f), 1);
+        assert_eq!(prompts(&f).len(), 1, "{:?}", prompts(&f));
+        assert_eq!(alerts(&f).len(), 1);
+        // The senior accepted first, then a stale auto retire arrives: nothing more.
+        let f = reported().await;
+        f.svc.retire("kerja", "w9:p1", RetireWhy::Accepted).await.unwrap();
+        f.svc.retire("kerja", "w9:p1", RetireWhy::Auto).await.unwrap();
+        assert_eq!(close_count(&f), 1);
+        assert!(prompts(&f).is_empty());
+        assert!(alerts(&f).is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn retire_keeps_the_agent_tracked_when_close_fails() {
+        let f = reported().await;
+        f.api.set("workspace.close", Err("boom".into()));
+        let (out, _r, _c) = ReplySink::test_pair(2);
+        let retire = TeamOp::RetireAssistant { pane: "w9:p1".into() };
+        let e = f.svc.handle(holder("w1:p2"), retire, &out).await.unwrap_err();
+        assert!(e.contains("boom"), "{e}");
+        assert_eq!(assistant(&f).state, MemberState::Review);
+        assert_eq!(f.gate.holder_leases(&holder("w9:p1")).len(), 2);
+        // The next tick retries an auto retire; it still fails quietly, then succeeds.
+        set_now(&f, 1000 + AUTO_RETIRE_MS);
+        f.svc.tick().await;
+        assert_eq!(assistant(&f).state, MemberState::Review);
+        assert!(alerts(&f).is_empty());
+        f.api.set("workspace.close", Ok(json!({})));
+        f.svc.tick().await;
+        assert_eq!(assistant(&f).state, MemberState::Retired);
+        assert!(f.gate.holder_leases(&holder("w9:p1")).is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn close_team_keeps_team_when_a_space_will_not_close() {
+        let f = team_with_assistant().await;
+        f.api.set("workspace.close", Err("boom".into()));
+        let e = f.svc.close_team("kerja", "epic-toko").await.unwrap_err();
+        assert!(e.contains("boom"), "{e}");
+        let t = &f.svc.view().teams[0];
+        assert!(!t.closed);
+        assert!(t.members.iter().all(|m| m.state != MemberState::Retired), "{:?}", t.members);
+        assert_eq!(f.gate.holder_leases(&holder("w9:p1")).len(), 2);
+        f.api.set("workspace.close", Ok(json!({})));
+        f.svc.close_team("kerja", "epic-toko").await.unwrap();
+        assert!(f.svc.view().teams.is_empty());
+        assert!(f.gate.holder_leases(&holder("w9:p1")).is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn failed_member_cannot_call_team_tools() {
+        let f = team_with_assistant().await;
+        f.svc.mutate(|file| file.teams[0].members.iter_mut().find(|m| m.pane == "w9:p1").unwrap().state = MemberState::Failed).unwrap();
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        let file = write_report(&f, "laporan.md");
+        let e = f.svc.handle(holder("w9:p1"), report("selesai", "x", &file), &out).await.unwrap_err();
+        assert_eq!(e, "pane ini bukan anggota tim Studio");
+        assert_eq!(assistant(&f).state, MemberState::Failed);
+        let say = TeamOp::SendMessage { to: "w1:p2".into(), text: "halo".into(), task: None };
+        assert_eq!(f.svc.handle(holder("w9:p1"), say, &out).await.unwrap_err(), "pane ini bukan anggota tim Studio");
     }
 }

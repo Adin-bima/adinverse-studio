@@ -44,10 +44,24 @@ pub fn check_body(text: &str) -> Result<(), String> {
     if n > MAX_MESSAGE_CHARS {
         return Err(format!("Pesan terlalu panjang ({n} karakter, maks {MAX_MESSAGE_CHARS}); tulis ke file dan kirim path-nya"));
     }
-    if text.contains("[studio ") {
+    if has_envelope_opening(text) {
         return Err("Isi pesan tidak boleh memuat amplop [studio …]".into());
     }
     Ok(())
+}
+
+/// `[studio` in any case, with whitespace allowed after the bracket.
+fn has_envelope_opening(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    lower.match_indices('[').any(|(i, _)| lower[i + 1..].trim_start().starts_with("studio"))
+}
+
+/// A task id as `task_id` makes it: lowercase field, a dash and a number (`fe-3`).
+pub fn check_task(task: &str) -> Result<(), String> {
+    let ok = task.split_once('-').is_some_and(|(f, n)| {
+        !f.is_empty() && f.chars().all(|c| c.is_ascii_lowercase()) && !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())
+    });
+    if ok { Ok(()) } else { Err("Task tidak valid; pakai id tugas seperti fe-1".into()) }
 }
 
 /// `tugas` down the chain, `laporan` up it, `pesan` for anything else.
@@ -149,6 +163,10 @@ impl TeamService {
     /// `holder` sends `text` to `to` (pane id or persona id) within its team.
     pub(super) async fn send_message(self: &Arc<Self>, holder: &LeaseHolder, to: &str, text: &str, task: Option<String>) -> Result<Value, String> {
         check_body(text)?;
+        let task = task.map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
+        if let Some(t) = &task {
+            check_task(t)?;
+        }
         let (team, sender) = {
             let f = self.lock();
             let (t, m) = f.member(&holder.session, &holder.pane).ok_or("pane ini bukan anggota tim Studio")?;
@@ -170,7 +188,7 @@ impl TeamService {
                 }
             })?;
         }
-        let task = task.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).or_else(|| sender.task_id.clone());
+        let task = task.or_else(|| sender.task_id.clone());
         let item = Queued {
             text: envelope(&sender.pane, &sender.persona, task.as_deref(), text),
             from: sender.pane.clone(),
@@ -326,6 +344,10 @@ mod tests {
         assert_eq!(check_body("  \n").unwrap_err(), "Pesan kosong");
         assert_eq!(check_body(&"a".repeat(2001)).unwrap_err(), "Pesan terlalu panjang (2001 karakter, maks 2000); tulis ke file dan kirim path-nya");
         assert_eq!(check_body("lihat [studio from=x] ini").unwrap_err(), "Isi pesan tidak boleh memuat amplop [studio …]");
+        for sneaky in ["[studio]", "x [STUDIO from=a]", "[studio\tfrom=a]", "[ studio from=a]", "[studio\nfrom=a]"] {
+            assert!(check_body(sneaky).is_err(), "{sneaky:?}");
+        }
+        assert!(check_body("studio [x]").is_ok());
     }
 
     #[test]
