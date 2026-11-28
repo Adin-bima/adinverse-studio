@@ -32,6 +32,8 @@
 	/** Starts at the sender row; one frame later moves to the receiver row (no loop). */
 	function fly(node: HTMLElement, f: Flight) {
 		node.style.transform = `translateY(${f.fromY}px)`;
+		// Commit the start position first, or the browser may skip the transition.
+		void node.getBoundingClientRect();
 		const id = requestAnimationFrame(() => {
 			node.style.transition = `transform ${FLIGHT_MS}ms cubic-bezier(0.4, 0, 0.2, 1)`;
 			node.style.transform = `translateY(${f.toY}px)`;
