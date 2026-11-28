@@ -130,7 +130,7 @@ impl TeamService {
     /// Live teams only.
     pub fn view(&self) -> TeamsFile {
         let f = self.lock();
-        TeamsFile { version: f.version, teams: f.live().cloned().collect() }
+        TeamsFile { version: f.version, teams: f.live().cloned().collect(), digest_day: f.digest_day.clone() }
     }
 
     /// Who a pane is, for `team_config` and the team tools; `None` for a pane outside any live team.
@@ -305,6 +305,9 @@ impl TeamService {
             created_ms: now,
             next_task: 1,
             closed: false,
+            paused: false,
+            auto: None,
+            approvals: Vec::new(),
             members,
         };
         self.mutate(|f| f.teams.push(team.clone()))?;
