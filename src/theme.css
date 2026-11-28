@@ -216,3 +216,10 @@ button.primary:disabled {
 		local('JetBrainsMonoNL-SemiBold'),
 		url('../node_modules/@fontsource/jetbrains-mono/files/jetbrains-mono-latin-600-normal.woff2') format('woff2');
 }
+
+/* Studio sidebar: message flight and review status. */
+:root {
+	--msg: #e879c6;
+	--msg-faded: rgb(232 121 198 / 0.55);
+	--st-review: #b48ef0;
+}

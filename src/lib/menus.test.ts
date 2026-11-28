@@ -9,6 +9,7 @@ import {
 	sessionTabMenu,
 	spaceAutoName,
 	sortMenu,
+	teamMenu,
 	spaceMenu,
 	treeEntryMenu,
 	viewerContentMenu,
@@ -257,4 +258,18 @@ test('mention item is offered by viewer content and tree entry menus', () => {
 	const t = treeEntryMenu('src/lib/');
 	expect(t.header).toEqual({ title: 'lib' });
 	expect(ids(t)).toEqual(['mention']);
+});
+
+describe('team_menu', () => {
+	test('open group offers close, then confirm-close', () => {
+		const m = teamMenu({ collapsed: false, name: 'epic-toko' });
+		expect(m.header).toEqual({ title: 'epic-toko' });
+		expect(m.items.map((i) => i.id)).toEqual(['toggle', 'sep', 'closeTeam']);
+		expect(m.items[0]).toMatchObject({ label: 'Tutup grup' });
+		expect(m.items[2]).toMatchObject({ label: 'Tutup tim…', danger: true });
+	});
+	test('collapsed group offers open', () => {
+		const m = teamMenu({ collapsed: true, name: 'epic-toko' });
+		expect(m.items[0]).toMatchObject({ id: 'toggle', label: 'Buka grup' });
+	});
 });

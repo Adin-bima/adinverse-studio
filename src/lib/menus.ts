@@ -324,3 +324,14 @@ export function spaceAutoName(view: SessionView, ws: Workspace): string {
 	const path = spacePath(view, ws);
 	return path ? basename(path) : '';
 }
+
+export function teamMenu(ctx: { collapsed: boolean; name: string }): MenuModel {
+	return {
+		header: { title: ctx.name },
+		items: [
+			{ id: 'toggle', label: ctx.collapsed ? 'Buka grup' : 'Tutup grup' },
+			SEP,
+			{ id: 'closeTeam', label: 'Tutup tim…', danger: true }
+		]
+	};
+}
