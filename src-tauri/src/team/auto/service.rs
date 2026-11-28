@@ -4,10 +4,11 @@ use super::approvals::{ApprovalEntry, ApprovalKind, GRANT_TTL_MS, Grant, approva
 use super::audit::{self, AuditLine};
 use super::makecall::{command_for, validate_args};
 use super::policy::{AutoPolicy, MAX_MAKEFILE_BYTES, canon, full_auto_blockers, take_policy};
-use super::scope::{AutoRun, ScopeReq, allow_warnings, validate_scope};
+use super::scope::{AutoRun, ItemState, Progress, ScopeReq, allow_warnings, final_report, progress, validate_scope};
 use crate::gate::lease::LeaseHolder;
 use crate::studio::layer::{load_layer, repo_key};
 use crate::studio::personas::persona;
+use crate::team::lifecycle::RetireWhy;
 use crate::team::model::*;
 use crate::team::service::TeamService;
 use serde::Serialize;
@@ -711,6 +712,261 @@ impl TeamService {
     }
 }
 
+const MAX_ITEMS_NOTE: usize = 500;
+
+impl TeamService {
+    /// The caller as the live orchestrator of a team that has a full-auto scope.
+    fn scope_caller(&self, holder: &LeaseHolder) -> Result<(Team, Member), String> {
+        let (team, member) = self.live_member(holder).ok_or("pane ini bukan anggota tim Studio")?;
+        if member.role != crate::studio::personas::Role::Orchestrator {
+            return Err("Hanya orchestrator yang mengatur lingkup".into());
+        }
+        if team.auto.is_none() {
+            return Err("Tim ini tidak punya lingkup full auto".into());
+        }
+        Ok((team, member))
+    }
+
+    /// `auto_set_items`: epic and query scopes get their items once, from the orchestrator.
+    pub(crate) fn auto_set_items(&self, holder: &LeaseHolder, items: Vec<crate::team::ops::ItemReq>) -> Result<Value, String> {
+        let (team, _) = self.scope_caller(holder)?;
+        Self::guard_work(&team)?;
+        let now = (self.clock)();
+        let pairs: Vec<(String, String)> = items.into_iter().map(|i| (i.id.trim().to_string(), i.title.trim().to_string())).collect();
+        let (session, name) = (team.session.clone(), team.name.clone());
+        let n = self
+            .mutate(|f| {
+                let t = f.teams.iter_mut().find(|t| !t.closed && t.session == session && t.name == name)?;
+                Some(super::scope::set_items(t.auto.as_mut()?, pairs, now))
+            })?
+            .ok_or_else(|| format!("Tim {name} tidak ditemukan"))??;
+        Ok(json!({ "items": n }))
+    }
+
+    /// `auto_progress`: one item changes state. Stuck items reach the user's list, the last
+    /// `selesai` writes the final report and finishes the team.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn auto_progress(
+        self: &Arc<Self>,
+        holder: &LeaseHolder,
+        item: &str,
+        state: ItemState,
+        note: Option<String>,
+        commit: Option<String>,
+        pr: Option<String>,
+        qa: Option<String>,
+    ) -> Result<Value, String> {
+        let (team, member) = self.scope_caller(holder)?;
+        let now = (self.clock)();
+        let (session, name) = (team.session.clone(), team.name.clone());
+        let note_for_entry = note.clone().map(|n| n.trim().chars().take(MAX_ITEMS_NOTE).collect::<String>());
+        let outcome = self
+            .mutate(|f| {
+                let id = if state == ItemState::Buntu { self.alloc_approval_id(f) } else { String::new() };
+                let t = f.teams.iter_mut().find(|t| !t.closed && t.session == session && t.name == name)?;
+                let run = t.auto.as_mut()?;
+                let first_qa = state == ItemState::NungguQa && !run.items.iter().any(|i| i.state == ItemState::NungguQa && i.id != item);
+                let p = match progress(run, item, state, note, commit, pr, qa, now) {
+                    Ok(p) => p,
+                    Err(e) => return Some(Err(e)),
+                };
+                if first_qa {
+                    run.last_qa_check_ms = now;
+                }
+                if state != ItemState::Buntu {
+                    t.approvals.retain(|a| !(a.kind == ApprovalKind::Decision && a.item.as_deref() == Some(item)));
+                }
+                if p == Progress::BecameStuck {
+                    t.approvals.push(ApprovalEntry {
+                        id,
+                        session: session.clone(),
+                        team: name.clone(),
+                        pane: holder.pane.clone(),
+                        persona: member.persona.clone(),
+                        kind: ApprovalKind::Decision,
+                        target: None,
+                        args: Vec::new(),
+                        summary: note_for_entry.clone().unwrap_or_default(),
+                        item: Some(item.to_string()),
+                        created_ms: now,
+                    });
+                }
+                let run = t.auto.as_ref()?;
+                let counts = counts_of(run);
+                Some(Ok((p, counts, t.clone())))
+            })?
+            .ok_or_else(|| format!("Tim {name} tidak ditemukan"))??;
+        let (p, counts, saved) = outcome;
+        match p {
+            Progress::BecameStuck => {
+                self.notifier.alert(&format!("Tim {name} butuh keputusan"), &format!("{item}: {}", note_for_entry.unwrap_or_default()));
+                self.emit_approvals();
+            }
+            Progress::LeftStuck => self.emit_approvals(),
+            Progress::AllDone => {
+                self.emit_approvals();
+                self.finish_scope(&saved).await?;
+            }
+            Progress::Updated => {}
+        }
+        Ok(json!({ "state": state, "counts": counts }))
+    }
+
+    /// All items done: the final report, `finished`, the user told, the orchestrator told.
+    async fn finish_scope(self: &Arc<Self>, team: &Team) -> Result<(), String> {
+        let Some(run) = team.auto.as_ref() else { return Ok(()) };
+        let path = Path::new(&team.results_dir).join("laporan-akhir.md");
+        let report = final_report(&team.name, run, &self.audit_at());
+        std::fs::create_dir_all(&team.results_dir).and_then(|_| std::fs::write(&path, report)).map_err(|e| format!("Gagal menulis laporan akhir: {e}"))?;
+        let (session, name) = (team.session.clone(), team.name.clone());
+        self.mutate(|f| {
+            if let Some(a) = f.teams.iter_mut().find(|t| !t.closed && t.session == session && t.name == name).and_then(|t| t.auto.as_mut()) {
+                a.finished = true;
+            }
+        })?;
+        self.notifier.alert(&format!("Tim {name} selesai"), &format!("{} butir · laporan-akhir.md", run.items.len()));
+        let path = path.to_string_lossy().into_owned();
+        if let Some(o) = team.members.iter().find(|m| m.role == crate::studio::personas::Role::Orchestrator && alive(m)) {
+            self.send_studio(&session, &o.pane, None, &format!("Lingkup selesai. Laporan: {path}.")).await;
+        }
+        Ok(())
+    }
+
+    /// `retire_senior`: the orchestrator retires a senior whose context is full. The senior's
+    /// pane closes; the summary path is kept for the next senior of the same persona.
+    pub(crate) async fn retire_senior(self: &Arc<Self>, holder: &LeaseHolder, persona_id: &str, summary_path: &str) -> Result<Value, String> {
+        let (team, caller) = self.live_member(holder).ok_or("pane ini bukan anggota tim Studio")?;
+        if caller.role != crate::studio::personas::Role::Orchestrator {
+            return Err("Hanya orchestrator yang boleh memensiunkan senior".into());
+        }
+        let label = persona(persona_id).map_or(persona_id, |p| p.label);
+        let senior = team
+            .members
+            .iter()
+            .find(|m| m.role == crate::studio::personas::Role::Senior && m.persona == persona_id && alive(m))
+            .cloned()
+            .ok_or_else(|| format!("{label} tidak ada di tim ini"))?;
+        let has_assistant = team.members.iter().any(|m| m.role == crate::studio::personas::Role::Assistant && alive(m) && m.parent.as_deref() == Some(senior.pane.as_str()));
+        if has_assistant {
+            return Err(format!("{label} masih punya asisten hidup"));
+        }
+        let full = Path::new(&team.results_dir).join(summary_path);
+        if summary_path.trim().is_empty() || !full.is_file() {
+            return Err(format!("File ringkasan tidak ditemukan: {summary_path}"));
+        }
+        let full = full.to_string_lossy().into_owned();
+        self.retire(&team.session, &senior.pane, RetireWhy::Accepted).await?;
+        let (session, pane) = (team.session.clone(), senior.pane.clone());
+        self.mutate(|f| {
+            if let Some(m) = f.teams.iter_mut().filter(|t| !t.closed && t.session == session).flat_map(|t| t.members.iter_mut()).find(|m| m.pane == pane && m.state == MemberState::Retired) {
+                m.context_path = Some(full.clone());
+            }
+        })?;
+        Ok(json!({ "retired": true }))
+    }
+
+    /// The part of `tick` of full auto: the QA reminder and the daily digest.
+    pub(crate) async fn auto_tick(self: &Arc<Self>, now: u64) {
+        // QA reminders: claim the interval first, so an overlapping tick sends once.
+        let due = |t: &Team, run: &AutoRun| {
+            !t.closed
+                && !t.paused
+                && !run.finished
+                && run.items.iter().any(|i| i.state == ItemState::NungguQa)
+                && now.saturating_sub(run.last_qa_check_ms) >= u64::from(run.qa_check_min) * 60_000
+        };
+        let any_due = self.lock().teams.iter().any(|t| t.auto.as_ref().is_some_and(|r| due(t, r)));
+        if any_due {
+            let claimed = self.mutate(|f| {
+                let mut out: Vec<(String, Option<String>, String)> = Vec::new();
+                for t in f.teams.iter_mut() {
+                    let Some(run) = t.auto.as_ref() else { continue };
+                    if !due(t, run) {
+                        continue;
+                    }
+                    let ids = run.items.iter().filter(|i| i.state == ItemState::NungguQa).map(|i| i.id.clone()).collect::<Vec<_>>().join(", ");
+                    let orch = t.members.iter().find(|m| m.role == crate::studio::personas::Role::Orchestrator && alive(m)).map(|m| m.pane.clone());
+                    out.push((t.session.clone(), orch, ids));
+                    if let Some(run) = t.auto.as_mut() {
+                        run.last_qa_check_ms = now;
+                    }
+                }
+                out
+            });
+            match claimed {
+                Ok(list) => {
+                    for (session, orch, ids) in list {
+                        if let Some(pane) = orch {
+                            let text = format!("Pengingat cek QA perusahaan: {ids}. Cek status di tracker, laporkan dengan auto_progress (selesai bila lolos, kerja bila dikembalikan tester).");
+                            self.send_studio(&session, &pane, None, &text).await;
+                        }
+                    }
+                }
+                Err(e) => eprintln!("pengingat QA: {e}"),
+            }
+        }
+        self.daily_digest(now);
+    }
+
+    /// When the local day changed: the digest of the previous day, then `digest_day` moves.
+    fn daily_digest(&self, now: u64) {
+        let today = self.day_of(now);
+        let old = {
+            let f = self.lock();
+            if f.digest_day.as_deref() == Some(today.as_str()) {
+                return;
+            }
+            f.digest_day.clone()
+        };
+        // Claim the day first: a second tick must not send it again.
+        match self.mutate(|f| {
+            let changed = f.digest_day.as_deref() != Some(today.as_str());
+            f.digest_day = Some(today.clone());
+            changed
+        }) {
+            Ok(true) => {}
+            Ok(false) => return,
+            Err(e) => {
+                eprintln!("ringkasan harian: {e}");
+                return;
+            }
+        }
+        let Some(day) = old else { return };
+        let mut seen: Vec<String> = Vec::new();
+        let mut per_team: Vec<(String, usize, usize)> = Vec::new();
+        for t in self.lock().teams.iter() {
+            if seen.contains(&t.results_dir) || !Path::new(&t.results_dir).is_dir() {
+                continue;
+            }
+            seen.push(t.results_dir.clone());
+            match audit::day_counts(Path::new(&t.results_dir), &day) {
+                Ok((ran, failed)) => per_team.push((t.name.clone(), ran, failed)),
+                Err(e) => eprintln!("jejak {}: {e}", t.name),
+            }
+        }
+        if let Some((title, body)) = audit::digest_text(&per_team, &day) {
+            self.notifier.alert(&title, &body);
+        }
+    }
+
+    fn day_of(&self, ms: u64) -> String {
+        chrono::DateTime::from_timestamp_millis(ms as i64)
+            .map(|t| t.with_timezone(&chrono::Local).format("%Y-%m-%d").to_string())
+            .unwrap_or_default()
+    }
+}
+
+fn counts_of(run: &AutoRun) -> Value {
+    let n = |s: ItemState| run.items.iter().filter(|i| i.state == s).count();
+    json!({
+        "antre": n(ItemState::Antre),
+        "kerja": n(ItemState::Kerja),
+        "nunggu_qa": n(ItemState::NungguQa),
+        "selesai": n(ItemState::Selesai),
+        "buntu": n(ItemState::Buntu),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1129,5 +1385,258 @@ mod tests {
         assert_eq!(v, json!({"logged": true}));
         let last = trail_lines(&f).pop().unwrap();
         assert_eq!((last.result.as_str(), last.note.as_deref(), last.action.as_str()), ("ok", Some("selesai"), "push"));
+    }
+
+    // ---- scope, QA reminder, retire, digest (3c task 7) ----
+
+    async fn epic_team(f: &Fx) {
+        write_project(f, true);
+        team(f).await;
+        idle(f);
+        f.svc.set_mode("kerja", "epic-toko", TeamMode::FullAuto, Some(scope(ScopeKind::Epic, "EPIC-1"))).await.unwrap();
+        f.api.calls.lock().unwrap().clear();
+    }
+
+    async fn call(f: &Fx, pane: &str, op: TeamOp) -> Result<serde_json::Value, String> {
+        let (out, _r, _c) = ReplySink::test_pair(1);
+        f.svc.handle(holder(pane), op, &out).await
+    }
+
+    fn set_items(ids: &[&str]) -> TeamOp {
+        TeamOp::AutoSetItems { items: ids.iter().map(|i| crate::team::ops::ItemReq { id: i.to_string(), title: format!("judul {i}") }).collect() }
+    }
+
+    fn prog(item: &str, state: ItemState, note: Option<&str>) -> TeamOp {
+        TeamOp::AutoProgress { item: item.into(), state, note: note.map(str::to_string), commit: None, pr: None, qa: None }
+    }
+
+    fn set_clock(f: &Fx, ms: u64) {
+        f.now.store(ms, Ordering::SeqCst);
+    }
+
+    fn alerts(f: &Fx) -> Vec<(String, String)> {
+        f.alerts.0.lock().unwrap().clone()
+    }
+
+    fn texts(f: &Fx) -> Vec<String> {
+        prompts(f).into_iter().map(|p| p.1).collect()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn scope_tools_owner_and_once() {
+        let f = fx();
+        epic_team(&f).await;
+        let e = call(&f, "w1:p2", set_items(&["epic-1"])).await.unwrap_err();
+        assert_eq!(e, "Hanya orchestrator yang mengatur lingkup");
+        let e = call(&f, "w1:p2", prog("epic-1", ItemState::Kerja, None)).await.unwrap_err();
+        assert_eq!(e, "Hanya orchestrator yang mengatur lingkup");
+        call(&f, "w1:p1", set_items(&["epic-1", "epic-2"])).await.unwrap();
+        let e = call(&f, "w1:p1", set_items(&["epic-3"])).await.unwrap_err();
+        assert!(e.contains("sudah diambil"), "{e}");
+        let v = call(&f, "w1:p1", prog("epic-1", ItemState::Kerja, None)).await.unwrap();
+        assert_eq!(v, json!({"state": "kerja", "counts": {"antre": 1, "kerja": 1, "nunggu_qa": 0, "selesai": 0, "buntu": 0}}));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn scope_tools_need_an_auto_team() {
+        let f = fx();
+        team(&f).await;
+        let e = call(&f, "w1:p1", set_items(&["a"])).await.unwrap_err();
+        assert_eq!(e, "Tim ini tidak punya lingkup full auto");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn stuck_creates_decision() {
+        let f = fx();
+        epic_team(&f).await;
+        call(&f, "w1:p1", set_items(&["epic-1"])).await.unwrap();
+        call(&f, "w1:p1", prog("epic-1", ItemState::Buntu, Some("pakai API v1 atau v2?"))).await.unwrap();
+        let a = f.svc.approvals();
+        assert_eq!(a.len(), 1);
+        assert_eq!((a[0].kind, a[0].summary.as_str(), a[0].item.as_deref()), (ApprovalKind::Decision, "pakai API v1 atau v2?", Some("epic-1")));
+        let al = alerts(&f);
+        assert_eq!(al.len(), 1);
+        assert_eq!((al[0].0.as_str(), al[0].1.as_str()), ("Tim epic-toko butuh keputusan", "epic-1: pakai API v1 atau v2?"));
+        call(&f, "w1:p1", prog("epic-1", ItemState::Kerja, None)).await.unwrap();
+        assert!(f.svc.approvals().is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn all_done_finishes() {
+        let f = fx();
+        epic_team(&f).await;
+        call(&f, "w1:p1", set_items(&["epic-1", "epic-2"])).await.unwrap();
+        for id in ["epic-1", "epic-2"] {
+            call(&f, "w1:p1", prog(id, ItemState::Selesai, None)).await.unwrap();
+        }
+        let team = f.svc.view().teams[0].clone();
+        assert!(team.auto.as_ref().unwrap().finished);
+        let report = std::fs::read_to_string(Path::new(&team.results_dir).join("laporan-akhir.md")).unwrap();
+        assert!(report.contains("| epic-1 |") && report.contains("| epic-2 |"), "{report}");
+        let al = alerts(&f);
+        assert_eq!((al[0].0.as_str(), al[0].1.as_str()), ("Tim epic-toko selesai", "2 butir · laporan-akhir.md"));
+        let path = Path::new(&team.results_dir).join("laporan-akhir.md");
+        assert!(texts(&f).iter().any(|t| t.contains(&format!("Lingkup selesai. Laporan: {}.", path.display()))));
+        let spawn = TeamOp::SpawnAssistant { field: Some("fe".into()), kind: None, title: None, task: "x".into(), cwd: None, branch: None, timeout_s: 1 };
+        let e = call(&f, "w1:p2", TeamOp::SpawnSenior { persona: "senior-be".into() }).await;
+        assert!(e.is_err());
+        let e = call(&f, "w1:p2", spawn).await.unwrap_err();
+        assert!(e.contains("sudah selesai"), "{e}");
+        let v = ask(&f, "w1:p2", "push", &[]).await.unwrap();
+        assert_eq!(v["status"], "rejected");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn qa_reminder_every_interval() {
+        let f = fx();
+        epic_team(&f).await;
+        set_clock(&f, 0);
+        call(&f, "w1:p1", set_items(&["epic-1"])).await.unwrap();
+        call(&f, "w1:p1", prog("epic-1", ItemState::NungguQa, None)).await.unwrap();
+        let min = 60_000;
+        set_clock(&f, 30 * min - 1000);
+        f.svc.tick().await;
+        assert!(texts(&f).is_empty());
+        set_clock(&f, 30 * min);
+        f.svc.tick().await;
+        let t = texts(&f);
+        assert_eq!(t.len(), 1, "{t:?}");
+        assert!(t[0].contains("Pengingat cek QA perusahaan: epic-1"), "{}", t[0]);
+        set_clock(&f, 45 * min);
+        f.svc.tick().await;
+        assert_eq!(texts(&f).len(), 1);
+        set_clock(&f, 60 * min);
+        f.svc.tick().await;
+        assert_eq!(texts(&f).len(), 2);
+        f.svc.pause("kerja", "epic-toko").await.unwrap();
+        f.api.calls.lock().unwrap().clear();
+        set_clock(&f, 120 * min);
+        f.svc.tick().await;
+        assert!(texts(&f).is_empty());
+    }
+
+    fn save_summary(f: &Fx, rel: &str) -> String {
+        let dir = f.svc.view().teams[0].results_dir.clone();
+        let p = Path::new(&dir).join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, "ringkasan").unwrap();
+        p.to_string_lossy().into_owned()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn retire_and_respawn_senior_with_context() {
+        let f = fx();
+        f.svc.create_team(req(&f, &["senior-be"])).await.unwrap();
+        f.api.calls.lock().unwrap().clear();
+        let op = |p: &str, s: &str| TeamOp::RetireSenior { persona: p.into(), summary_path: s.into() };
+        let e = call(&f, "w1:p2", op("senior-be", "seniors/senior-be.md")).await.unwrap_err();
+        assert_eq!(e, "Hanya orchestrator yang boleh memensiunkan senior");
+        let e = call(&f, "w1:p1", op("senior-fe", "seniors/x.md")).await.unwrap_err();
+        assert!(e.ends_with("tidak ada di tim ini"), "{e}");
+        let e = call(&f, "w1:p1", op("senior-be", "seniors/senior-be.md")).await.unwrap_err();
+        assert_eq!(e, "File ringkasan tidak ditemukan: seniors/senior-be.md");
+        let path = save_summary(&f, "seniors/senior-be.md");
+        // A live assistant of the senior blocks the retire.
+        let asst = Member {
+            pane: "w9:p1".into(),
+            workspace_id: "w9".into(),
+            persona: "be-assistant".into(),
+            role: crate::studio::personas::Role::Assistant,
+            field: Some("be".into()),
+            parent: Some("w1:p2".into()),
+            task_id: None,
+            title: None,
+            cwd: "/tmp".into(),
+            branch: None,
+            state: MemberState::Working,
+            lease_ids: vec![],
+            created_ms: 0,
+            reported_ms: None,
+            report_path: None,
+            current_task: None,
+            context_path: None,
+        };
+        f.svc.mutate(|t| t.teams[0].members.push(asst)).unwrap();
+        let e = call(&f, "w1:p1", op("senior-be", "seniors/senior-be.md")).await.unwrap_err();
+        assert!(e.ends_with("masih punya asisten hidup"), "{e}");
+        f.svc.mutate(|t| t.teams[0].members.retain(|m| m.pane != "w9:p1")).unwrap();
+
+        call(&f, "w1:p1", op("senior-be", "seniors/senior-be.md")).await.unwrap();
+        let calls = f.api.calls.lock().unwrap().clone();
+        assert!(calls.iter().any(|c| c.1 == "pane.close" && c.2["pane_id"] == "w1:p2"), "{calls:?}");
+        assert!(!calls.iter().any(|c| c.1 == "workspace.close"), "the team space must stay");
+        let t = f.svc.view().teams[0].clone();
+        let old = t.members.iter().find(|m| m.pane == "w1:p2").unwrap();
+        assert_eq!((old.state, old.context_path.as_deref()), (MemberState::Retired, Some(path.as_str())));
+        assert!(t.members.iter().any(|m| m.pane == "w1:p1" && m.state != MemberState::Retired));
+
+        f.api.reply("pane.split", Ok(json!({"type": "pane_info", "pane": {"pane_id": "w1:p4"}})));
+        f.api.calls.lock().unwrap().clear();
+        call(&f, "w1:p1", TeamOp::SpawnSenior { persona: "senior-be".into() }).await.unwrap();
+        let calls = f.api.calls.lock().unwrap().clone();
+        // The retired senior's pane is not a split target: the new one goes beside the orchestrator.
+        let split = calls.iter().find(|c| c.1 == "pane.split").unwrap();
+        assert_eq!(split.2["target_pane_id"], "w1:p1");
+        let all = serde_json::to_string(&calls.iter().map(|c| c.2.clone()).collect::<Vec<_>>()).unwrap();
+        assert!(all.contains(&format!("Ringkasan konteks sebelumnya: {path}")), "{all}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn daily_digest_once() {
+        let f = fx();
+        epic_team(&f).await;
+        let base = 1_800_000_000_000u64;
+        set_clock(&f, base);
+        let day = f.svc.day_of(base);
+        let dir = f.svc.view().teams[0].results_dir.clone();
+        std::fs::create_dir_all(&dir).unwrap();
+        let line = format!("{{\"at\":\"{day}T10:00:00+07:00\",\"by\":\"auto\",\"result\":\"dijalankan\"}}\n");
+        std::fs::write(Path::new(&dir).join(audit::AUDIT_FILE), line.repeat(3)).unwrap();
+        f.svc.mutate(|t| t.digest_day = Some(day.clone())).unwrap();
+        f.svc.tick().await;
+        assert!(alerts(&f).is_empty(), "same day: nothing");
+        set_clock(&f, base + 36 * 3_600_000);
+        f.svc.tick().await;
+        let al = alerts(&f);
+        assert_eq!(al.len(), 1, "{al:?}");
+        assert_eq!(al[0].0, format!("Ringkasan full auto {day}"));
+        assert!(al[0].1.contains("epic-toko: 3 tindakan otomatis, 0 gagal"), "{}", al[0].1);
+        f.svc.tick().await;
+        assert_eq!(alerts(&f).len(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn restart_keeps_scope_and_pending() {
+        let f = fx();
+        epic_team(&f).await;
+        set_clock(&f, 0);
+        call(&f, "w1:p1", set_items(&["epic-1"])).await.unwrap();
+        call(&f, "w1:p1", prog("epic-1", ItemState::NungguQa, None)).await.unwrap();
+        let min = 60_000;
+        set_clock(&f, 20 * min);
+        ask(&f, "w1:p2", "merge-release", &[]).await.unwrap();
+        assert_eq!(f.svc.approvals().len(), 1);
+        f.api.calls.lock().unwrap().clear();
+        // The GUI restarts: a new service reads teams.json.
+        let clock = f.now.clone();
+        let svc = crate::team::service::TeamService::with_clock(
+            f.data.path(),
+            f.gate.clone(),
+            f.api.clone(),
+            f.panes.clone(),
+            f.studio.clone(),
+            f.events.clone(),
+            f.alerts.clone(),
+            Arc::new(move || clock.load(Ordering::SeqCst)),
+        );
+        assert_eq!(svc.approvals().len(), 1);
+        assert_eq!(svc.view().teams[0].auto.as_ref().unwrap().items[0].state, ItemState::NungguQa);
+        assert_eq!(svc.consume_grant(&holder("w1:p2"), "merge-release", &[])["ok"], false);
+        set_clock(&f, 29 * min);
+        svc.tick().await;
+        assert!(texts(&f).is_empty());
+        set_clock(&f, 30 * min);
+        svc.tick().await;
+        assert!(texts(&f).iter().any(|t| t.contains("Pengingat cek QA perusahaan: epic-1")), "{:?}", texts(&f));
     }
 }

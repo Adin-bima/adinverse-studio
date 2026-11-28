@@ -10,6 +10,7 @@ use crate::studio::layer::{config_dir_for, load_layer};
 use crate::studio::settings::AssistantMode;
 use crate::studio::personas::{PersonaDef, agent_name, assistants_of_field, persona as persona_def};
 use tokio::time::{Duration, Instant};
+use super::auto::scope::ItemState;
 use super::model::*;
 use super::service::TeamService;
 use super::triage::{Domain, slug, triage_markdown};
@@ -45,6 +46,23 @@ pub enum TeamOp {
         args: Vec<String>,
     },
     ReportAction { approval: String, ok: bool, note: Option<String> },
+    AutoSetItems { items: Vec<ItemReq> },
+    AutoProgress {
+        item: String,
+        state: ItemState,
+        note: Option<String>,
+        commit: Option<String>,
+        pr: Option<String>,
+        qa: Option<String>,
+    },
+    RetireSenior { persona: String, summary_path: String },
+}
+
+/// One scope item the orchestrator fills in (`auto_set_items`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ItemReq {
+    pub id: String,
+    pub title: String,
 }
 
 fn domain_word(d: Domain) -> &'static str {
@@ -98,6 +116,9 @@ impl TeamService {
             TeamOp::RecordTriage { item, domain, evidence } => self.record_triage(&holder, &item, &domain, &evidence),
             TeamOp::RequestApproval { target, summary, args } => self.request_approval(&holder, &target, &summary, args),
             TeamOp::ReportAction { approval, ok, note } => self.report_action(&holder, &approval, ok, note),
+            TeamOp::AutoSetItems { items } => self.auto_set_items(&holder, items),
+            TeamOp::AutoProgress { item, state, note, commit, pr, qa } => self.auto_progress(&holder, &item, state, note, commit, pr, qa).await,
+            TeamOp::RetireSenior { persona, summary_path } => self.retire_senior(&holder, &persona, &summary_path).await,
         }
     }
 
@@ -126,6 +147,13 @@ impl TeamService {
         if let Some(dir) = &install_dir {
             ensure_installed(dir, def.id)?;
         }
+        let previous_context = team
+            .members
+            .iter()
+            .rev()
+            .find(|m| m.role == Role::Senior && m.persona == def.id && m.state == MemberState::Retired && m.context_path.is_some())
+            .and_then(|m| m.context_path.clone());
+        // Retired seniors never take the split: their pane is closed.
         let seniors: Vec<&Member> = team.members.iter().filter(live_senior).collect();
         let (target, direction) = match seniors.last() {
             Some(m) => (m.pane.clone(), "down"),
@@ -159,6 +187,7 @@ impl TeamService {
             reported_ms: None,
             report_path: None,
             current_task: None,
+            context_path: None,
         };
         let name = team.name.clone();
         let added = self.mutate(|f| match f.teams.iter_mut().find(|t| !t.closed && t.session == session && t.name == name) {
@@ -177,12 +206,11 @@ impl TeamService {
             TeamKind::Epic => "epic",
             TeamKind::Bugfix => "bugfix",
         };
-        let prompt = envelope(
-            "studio",
-            "studio",
-            None,
-            &format!("Kamu {} tim {name} ({kind_word}). Panggil team_config() lalu tunggu tugas.", def.label),
-        );
+        let mut body = format!("Kamu {} tim {name} ({kind_word}). Panggil team_config() lalu tunggu tugas.", def.label);
+        if let Some(path) = previous_context {
+            body.push_str(&format!("\nRingkasan konteks sebelumnya: {path}"));
+        }
+        let prompt = envelope("studio", "studio", None, &body);
         let label = format!("{} · {name}", def.label);
         let started = start_persona(self.api.as_ref(), session, &pane, def.id, &label, &team.results_dir, None, &prompt).await;
         let state = if started.is_ok() { MemberState::Working } else { MemberState::Failed };
@@ -426,6 +454,7 @@ impl TeamService {
             reported_ms: None,
             report_path: None,
             current_task: None,
+            context_path: None,
         };
         let team_name = team.name.clone();
         let added = self.mutate(|f| match f.teams.iter_mut().find(|t| !t.closed && t.session == session && t.name == team_name) {

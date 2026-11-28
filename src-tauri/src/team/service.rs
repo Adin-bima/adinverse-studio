@@ -324,6 +324,7 @@ impl TeamService {
                 reported_ms: None,
                 report_path: None,
                 current_task: None,
+                context_path: None,
             })
             .collect();
         let team = Team {
@@ -728,6 +729,7 @@ pub(crate) mod tests {
             reported_ms: None,
             report_path: None,
             current_task: None,
+            context_path: None,
         };
         f.svc.mutate(|file| file.teams[0].members.push(asst)).unwrap();
         assert_eq!(f.gate.holder_leases(&holder).len(), 1);
@@ -772,6 +774,7 @@ pub(crate) mod tests {
             reported_ms: None,
             report_path: None,
             current_task: None,
+            context_path: None,
         };
         f.svc.mutate(|file| file.teams[0].members.push(asst)).unwrap();
         let c = f.svc.caller(&LeaseHolder { session: "kerja".into(), pane: "w9:p1".into() }).unwrap();

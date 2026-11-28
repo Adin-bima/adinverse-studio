@@ -78,6 +78,9 @@ pub struct Member {
     pub report_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub current_task: Option<String>,
+    /// Summary file a retired senior left; the next senior of the same persona reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_path: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -273,6 +276,7 @@ mod tests {
             reported_ms: None,
             report_path: None,
             current_task: None,
+            context_path: None,
         }
     }
 

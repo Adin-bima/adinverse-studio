@@ -331,6 +331,7 @@ mod tests {
             reported_ms: None,
             report_path: None,
             current_task: None,
+            context_path: None,
         }
     }
 

@@ -603,6 +603,44 @@ pub fn tool_list() -> Value {
             }
         },
         {
+            "name": "auto_set_items",
+            "description": "Orchestrator full auto: isi butir lingkup epic/query sekali saat mulai.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "items": {
+                        "type": "array",
+                        "description": "Butir lingkup, urut pengerjaan",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": { "type": "string", "description": "Id butir unik, mis. epic-1" },
+                                "title": { "type": "string", "description": "Judul singkat" }
+                            },
+                            "required": ["id", "title"]
+                        }
+                    }
+                },
+                "required": ["items"]
+            }
+        },
+        {
+            "name": "auto_progress",
+            "description": "Orchestrator full auto: laporkan status satu butir lingkup (kerja, nunggu_qa, selesai, buntu). buntu wajib berisi pertanyaan di note dan masuk daftar keputusan user. Jawaban: {state, counts}.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "item": { "type": "string", "description": "Id butir" },
+                    "state": { "type": "string", "enum": ["kerja", "nunggu_qa", "selesai", "buntu"], "description": "Status baru" },
+                    "note": { "type": "string", "description": "Catatan; wajib untuk buntu" },
+                    "commit": { "type": "string", "description": "Commit hasil (opsional)" },
+                    "pr": { "type": "string", "description": "Tautan PR (opsional)" },
+                    "qa": { "type": "string", "description": "Hasil atau tautan QA (opsional)" }
+                },
+                "required": ["item", "state"]
+            }
+        },
+        {
             "name": "queue_task",
             "description": "Masukkan task ke antrian agent. Diluncurkan sebagai coding agent di space (atau worktree bila ada branch) baru saat memori cukup. Session dan folder bawaan dari pane pemanggil.",
             "inputSchema": {
@@ -734,6 +772,18 @@ pub fn tool_list() -> Value {
                     "pane": { "type": "string", "description": "Id pane asisten, dari spawn_assistant" }
                 },
                 "required": ["pane"]
+            }
+        },
+        {
+            "name": "retire_senior",
+            "description": "Orchestrator: pensiunkan senior yang konteksnya penuh. Tulis dulu ringkasan konteksnya ke file (relatif = folder hasil tim, mis. seniors/senior-be.md); senior tidak boleh punya asisten hidup. Menutup pane senior; spawn_senior berikutnya untuk persona itu menerima path ringkasannya. Jawaban: {retired:true}.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "persona": { "type": "string", "description": "Id persona senior, mis. senior-be" },
+                    "summary_path": { "type": "string", "description": "File ringkasan konteks (relatif ke folder hasil tim, atau absolut)" }
+                },
+                "required": ["persona", "summary_path"]
             }
         },
         {
@@ -914,6 +964,40 @@ pub async fn call(name: &str, args: Value, ctx: &McpCtx) -> Result<Value, String
             let a = parse::<RetireArg>(args)?;
             super::team_tools::team_call(ctx, crate::team::ops::TeamOp::RetireAssistant { pane: a.pane }).await
         }
+        "retire_senior" => {
+            #[derive(Deserialize)]
+            struct RetireSeniorArg {
+                persona: String,
+                summary_path: String,
+            }
+            let a = parse::<RetireSeniorArg>(args)?;
+            super::team_tools::team_call(ctx, crate::team::ops::TeamOp::RetireSenior { persona: a.persona, summary_path: a.summary_path }).await
+        }
+        "auto_set_items" => {
+            #[derive(Deserialize)]
+            struct SetItemsArg {
+                items: Vec<crate::team::ops::ItemReq>,
+            }
+            let a = parse::<SetItemsArg>(args)?;
+            super::team_tools::team_call(ctx, crate::team::ops::TeamOp::AutoSetItems { items: a.items }).await
+        }
+        "auto_progress" => {
+            #[derive(Deserialize)]
+            struct ProgressArg {
+                item: String,
+                state: crate::team::auto::scope::ItemState,
+                note: Option<String>,
+                commit: Option<String>,
+                pr: Option<String>,
+                qa: Option<String>,
+            }
+            let a = parse::<ProgressArg>(args)?;
+            super::team_tools::team_call(
+                ctx,
+                crate::team::ops::TeamOp::AutoProgress { item: a.item, state: a.state, note: a.note, commit: a.commit, pr: a.pr, qa: a.qa },
+            )
+            .await
+        }
         "send_message" => {
             #[derive(Deserialize)]
             struct SendMessageArg {
@@ -1071,7 +1155,7 @@ mod tests {
         let names: Vec<_> = tool_list().as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
         assert_eq!(
             names,
-            ["acquire_slot", "cancel_reminder", "cancel_task", "lease_account", "list_leases", "list_queue", "list_reminders", "memory_status", "notify", "queue_task", "record_triage", "release_account", "release_by_holder", "release_slot", "remind", "renew_lease", "report_action", "report_task", "request_approval", "retire_assistant", "send_message", "spawn_assistant", "spawn_senior", "team_config", "wait_for_capacity"]
+            ["acquire_slot", "auto_progress", "auto_set_items", "cancel_reminder", "cancel_task", "lease_account", "list_leases", "list_queue", "list_reminders", "memory_status", "notify", "queue_task", "record_triage", "release_account", "release_by_holder", "release_slot", "remind", "renew_lease", "report_action", "report_task", "request_approval", "retire_assistant", "retire_senior", "send_message", "spawn_assistant", "spawn_senior", "team_config", "wait_for_capacity"]
         );
     }
 

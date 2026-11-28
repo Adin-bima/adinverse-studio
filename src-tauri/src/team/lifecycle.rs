@@ -115,7 +115,13 @@ impl TeamService {
         let claimed = self.mutate(|f| {
             let (t, i) = f.member_mut(session, pane)?;
             let m = &mut t.members[i];
-            if m.role != Role::Assistant || (why == RetireWhy::Auto && m.state != MemberState::Review) {
+            let role_ok = match m.role {
+                Role::Assistant => true,
+                // A senior only goes when the orchestrator accepts its summary.
+                Role::Senior => why == RetireWhy::Accepted,
+                _ => false,
+            };
+            if !role_ok || (why == RetireWhy::Auto && m.state != MemberState::Review) {
                 return None;
             }
             let before = m.state;
@@ -125,7 +131,16 @@ impl TeamService {
         let Some((team, me, before)) = claimed else {
             return Ok(());
         };
-        let closed = self.close_space(session, &me.workspace_id).await;
+        // A senior shares the team space: only its pane closes. An assistant has a space of its own.
+        let closed = if me.role == Role::Senior {
+            match self.api.call(session, "pane.close", json!({ "pane_id": me.pane })).await {
+                Ok(_) => Ok(()),
+                Err(e) if e.contains("not_found") => Ok(()),
+                Err(e) => Err(e),
+            }
+        } else {
+            self.close_space(session, &me.workspace_id).await
+        };
         if let Err(e) = closed {
             // The agent may still run: keep it tracked, with its slots, and let the caller retry.
             let _ = self.mutate(|f| {
@@ -134,7 +149,8 @@ impl TeamService {
                 }
             });
             eprintln!("pensiun {pane}: {e}");
-            return Err(format!("Gagal menutup space asisten {pane}: {e}"));
+            let what = if me.role == Role::Senior { "pane senior" } else { "space asisten" };
+            return Err(format!("Gagal menutup {what} {pane}: {e}"));
         }
         self.gate.release_holder(&LeaseHolder { session: session.to_string(), pane: pane.to_string() }, true);
         if why == RetireWhy::Auto {
@@ -179,6 +195,7 @@ impl TeamService {
                 let _ = self.retire(session, &m.pane, RetireWhy::Auto).await;
             }
         }
+        self.auto_tick(now).await;
     }
 
     /// `m`'s pane is gone: mark it `Failed` (once), free its leases and tell who must know.
