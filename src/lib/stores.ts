@@ -9,6 +9,7 @@ import { toast } from './toast';
 import type { SessionView } from './types';
 import { EMPTY_VIEWER, setRatio, type ViewerState } from './viewer-state';
 import { isLinux, normalizeRenderMode, normalizeSmoothScroll } from './settings';
+import { queuePanelOpen } from './queue';
 
 export type TabStatus = { status: LiveStatus; message?: string };
 
@@ -310,6 +311,8 @@ export function openTab(name: string) {
 }
 
 export function activate(name: string | null) {
+	// The queue panel covers the terminal; choosing a session tab must show it.
+	queuePanelOpen.set(false);
 	active.set(name);
 	api.setActiveSession(name).catch((e) => console.error('set_active_session', e));
 	persist();

@@ -1,6 +1,7 @@
 import { derived, get, writable } from 'svelte/store';
 import * as api from './api';
 import { agentsNeedingYou, agentsNeedingYouIn, agentsWorking, agentsWorkingIn, type AgentRow } from './agents';
+import { queuePanelOpen } from './queue';
 import { activate, active, openTabs, views } from './stores';
 import { markPendingClick, setLastActiveFromClick, spacePane, type PaneRef } from './last-pane';
 import type { SessionView } from './types';
@@ -13,6 +14,7 @@ export const navError = writable('');
 export async function focusSpace(session: string, workspaceId: string) {
 	// A favorite, sidebar or palette click on a space: its pane becomes the last active one.
 	markPendingClick(session, spacePane(get(views)[session] ?? null, workspaceId));
+	queuePanelOpen.set(false);
 	navError.set('');
 	try {
 		await api.herdrCall(session, 'workspace.focus', { workspace_id: workspaceId });
@@ -25,6 +27,7 @@ export async function focusSpace(session: string, workspaceId: string) {
 export async function jumpToAgent(row: Pick<AgentRow, 'session' | 'workspaceId' | 'paneId'>) {
 	lastJump.set({ session: row.session, paneId: row.paneId, at: Date.now() });
 	setLastActiveFromClick({ session: row.session, paneId: row.paneId });
+	queuePanelOpen.set(false);
 	navError.set('');
 	if (get(active) !== row.session) activate(row.session);
 	try {
@@ -41,6 +44,7 @@ export const FOCUS_TERMINAL = 'studio:focus-terminal';
 /** Session tab, space and pane of `ref`, then keyboard focus in its terminal. */
 export async function openPane(ref: PaneRef): Promise<void> {
 	setLastActiveFromClick(ref);
+	queuePanelOpen.set(false);
 	navError.set('');
 	if (get(active) !== ref.session) activate(ref.session);
 	const pane = get(views)[ref.session]?.panes.find((p) => p.id === ref.paneId);
