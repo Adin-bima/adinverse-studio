@@ -24,6 +24,13 @@ Semua perubahan penting pada Adinverse Studio dicatat di sini. Format mengikuti 
 - Animasi pesan antar pane di sidebar Studio, dengan fallback tanpa gerakan (chip yang memudar) saat OS meminta reduce motion atau mode Render CPU.
 - Edit file teks langsung di viewer: tombol "Edit" di baris path membuka editor dengan "Simpan" (`Ctrl+S`), "Format" lewat Prettier milik project (`Shift+Alt+F`), pengaturan "Format saat simpan", tanda ● untuk perubahan yang belum disimpan, banner kalau file berubah di disk, dan konfirmasi "Buang perubahan?" saat keluar atau menutup tab.
 - File Markdown juga bisa diedit: "Edit" di tampilan render maupun source membuka editor dengan syntax highlighting Markdown, lalu "Selesai" kembali ke tampilan sebelumnya dengan isi terbaru.
+- Mode tim Manual dan Full auto: tim full auto berjalan sampai lingkupnya habis (daftar plan, epic, atau query tracker), berlabel `AUTO` di sidebar dan pane, lalu menulis `laporan-akhir.md` dan mengirim notifikasi.
+- Daftar approval di bagian "Agent butuh kamu": setujui, tolak, atau setujui semua per tim; tool MCP `request_approval` dan `report_action`.
+- Makefile tim dan hook tindakan keluar: `git push`, `gh`, dan skrip merge atau tracker hanya lewat target Makefile tim yang disetujui sekali pakai; hook menolak bentuk tersamar dan Makefile yang berubah.
+- Daftar izin per project di Pengaturan, Tim (kotak centang, bawaan kosong), dengan tombol "Pakai saran" dari `auto.external` di `STUDIO.md` dan peringatan untuk `merge-release`.
+- Lingkup plan, epic, dan query dengan tunggu QA perusahaan: tool `auto_set_items`, `auto_progress`, `retire_senior`, dan pengingat QA berkala dari Studio.
+- Jeda dan Lanjutkan tim: menolak spawn, pesan tugas, dan approval sampai dilanjutkan.
+- Jejak tindakan (`jejak.jsonl`) dan ringkasan harian per tim full auto.
 
 ## [0.4.0-alpha.1] - 2026-11-27
 

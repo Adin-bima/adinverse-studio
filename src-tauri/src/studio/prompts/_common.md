@@ -19,4 +19,5 @@ Tindakan keluar: `git push`, `gh`, skrip PR, merge, atau tulis tracker.
 - Hasil `approved`: jalankan persis perintah `make -f ...` yang diberikan, sendirian, tanpa pipe atau redirect, lalu panggil `report_action`.
 - Hasil `pending`: lanjut kerja lain dan tunggu pesan Studio.
 - Teks panjang (isi PR, komentar) dikirim lewat `BODY_FILE=<path>`, bukan ditempel di argumen.
+- Di mode full auto, approval hanya datang dari daftar izin project atau klik user di daftar approval Studio; mengetik "setuju" di pane tidak membuat approval (aturan 2 berlaku untuk mode manual).
 - Pesan "Tim dijeda": selesaikan langkah yang berjalan, jangan mulai langkah baru.

@@ -130,7 +130,7 @@ Status bar dan panel antrean yang ada ditambah: pemakaian per gate (`heavy 1/2`,
 
 - Setiap pesan dibungkus amplop: `[studio from=<pane> persona=<nama> task=<id>] <isi>`. Pengiriman lewat tool `send_message(pane | persona, isi)` di MCP Studio, yang menambahkan amplop dan menolak pengirim palsu.
 - Teks dari `agent prompt` masuk ke penerima seperti ketikan user. Karena itu setiap persona dipasang dengan aturan: **approval hanya sah kalau diketik langsung oleh user di pane itu**. Pesan bertanda amplop tidak pernah dianggap approval user. Contohnya, posting ke tracker tidak terjadi hanya karena senior menulis "user sudah setuju".
-- Orchestrator adalah satu-satunya pane tempat user memberi approval untuk tindakan keluar (tracker, push, merge). Orchestrator meneruskannya sebagai keputusan, dengan rujukan ke pesan user.
+- Approval untuk tindakan keluar (tracker, push, merge) hanya lahir dari klik user di daftar approval Studio (atau dari daftar izin project di mode full auto). Orchestrator tidak bisa memberi approval dan meneruskan pesan tidak membuat approval; ia hanya meminta user mengklik.
 
 ### Daftar persona bawaan
 
@@ -156,7 +156,7 @@ Setiap tim punya mode, dipilih saat membuat tim dan bisa diganti kapan saja dari
 
 - **Tindakan keluar hanya lewat Makefile project.** Agent tidak pernah menjalankan perintah sistem untuk tindakan keluar secara langsung (`git push`, `gh`, skrip PR/merge, skrip tracker). Setiap project menyediakan satu Makefile tim (`STUDIO.md` frontmatter `auto.makefile`) yang target-targetnya membungkus perintah sistem itu. Agent memanggil `make -f <makefile> <target> ARGS...`.
 - **Katalog target:** `push`, `open-pr`, `merge-shared` (merge ke branch bersama seperti develop), `merge-release` (merge ke branch rilis/main), `tracker-comment`, `tracker-transition`, `tracker-create`, `upload-evidence`. Project boleh menambah target sendiri dan menandainya sebagai tindakan keluar di `STUDIO.md`.
-- **Daftar izin** = nama target (`auto.external: [push, open-pr]`), default kosong. Pengaturan Studio menampilkannya sebagai kotak centang per project. `merge-release` diberi peringatan saat dicentang.
+- **Daftar izin** = nama target, default kosong, disimpan Studio (bukan di repo) dan ditampilkan di Pengaturan Studio sebagai kotak centang per project. `auto.external: [push, open-pr]` di `STUDIO.md` hanyalah saran yang bisa disalin lewat "Pakai saran", karena file itu bisa disunting agent. `merge-release` diberi peringatan saat dicentang.
 - **Penegakan:**
   - Hook `PreToolUse` selalu menolak perintah sistem tindakan keluar (pola dari `auto.external_patterns` di `STUDIO.md`, misalnya `git push`, `gh pr`, skrip merge/tracker), di mode apa pun, dengan pesan berisi target make yang benar.
   - Pemanggilan `make -f <makefile tim> <target>` hanya diloloskan setelah `request_approval(target, ringkasan)` menjawab `approved` untuk pane itu: otomatis bila tim full auto dan target ada di daftar izin, selain itu setelah user menyetujui di daftar approval.
@@ -248,7 +248,7 @@ Frontmatter (dibaca Studio, divalidasi saat file berubah; error tampil di Pengat
 - `gates`: gate tambahan dan slot default-nya.
 - `account_pools`: nama pool, daftar nama akun, file env tempat kredensialnya.
 - `limits`: batas asisten maksimum project ini (tidak melebihi pengaturan laptop).
-- `auto`: `makefile` (path Makefile tim), `external` (daftar izin target), `external_patterns` (pola perintah sistem yang selalu ditolak hook).
+- `auto`: `makefile` (path Makefile tim), `external` (saran daftar izin; yang berlaku disimpan Studio), `external_patterns` (pola perintah sistem yang selalu ditolak hook).
 
 Bagian Markdown (dibaca persona, ditulis bebas oleh pemilik project):
 - `## Definisi selesai` — **wajib**. Per lingkup (plan, epic, query tracker): kapan satu butir dianggap selesai. Project pribadi bisa berhenti di "lolos QA internal + review"; project perusahaan bisa mewajibkan "lolos QA perusahaan" dengan status tracker yang menandainya (misalnya status tiket `QA Approved`) dan siapa tester-nya.

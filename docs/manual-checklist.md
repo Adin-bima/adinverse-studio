@@ -436,3 +436,18 @@ Persiapan: build debug, session uji dengan satu tim dari "Tim persona" (orchestr
 | Asisten melapor: badge `review` dan meta `laporan siap · <umur>` | belum | belum | belum |
 | Asisten pensiun: hilang dari daftar | belum | belum | belum |
 | Slot `heavy` penuh: baris Kuota `heavy` berwarna peringatan | belum | belum | belum |
+
+## Mode full auto
+
+Persiapan: build debug, repo uji dengan `STUDIO.md` generik (`auto: {makefile: ops/studio.mk, external_patterns: ["./scripts/rilis.sh"]}`) dan `## Definisi selesai`; `ops/studio.mk` berisi target `push` yang hanya `echo push $(BRANCH) >> /tmp/uji-push.log`.
+
+| Skenario | Linux | macOS | Windows |
+| --- | --- | --- | --- |
+| Pengaturan, Tim, project: centang `push`, Simpan | belum | belum | belum |
+| Palet `Mode tim <tim>: Full auto...`, lingkup daftar plan dua file: pane tim berlabel `[auto]` | belum | belum | belum |
+| Di pane senior minta jalankan `git push`: ditolak hook dengan saran `request_approval` | belum | belum | belum |
+| Senior `request_approval push BRANCH=fe-1` menjawab `approved`; jalankan perintahnya: baris masuk `/tmp/uji-push.log`; jalankan lagi: ditolak | belum | belum | belum |
+| `request_approval merge-release`: notifikasi dan entri di `Approval tim (1)...`; Setujui: pesan masuk ke pane | belum | belum | belum |
+| Ubah `ops/studio.mk`: `make` ditolak dan entri `Makefile tim berubah` muncul | belum | belum | belum |
+| `Jeda tim`: `spawn_assistant` ditolak; `Lanjutkan tim` | belum | belum | belum |
+| Orchestrator `auto_progress` semua butir `selesai`: `laporan-akhir.md` ada dan notifikasi `Tim ... selesai` muncul | belum | belum | belum |

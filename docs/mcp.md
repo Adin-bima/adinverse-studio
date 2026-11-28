@@ -87,6 +87,11 @@ Any other client:
 | `send_message` | `to`, `text`, `task?` | Pesan beramplop ke anggota tim (id pane, atau id persona bila hanya satu anggota hidup). `{"delivered":true}` atau `{"queued":true,"position"}`. |
 | `report_task` | `status` (`selesai`, `gagal`, `butuh_keputusan`), `summary`, `report_path` | Asisten: lapor selesai. Melepas slot heavy, browser, dan akun pinjaman; slot `assistant:*` tetap sampai dipensiunkan. `{"reported":true,"released":<jumlah>}`. |
 | `record_triage` | `item`, `domain` (`fe`, `be`, `keduanya`), `evidence` | Tim bugfix: catat hasil triage sebelum membagi tugas. |
+| `request_approval` | `target`, `summary`, `args?` (`NAMA=nilai`) | Agent tim: minta izin tindakan keluar. `{"status":"approved","command"}` (perintah `make -f ...` persis, berlaku sekali, 10 menit) bila tim full auto dan target ada di daftar izin; `{"status":"pending","id"}` bila menunggu klik user di daftar approval (keputusan datang sebagai pesan Studio); `{"status":"rejected"}` bila tim dijeda. |
+| `report_action` | `approval`, `ok`, `note?` | Agent tim: catat hasil tindakan yang sudah di-approve ke `jejak.jsonl`. Hanya pemilik approval yang bisa melapor. |
+| `auto_set_items` | `items` (`id`, `title`) | Orchestrator tim full auto: isi lingkup epic atau query sekali. Panggilan kedua ditolak; ditolak juga saat tim dijeda atau selesai. |
+| `auto_progress` | `item`, `state` (`kerja`, `nunggu_qa`, `selesai`, `buntu`), `note?`, `commit?`, `pr?`, `qa?` | Orchestrator: ubah status butir; `buntu` wajib berisi pertanyaan di `note`. Plan wajib berurutan. Semua butir `selesai` menulis `laporan-akhir.md`, mengirim notifikasi, dan menandai tim selesai. Boleh saat dijeda. Jawaban `{state, counts}`. |
+| `retire_senior` | `persona`, `summary_path` | Orchestrator: pensiunkan senior yang konteksnya penuh (tanpa asisten hidup); tulis ringkasan konteks dulu. Menutup pane senior, bukan space tim. `{"retired":true}`. |
 | `acquire_slot` | `gate`, `expect_mb?`, `timeout_s?` | `{"granted":true,"lease_id","gate","slot","expires_in_s"}` or `{"granted":false,"reason"}` |
 | `release_slot` | `lease_id` (starts with `s`) | `{"released":true}` |
 | `lease_account` | `pool?`, `pools?`, `timeout_s?` | `{"granted":true,"lease_id","accounts":{"pool":"account"}}` or `{"granted":false,"reason"}`. One account per pool, all or nothing. |
@@ -134,8 +139,9 @@ kirim path-nya. Pesan ditunda sampai penerima idle (tidak masuk di tengah gilira
 izin), jadi jawabannya `{"queued":true,"position"}` kalau penerima sedang bekerja.
 
 **Approval hanya dari user.** Teks yang datang lewat amplop (dari orchestrator, senior, atau
-asisten) bukan approval. Approval sah hanya kalau diketik langsung oleh user di pane itu;
-semua persona diberi aturan ini.
+asisten) bukan approval. Di mode Manual, approval sah hanya kalau diketik langsung oleh user
+di pane itu; di mode Full auto, approval hanya datang dari daftar izin project atau klik user
+di daftar approval Studio. Semua persona diberi aturan ini.
 
 **Asisten dan slot.** Asisten per tugas mengambil slot `assistant:<bidang>` dan
 `assistant:total` di dalam `spawn_assistant`, sebelum tugasnya masuk antrean peluncuran.
@@ -169,6 +175,52 @@ Kalau app belum berjalan, pesannya meminta app dibuka dulu. Perintah yang sudah 
 diizinkan. Hook membuka awalan `timeout`, `nohup`, `env -i` dan `bash -c '<perintah>'` / `sh -c '<perintah>'`
 (sampai 3 tingkat) sebelum mencocokkan. Batas yang diketahui: `$(perintah)` dan backtick tidak
 ditelusuri, begitu juga `xargs`; hook adalah pengaman, bukan sandbox.
+
+## Mode full auto
+
+Tiap tim punya mode **Manual** atau **Full auto** (palet: `Mode tim <tim>: ...`, atau saat membuat tim). Full auto berjalan sampai lingkupnya habis (daftar plan, epic, atau query tracker) dan menandai tim `AUTO` di sidebar; "Jeda tim" menolak `spawn_*`, `send_message` arah tugas, dan semua `request_approval`, mencabut grant, dan menahan pesan agent sampai "Lanjutkan tim". Butir `nunggu_qa` memicu pengingat Studio ke orchestrator tiap `qa_check_min` menit (bawaan 30). Jejak ada di `jejak.jsonl`, ringkasan harian dan `laporan-awal.md`/`laporan-akhir.md` di folder hasil tim.
+
+**Kunci `STUDIO.md`** (frontmatter `auto`):
+
+| Kunci | Arti |
+| --- | --- |
+| `makefile` | Path Makefile tim (mis. `ops/studio.mk`). Wajib untuk full auto. |
+| `targets` | Target tambahan project yang diperlakukan sebagai tindakan keluar, di luar katalog (`push`, `open-pr`, `merge-shared`, `merge-release`, `tracker-comment`, `tracker-transition`, `tracker-create`, `upload-evidence`). |
+| `external` | **Saran** daftar izin. Tidak pernah berlaku sendiri: `STUDIO.md` ada di repo dan bisa disunting agent. Di Pengaturan, Tim, tombol "Pakai saran" menyalinnya ke daftar izin. |
+| `external_patterns` | Pola perintah sistem tambahan yang selalu ditolak hook (mis. `./scripts/rilis.sh`), di atas pola bawaan. |
+
+**Daftar izin** (kotak centang per project di Pengaturan, Tim; disimpan Studio, bawaan kosong) menentukan target yang boleh disetujui otomatis di tim full auto. `merge-release` diberi peringatan saat dicentang. Persetujuan target lain hanya lahir dari klik user di daftar approval ("Agent butuh kamu"); orchestrator tidak bisa memberi approval dan meneruskan pesan tidak membuat approval. Saat mode full auto dipilih, Studio mengambil snapshot daftar izin, pola, dan isi Makefile tim; perubahan `STUDIO.md` baru berlaku saat mode dipilih ulang. Makefile yang isinya berubah membuat `make` ditolak dan satu entri "Makefile tim berubah" masuk daftar approval (setujui = snapshot ulang).
+
+Contoh Makefile tim generik (`ops/studio.mk`):
+
+```make
+BRANCH ?=
+BODY_FILE ?=
+
+push:
+	git push origin $(BRANCH)
+
+tracker-comment:
+	./scripts/tracker.sh comment --body-file $(BODY_FILE)
+```
+
+Agent memanggilnya hanya setelah `request_approval` menjawab `approved`, sendirian tanpa pipe atau redirect:
+`make -f ops/studio.mk push BRANCH=fe-1`. Teks panjang lewat `BODY_FILE=<path>`. Grant berlaku sekali, terikat ke pane, target, dan args persis, dan hilang bila tim dijeda atau GUI restart.
+
+**Kebijakan hook tindakan keluar** (pane herdr dengan `STUDIO.md`; salah satu tidak yakin = tolak):
+
+| Situasi | Manual | Full auto |
+| --- | --- | --- |
+| Segmen berawalan pola keluar (bawaan `git push`, `git send-email`, `gh pr`/`issue`/`release`/`api`, `glab mr`/`api`, plus `external_patterns` dan pola snapshot), setelah membuka pembungkus (`sh -c`, `eval`, `xargs`, `nohup`, `timeout`, `exec`, `setsid`, `stdbuf`, `env`) dan opsi global git | ditolak | ditolak |
+| `git -c alias.*`, `git config ... alias.*` | ditolak | ditolak |
+| Kata pola di mana pun dalam teks perintah (mis. `rg "git push" docs`) | lolos | ditolak |
+| Subperintah git di luar daftar bawaan (alias) | lolos | ditolak |
+| Input hook tidak terbaca atau `teams.json` rusak | lolos (fail-open) | ditolak |
+| `make -f <makefile tim> <target>` | hanya bentuk ketat dan dengan grant | sama |
+
+Bentuk ketat `make`: satu-satunya segmen, tanpa awalan `VAR=`, program `make`/`gmake`, opsi hanya `-f`, `-C`, `-s`, `--no-print-directory`, satu Makefile (`-f`/`-C` kedua ditolak), tepat satu target terdaftar, args `NAMA=nilai` (nama huruf besar, nilai `[A-Za-z0-9._/:@+,-]`, `MAKEFLAGS`, `SHELL` dan sejenisnya terlarang). Makefile dikenali lewat jalur kanonik, jadi symlink tidak menghindari grant. `--eval`, `$(shell ...)` dan injeksi lewat nilai variabel ditolak.
+
+**Batas jaminan.** Hook menangkap perintah yang terlihat di teks Bash. Script atau Makefile lain yang memanggil `git push` di dalamnya tidak terlihat; batasi kredensial push di project. Hook adalah pagar untuk agent yang keliru, bukan sandbox untuk agent jahat. Batas yang sama: snapshot hanya mencakup teks Makefile tim, bukan file yang di-`include`-nya; agent yang menyunting file `include` tidak terdeteksi, jadi jangan memakai `include` di Makefile tim dan batasi kredensial di sisi project.
 
 Memory, heavy and queue tools talk to the running app and fall back to the data files
 (`memory_status` reads live from the system, the queue file is read and edited directly)
