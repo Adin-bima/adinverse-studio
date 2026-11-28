@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { GateUsageView, Member, Team } from './api';
+import type { AutoRun, GateUsageView, Member, Team } from './api';
 import type { AgentStatus, Pane, SessionView } from './types';
 import {
 	STUDIO_FILTERS,
@@ -169,6 +169,16 @@ describe('studioGroups', () => {
 		expect(gs.map((g) => g.key)).toEqual(['team:epic-toko']);
 		expect(gs[0].session).toBe('kerja');
 		expect(studioGroups(teams, null, VIEW, EMPTY, LABELS, NOW)).toEqual([]);
+	});
+
+	it('auto_badge_states', () => {
+		expect(autoBadge(mkTeam())).toBeNull();
+		expect(autoBadge(mkTeam({ mode: 'fullAuto' }))).toBe('AUTO');
+		expect(autoBadge(mkTeam({ mode: 'fullAuto', paused: true }))).toBe('AUTO · jeda');
+		const run = { finished: true } as unknown as AutoRun;
+		expect(autoBadge(mkTeam({ mode: 'fullAuto', auto: run }))).toBe('AUTO · selesai');
+		expect(autoBadge(mkTeam({ mode: 'fullAuto', paused: true, auto: run }))).toBe('AUTO · selesai');
+		expect(autoBadge(mkTeam({ mode: 'manual', paused: true }))).toBeNull();
 	});
 
 	it('auto_badge', () => {
