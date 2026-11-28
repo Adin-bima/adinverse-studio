@@ -1,4 +1,6 @@
 use crate::studio::personas::Role;
+use crate::team::auto::approvals::ApprovalEntry;
+use crate::team::auto::scope::AutoRun;
 use serde::{Deserialize, Serialize};
 
 pub const TEAMS_FILE: &str = "teams.json";
@@ -19,13 +21,16 @@ pub enum TeamKind {
 pub enum TeamMode {
     #[default]
     Manual,
+    FullAuto,
 }
 
 impl<'de> Deserialize<'de> for TeamMode {
     // Mode yang belum dikenal (mis. dari versi lebih baru) dibaca sebagai manual.
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let _ = String::deserialize(d)?;
-        Ok(TeamMode::Manual)
+        Ok(match String::deserialize(d)?.as_str() {
+            "fullAuto" => TeamMode::FullAuto,
+            _ => TeamMode::Manual,
+        })
     }
 }
 
@@ -89,6 +94,12 @@ pub struct Team {
     pub next_task: u32,
     pub closed: bool,
     pub members: Vec<Member>,
+    #[serde(default)]
+    pub paused: bool,
+    #[serde(default)]
+    pub auto: Option<AutoRun>,
+    #[serde(default)]
+    pub approvals: Vec<ApprovalEntry>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -96,11 +107,14 @@ pub struct Team {
 pub struct TeamsFile {
     pub version: u32,
     pub teams: Vec<Team>,
+    /// `YYYY-MM-DD` of the last daily digest.
+    #[serde(default)]
+    pub digest_day: Option<String>,
 }
 
 impl Default for TeamsFile {
     fn default() -> Self {
-        Self { version: 1, teams: Vec::new() }
+        Self { version: 1, teams: Vec::new(), digest_day: None }
     }
 }
 
@@ -258,6 +272,9 @@ mod tests {
             next_task: 1,
             closed,
             members,
+            paused: false,
+            auto: None,
+            approvals: Vec::new(),
         }
     }
 
@@ -323,6 +340,7 @@ mod tests {
                 ),
                 team("b", "A", true, vec![member("p3", "fe", MemberState::Working)]),
             ],
+            digest_day: None,
         };
         assert_eq!(f.member("s1", "p1").unwrap().1.pane, "p1");
         assert!(f.member("s1", "p2").is_none());
@@ -353,6 +371,7 @@ mod tests {
                 ),
                 team("b", "B", false, vec![member("p4", "fe", MemberState::Working)]),
             ],
+            digest_day: None,
         };
         assert_eq!(f.live_assistants(Some("A"), "fe"), 2);
         assert_eq!(f.live_assistants(Some("B"), "fe"), 1);
@@ -362,7 +381,7 @@ mod tests {
     #[test]
     fn unknown_mode_reads_as_manual() {
         let json = serde_json::json!({
-            "name": "epic-toko", "kind": "epic", "mode": "fullAuto", "session": "s1",
+            "name": "epic-toko", "kind": "epic", "mode": "turbo", "session": "s1",
             "workspaceId": "w1", "cwd": "/tmp/x", "repo": null, "configDir": null,
             "resultsDir": "/tmp/r", "createdMs": 5, "nextTask": 2, "closed": false,
             "members": []
@@ -371,5 +390,52 @@ mod tests {
         assert_eq!(t.mode, TeamMode::Manual);
         assert_eq!(t.name, "epic-toko");
         assert_eq!(t.next_task, 2);
+        assert!(!t.paused && t.auto.is_none() && t.approvals.is_empty());
+    }
+
+    #[test]
+    fn full_auto_roundtrip() {
+        use crate::team::auto::approvals::ApprovalKind;
+        use crate::team::auto::policy::AutoPolicy;
+        use crate::team::auto::scope::{ItemState, ScopeItem, ScopeKind};
+        let mut t = team("epic-toko", "A", false, vec![]);
+        t.mode = TeamMode::FullAuto;
+        t.paused = true;
+        t.auto = Some(AutoRun {
+            scope: ScopeKind::Plans,
+            source: "a.md\nb.md".into(),
+            items: vec![ScopeItem {
+                id: "plan-1".into(),
+                title: "a.md".into(),
+                state: ItemState::NungguQa,
+                note: None,
+                commit: Some("abc".into()),
+                pr: None,
+                qa: None,
+                updated_ms: 7,
+            }],
+            items_set: true,
+            qa_check_min: 30,
+            last_qa_check_ms: 9,
+            finished: false,
+            policy: AutoPolicy { allow: vec!["push".into()], ..Default::default() },
+        });
+        t.approvals.push(ApprovalEntry {
+            id: "ap1".into(),
+            session: "s1".into(),
+            team: "epic-toko".into(),
+            pane: "p1".into(),
+            persona: "senior-fe".into(),
+            kind: ApprovalKind::Action,
+            target: Some("push".into()),
+            args: vec!["BRANCH=fe-1".into()],
+            summary: "dorong".into(),
+            item: None,
+            created_ms: 3,
+        });
+        let text = serde_json::to_string(&t).unwrap();
+        assert!(text.contains("\"mode\":\"fullAuto\"") && text.contains("nunggu_qa"), "{text}");
+        let back: Team = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, t);
     }
 }

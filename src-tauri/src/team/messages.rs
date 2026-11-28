@@ -299,6 +299,9 @@ mod tests {
             created_ms: 0,
             next_task: 1,
             closed: false,
+            paused: false,
+            auto: None,
+            approvals: Vec::new(),
             members: vec![
                 m("w1:p1", "orchestrator", Role::Orchestrator, MemberState::Working),
                 m("w1:p2", "senior-fe", Role::Senior, MemberState::Working),
