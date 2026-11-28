@@ -17,8 +17,9 @@
 	const uid = $props.id();
 	let dialog: HTMLDialogElement;
 	let view = $state.raw<api.TeamSettingsView | null>(null);
-	let kind = $state<api.TeamKind>('epic');
+	let kind = $state<api.TeamKind>('bebas');
 	let epicKey = $state('');
+	let teamName = $state('');
 	let seniors = $state<string[]>([]);
 	let error = $state('');
 	let busy = $state(false);
@@ -38,7 +39,7 @@
 	const blockers = $derived(auto ? (check ? check.blockers : [checkError || 'Memeriksa folder…']) : []);
 	const warnings = $derived(auto && check ? allowWarnings(check.allow, scope.kind) : []);
 
-	const form = $derived<TeamNewForm>({ kind, epicKey, seniors });
+	const form = $derived<TeamNewForm>({ kind, epicKey, seniors, teamName });
 	const choices = $derived(view ? seniorChoices(view) : []);
 	const enabled = $derived(view?.settings.enabled === true);
 
@@ -68,7 +69,7 @@
 
 	async function submit(e: SubmitEvent) {
 		e.preventDefault();
-		const bad = validateTeamNew(form);
+		const bad = validateTeamNew(form, view?.settings.manualSeniors === true);
 		if (bad) {
 			error = bad;
 			return;
@@ -88,6 +89,7 @@
 			await api.teamCreate({
 				kind,
 				epicKey: kind === 'epic' ? epicKey.trim() : null,
+				name: kind === 'bebas' ? teamName.trim() || null : null,
 				seniors,
 				session,
 				cwd,
@@ -117,6 +119,7 @@
 	<form onsubmit={submit}>
 		<fieldset class="kinds">
 			<legend>Jenis tim</legend>
+			<label><input type="radio" name="{uid}-kind" checked={kind === 'bebas'} onchange={() => pickKind('bebas')} /> Bebas</label>
 			<label><input type="radio" name="{uid}-kind" checked={kind === 'epic'} onchange={() => pickKind('epic')} /> Epic</label>
 			<label><input type="radio" name="{uid}-kind" checked={kind === 'bugfix'} onchange={() => pickKind('bugfix')} /> Bugfix</label>
 		</fieldset>
@@ -124,6 +127,12 @@
 			<label class="field">
 				<span>Kunci epic</span>
 				<input bind:value={epicKey} autocomplete="off" spellcheck="false" />
+			</label>
+		{/if}
+		{#if kind === 'bebas'}
+			<label class="field">
+				<span>Nama tim (opsional)</span>
+				<input bind:value={teamName} autocomplete="off" spellcheck="false" />
 			</label>
 		{/if}
 		<fieldset class="kinds">

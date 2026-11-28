@@ -257,6 +257,7 @@ mod tests {
     fn role_specific_rules() {
         let o = render_agent_file(persona("orchestrator").unwrap(), "inherit");
         assert!(o.contains("record_triage") && o.contains("spawn_senior"));
+        assert!(o.contains("## Tim bebas") && o.contains("tidak perlu triage"));
         for p in PERSONAS.iter().filter(|p| p.role == Role::Senior) {
             let out = render_agent_file(p, "inherit");
             let has = !assistants_of_field(p.field.unwrap()).is_empty();

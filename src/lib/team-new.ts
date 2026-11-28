@@ -1,7 +1,7 @@
 import type { Team, TeamKind, TeamSettingsView } from './api';
 import { actionItem, type PaletteItem } from './palette';
 
-export type TeamNewForm = { kind: TeamKind; epicKey: string; seniors: string[] };
+export type TeamNewForm = { kind: TeamKind; epicKey: string; seniors: string[]; teamName?: string };
 
 /** Seniors a bugfix team starts with (when they are on). */
 const BUGFIX_SENIORS = ['senior-fe', 'senior-qa', 'senior-be'];
@@ -19,17 +19,19 @@ export function seniorChoices(v: TeamSettingsView): { id: string; label: string 
 export function defaultSeniors(kind: TeamKind, v: TeamSettingsView): string[] {
 	if (v.settings.manualSeniors) return [];
 	const on = seniorChoices(v).map((s) => s.id);
-	return kind === 'epic' ? on : on.filter((id) => BUGFIX_SENIORS.includes(id));
+	return kind === 'bugfix' ? on.filter((id) => BUGFIX_SENIORS.includes(id)) : on;
 }
 
-export function validateTeamNew(f: TeamNewForm): string | null {
+export function validateTeamNew(f: TeamNewForm, manualSeniors = false): string | null {
 	if (f.kind === 'epic' && !f.epicKey.trim()) return 'Kunci epic wajib diisi';
+	if (f.kind === 'bebas' && f.seniors.length === 0 && !manualSeniors) return 'Pilih minimal satu senior';
 	return null;
 }
 
 /** Same rule as `sanitize_key` in the backend (the backend still validates). */
 export function teamNameHint(f: TeamNewForm): string {
 	if (f.kind === 'bugfix') return 'bugfix';
+	if (f.kind === 'bebas') return f.teamName?.trim() ? f.teamName.trim().toLowerCase().replace(/[ _]/g, '-') : 'tim';
 	return `epic-${f.epicKey.trim().toLowerCase().replace(/[ _]/g, '-')}`;
 }
 

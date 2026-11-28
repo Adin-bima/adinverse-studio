@@ -30,6 +30,9 @@ pub type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
 pub struct NewTeam {
     pub kind: TeamKind,
     pub epic_key: Option<String>,
+    /// Chosen name of a Bebas team; empty or absent means `tim`, `tim-2`, …
+    #[serde(default)]
+    pub name: Option<String>,
     pub seniors: Vec<String>,
     pub session: String,
     pub cwd: String,
@@ -159,6 +162,7 @@ impl TeamService {
             persona: m.persona.clone(),
             team: team.name.clone(),
             kind: match team.kind {
+                TeamKind::Bebas => "bebas",
                 TeamKind::Epic => "epic",
                 TeamKind::Bugfix => "bugfix",
             }
@@ -247,6 +251,9 @@ impl TeamService {
         if let Some(off) = seniors.iter().find(|p| !settings.persona_on(p.id)) {
             return Err(format!("{} dimatikan di Pengaturan", off.label));
         }
+        if req.kind == TeamKind::Bebas && seniors.is_empty() && !settings.manual_seniors {
+            return Err("Pilih minimal satu senior".into());
+        }
         let name = {
             let f = self.lock();
             let taken: Vec<&str> = f.live().filter(|t| t.session == req.session).map(|t| t.name.as_str()).collect();
@@ -255,7 +262,8 @@ impl TeamService {
             if live >= limit {
                 return Err(format!("Batas tim tercapai ({live}/{limit})"));
             }
-            team_name(req.kind, req.epic_key.as_deref(), &taken)?
+            let key = if req.kind == TeamKind::Bebas { req.name.as_deref() } else { req.epic_key.as_deref() };
+            team_name(req.kind, key, &taken)?
         };
         // Full auto is checked like `set_mode` does, before any herdr call or folder.
         let auto = match req.mode {
@@ -353,6 +361,7 @@ impl TeamService {
         self.mutate(|f| f.teams.push(team.clone()))?;
 
         let kind_word = match req.kind {
+            TeamKind::Bebas => "bebas",
             TeamKind::Epic => "epic",
             TeamKind::Bugfix => "bugfix",
         };
@@ -580,6 +589,7 @@ pub(crate) mod tests {
         NewTeam {
             kind: TeamKind::Epic,
             epic_key: Some("toko".into()),
+            name: None,
             seniors: seniors.iter().map(|s| s.to_string()).collect(),
             session: "kerja".into(),
             cwd: f.repo.path().to_string_lossy().into_owned(),
@@ -666,6 +676,30 @@ pub(crate) mod tests {
         again.epic_key = Some("lain".into());
         assert_eq!(f.svc.create_team(again).await.unwrap_err(), "Batas tim tercapai (1/1)");
         assert_eq!(f.api.calls.lock().unwrap().len(), calls);
+    }
+
+    #[tokio::test]
+    async fn bebas_team_names_and_seniors() {
+        let f = fx();
+        set(&f, |s| {
+            s.enabled = true;
+            s.manual_seniors = false;
+            s.team_limit = 5;
+        });
+        let bebas = |f: &Fx, name: Option<&str>, seniors: &[&str]| {
+            let mut r = req(f, seniors);
+            r.kind = TeamKind::Bebas;
+            r.epic_key = None;
+            r.name = name.map(str::to_string);
+            r
+        };
+        assert_eq!(f.svc.create_team(bebas(&f, None, &[])).await.unwrap_err(), "Pilih minimal satu senior");
+        assert!(f.api.calls.lock().unwrap().is_empty());
+        assert_eq!(f.svc.create_team(bebas(&f, None, &["senior-fe"])).await.unwrap().name, "tim");
+        assert_eq!(f.svc.create_team(bebas(&f, Some(""), &["senior-fe"])).await.unwrap().name, "tim-2");
+        let t = f.svc.create_team(bebas(&f, Some("Riset Baru"), &["senior-fe"])).await.unwrap();
+        assert_eq!((t.name.as_str(), t.kind), ("riset-baru", TeamKind::Bebas));
+        assert_eq!(f.svc.create_team(bebas(&f, Some("riset-baru"), &["senior-fe"])).await.unwrap_err(), "Tim riset-baru sudah ada");
     }
 
     #[tokio::test]

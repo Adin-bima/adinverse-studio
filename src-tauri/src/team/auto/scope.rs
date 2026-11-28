@@ -95,7 +95,7 @@ pub fn validate_scope(req: &ScopeReq, team_kind: TeamKind) -> Result<(Vec<ScopeI
     if req.source.trim().is_empty() {
         return Err("Lingkup wajib diisi".into());
     }
-    if req.kind == ScopeKind::Epic && team_kind == TeamKind::Bugfix {
+    if req.kind == ScopeKind::Epic && team_kind != TeamKind::Epic {
         return Err("Lingkup epic hanya untuk tim epic".into());
     }
     let min = req.qa_check_min.unwrap_or(30);
@@ -284,6 +284,12 @@ mod tests {
             validate_scope(&req(ScopeKind::Epic, "TOKO-1", None), TeamKind::Bugfix).unwrap_err(),
             "Lingkup epic hanya untuk tim epic"
         );
+        assert_eq!(
+            validate_scope(&req(ScopeKind::Epic, "TOKO-1", None), TeamKind::Bebas).unwrap_err(),
+            "Lingkup epic hanya untuk tim epic"
+        );
+        assert_eq!(validate_scope(&req(ScopeKind::Plans, "a.md", None), TeamKind::Bebas).unwrap().0.len(), 1);
+        assert!(validate_scope(&req(ScopeKind::Query, "x", None), TeamKind::Bebas).unwrap().0.is_empty());
         assert_eq!(
             validate_scope(&req(ScopeKind::Query, "x", Some(4)), TeamKind::Epic).unwrap_err(),
             "Interval cek QA 5 sampai 240 menit"

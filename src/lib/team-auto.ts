@@ -11,7 +11,7 @@ export function scopeFromForm(
 	let source = f.source.trim();
 	if (source === '' && f.kind === 'epic') source = epicKey.trim();
 	if (source === '') return { ok: false, error: 'Lingkup wajib diisi' };
-	if (f.kind === 'epic' && teamKind === 'bugfix') return { ok: false, error: 'Lingkup epic hanya untuk tim epic' };
+	if (f.kind === 'epic' && teamKind !== 'epic') return { ok: false, error: 'Lingkup epic hanya untuk tim epic' };
 	const t = f.qaCheckMin.trim();
 	const min = t === '' ? 30 : /^\d+$/.test(t) ? Number(t) : NaN;
 	if (!(min >= 5 && min <= 240)) return { ok: false, error: 'Interval cek QA 5 sampai 240 menit' };

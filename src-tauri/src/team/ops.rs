@@ -203,6 +203,7 @@ impl TeamService {
             return Err(added.err().unwrap_or_else(|| "tim sudah ditutup".into()));
         }
         let kind_word = match team.kind {
+            TeamKind::Bebas => "bebas",
             TeamKind::Epic => "epic",
             TeamKind::Bugfix => "bugfix",
         };

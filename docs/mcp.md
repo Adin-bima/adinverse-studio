@@ -129,7 +129,7 @@ Lolos review dan QA internal.
 
 ## Tim persona
 
-Tim dibuat dari "Tim baru..." (epic atau bugfix): satu orchestrator dan senior per bidang,
+Tim dibuat dari "Tim baru..." (bebas, epic, atau bugfix): satu orchestrator dan senior per bidang,
 masing-masing pane menjalankan `claude --agent studio-<persona>`.
 
 **Amplop pesan.** `send_message` membungkus isi menjadi

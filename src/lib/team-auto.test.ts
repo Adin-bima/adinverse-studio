@@ -10,6 +10,12 @@ describe('scopeFromForm', () => {
 			ok: false,
 			error: 'Lingkup epic hanya untuk tim epic'
 		});
+		expect(scopeFromForm({ kind: 'epic', source: 'X-1', qaCheckMin: '30' }, 'bebas')).toEqual({
+			ok: false,
+			error: 'Lingkup epic hanya untuk tim epic'
+		});
+		expect(scopeFromForm({ kind: 'plans', source: 'a.md', qaCheckMin: '30' }, 'bebas').ok).toBe(true);
+		expect(scopeFromForm({ kind: 'query', source: 'q', qaCheckMin: '30' }, 'bebas').ok).toBe(true);
 		expect(scopeFromForm({ kind: 'query', source: 'q', qaCheckMin: '4' }, 'epic')).toEqual({
 			ok: false,
 			error: 'Interval cek QA 5 sampai 240 menit'

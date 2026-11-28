@@ -451,3 +451,4 @@ Persiapan: build debug, repo uji dengan `STUDIO.md` generik (`auto: {makefile: o
 | Ubah `ops/studio.mk`: `make` ditolak dan entri `Makefile tim berubah` muncul | belum | belum | belum |
 | `Jeda tim`: `spawn_assistant` ditolak; `Lanjutkan tim` | belum | belum | belum |
 | Orchestrator `auto_progress` semua butir `selesai`: `laporan-akhir.md` ada dan notifikasi `Tim ... selesai` muncul | belum | belum | belum |
+| "Tim baru..." terbuka dengan Bebas terpilih: tanpa kunci epic, semua senior aktif tercentang; kosongkan nama: space `tim`, buat lagi: `tim-2`; isi nama "Riset Baru": `riset-baru`; uncheck semua senior: error `Pilih minimal satu senior` | belum | belum | belum |

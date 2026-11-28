@@ -40,6 +40,10 @@ describe('defaultSeniors', () => {
 		v.settings.personas['senior-qa'].enabled = false;
 		expect(defaultSeniors('bugfix', v).sort()).toEqual(['senior-be', 'senior-fe']);
 	});
+	test('bebas: every senior that is on, like epic', () => {
+		expect(defaultSeniors('bebas', view(false))).toEqual(['senior-fe', 'senior-be', 'senior-qa']);
+		expect(defaultSeniors('bebas', view(true))).toEqual([]);
+	});
 	test('manual seniors: none', () => {
 		expect(defaultSeniors('epic', view(true))).toEqual([]);
 		expect(defaultSeniors('bugfix', view(true))).toEqual([]);
@@ -50,6 +54,17 @@ test('validateTeamNew requires an epic key only for epic', () => {
 	expect(validateTeamNew({ kind: 'epic', epicKey: '  ', seniors: [] })).toBe('Kunci epic wajib diisi');
 	expect(validateTeamNew({ kind: 'epic', epicKey: 'toko', seniors: [] })).toBeNull();
 	expect(validateTeamNew({ kind: 'bugfix', epicKey: '', seniors: [] })).toBeNull();
+});
+
+test('validateTeamNew needs at least one senior for bebas', () => {
+	expect(validateTeamNew({ kind: 'bebas', epicKey: '', seniors: [] })).toBe('Pilih minimal satu senior');
+	expect(validateTeamNew({ kind: 'bebas', epicKey: '', seniors: [] }, true)).toBeNull();
+	expect(validateTeamNew({ kind: 'bebas', epicKey: '', seniors: ['senior-fe'] })).toBeNull();
+});
+
+test('teamNameHint for bebas', () => {
+	expect(teamNameHint({ kind: 'bebas', epicKey: '', seniors: [] })).toBe('tim');
+	expect(teamNameHint({ kind: 'bebas', epicKey: 'x', seniors: [], teamName: ' Proyek Saya ' })).toBe('proyek-saya');
 });
 
 test('teamNameHint follows sanitize_key', () => {

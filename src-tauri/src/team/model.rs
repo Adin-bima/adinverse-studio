@@ -13,6 +13,7 @@ pub const MAX_MESSAGE_CHARS: usize = 2000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TeamKind {
+    Bebas,
     Epic,
     Bugfix,
 }
@@ -225,16 +226,29 @@ pub fn team_name(kind: TeamKind, key: Option<&str>, taken: &[&str]) -> Result<St
             }
             Ok(name)
         }
-        TeamKind::Bugfix => {
-            if !taken.contains(&"bugfix") {
-                return Ok("bugfix".into());
+        TeamKind::Bugfix => numbered("bugfix", taken),
+        TeamKind::Bebas => match key.map(str::trim).filter(|k| !k.is_empty()) {
+            Some(k) => {
+                let name = sanitize_key(k).map_err(|e| e.replacen("Kunci epic", "Nama tim", 1))?;
+                if taken.contains(&name.as_str()) {
+                    return Err(format!("Tim {name} sudah ada"));
+                }
+                Ok(name)
             }
-            (2u32..)
-                .map(|n| format!("bugfix-{n}"))
-                .find(|n| !taken.contains(&n.as_str()))
-                .ok_or_else(|| "Nama tim bugfix habis".to_string())
-        }
+            None => numbered("tim", taken),
+        },
     }
+}
+
+/// `base`, then `base-2`, `base-3`, … — the first one not in `taken`.
+fn numbered(base: &str, taken: &[&str]) -> Result<String, String> {
+    if !taken.contains(&base) {
+        return Ok(base.into());
+    }
+    (2u32..)
+        .map(|n| format!("{base}-{n}"))
+        .find(|n| !taken.contains(&n.as_str()))
+        .ok_or_else(|| format!("Nama tim {base} habis"))
 }
 
 pub fn task_id(field: &str, n: u32) -> String {
@@ -345,6 +359,14 @@ mod tests {
             team_name(TeamKind::Epic, Some("toko"), &["epic-toko"]).unwrap_err(),
             "Tim epic-toko sudah ada"
         );
+        assert_eq!(team_name(TeamKind::Bebas, None, &[]).unwrap(), "tim");
+        assert_eq!(team_name(TeamKind::Bebas, Some("  "), &["tim"]).unwrap(), "tim-2");
+        assert_eq!(team_name(TeamKind::Bebas, None, &["tim", "tim-2"]).unwrap(), "tim-3");
+        assert_eq!(team_name(TeamKind::Bebas, Some("Proyek Saya"), &[]).unwrap(), "proyek-saya");
+        assert_eq!(team_name(TeamKind::Bebas, Some("a/b"), &[]).unwrap_err(), "Nama tim hanya huruf, angka, '-'");
+        assert_eq!(team_name(TeamKind::Bebas, Some("riset"), &["riset"]).unwrap_err(), "Tim riset sudah ada");
+        assert_eq!(serde_json::to_string(&TeamKind::Bebas).unwrap(), "\"bebas\"");
+        assert_eq!(serde_json::from_str::<TeamKind>("\"bugfix\"").unwrap(), TeamKind::Bugfix);
         assert_eq!(task_id("fe", 3), "fe-3");
     }
 

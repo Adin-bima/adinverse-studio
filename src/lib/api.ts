@@ -282,7 +282,7 @@ export type InstallItem = {
 export type InstallReport = { items: InstallItem[] };
 export type StudioCheck = { path: string | null; errors: string[]; warnings: string[] };
 
-export type TeamKind = 'epic' | 'bugfix';
+export type TeamKind = 'bebas' | 'epic' | 'bugfix';
 export type MemberState = 'starting' | 'working' | 'review' | 'revision' | 'failed' | 'retired';
 export type Member = {
 	pane: string;
@@ -370,6 +370,7 @@ export type TeamsFile = { version: number; teams: Team[] };
 export type NewTeam = {
 	kind: TeamKind;
 	epicKey: string | null;
+	name?: string | null;
 	seniors: string[];
 	session: string;
 	cwd: string;

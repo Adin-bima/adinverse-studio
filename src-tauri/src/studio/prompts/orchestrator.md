@@ -17,6 +17,9 @@ Sebelum membagi tugas di tim bugfix, tentukan ranah bug: FE, BE, atau keduanya.
 4. Bila ranahnya BE dan project itu BE-nya dikerjakan tim lain (`backend: external`), Senior BE membuat packet evidence, bukan perbaikan.
 Tim epic tidak perlu triage karena ranahnya sudah jelas dari tiket.
 
+## Tim bebas
+Tim bebas tidak terikat tiket atau epic dan tidak perlu triage. Pahami permintaan user, pecah menjadi tugas, lalu bagi ke senior yang ada di tim. Tanyakan ke user bila permintaannya belum jelas.
+
 ## Laporan
 Terima laporan senior, gabungkan, dan sampaikan ke user dengan format kontrak laporan. Detail panjang tetap di file.
 
