@@ -76,6 +76,7 @@
 		seenMap,
 		sessions,
 		setGroupSort,
+		setSidebarMode,
 		setSidebarWidth,
 		sidebarWidth,
 		toggleCollapsed,
@@ -83,6 +84,13 @@
 		views
 	} from '../lib/stores';
 	import type { SessionView, Workspace } from '../lib/types';
+	import { effectiveMode, storedMode } from '../lib/studio-mode';
+	import { STUDIO_FILTERS, type StudioFilter } from '../lib/studio-sidebar';
+	import { teamFeature } from '../lib/studio-store';
+	import { quotaRows } from '../lib/quota';
+	import { gateUsage } from '../lib/gates';
+	import QuotaList from './QuotaList.svelte';
+	import StudioRoster from './StudioRoster.svelte';
 	import AgentList from './AgentList.svelte';
 	import FavoritesList from './FavoritesList.svelte';
 	import SpaceGroup from './SpaceGroup.svelte';
@@ -105,6 +113,7 @@
 	const otherWorking = $derived(countBySession($workingAgents, $active));
 	const sum = (c: { count?: number }[]) => c.reduce((a, x) => a + (x.count ?? 0), 0);
 	let filter = $state<StatusFilter>('all');
+	let studioFilter = $state<StudioFilter>('all');
 	let showWorktreeForm = $state(false);
 	/** Space the worktree form branches from; null = the focused space. */
 	let worktreeFrom = $state<string | null>(null);
@@ -136,6 +145,10 @@
 	// A search or status filter shows every match, whatever the collapse state.
 	const ignoreCollapse = $derived(query.trim() !== '' || filter !== 'all');
 	const activeId = $derived(view?.focusedWorkspaceId ?? null);
+	const mode = $derived(effectiveMode(storedMode($prefs.sidebarMode, session), $teamFeature));
+	const studio = $derived(mode === 'studio');
+	const studioCwd = $derived(view ? activeSpaceCwd(view) : null);
+	const studioIgnoreCollapse = $derived(query.trim() !== '' || studioFilter !== 'all');
 
 	const describe = (w: Workspace) => descriptions.get(w.id) ?? w.label;
 	const formWorkspace = $derived(worktreeFrom ?? activeId);
@@ -1056,22 +1069,45 @@
 
 <aside class="sidebar" class:right={edge === 'right'} style:width="{width}px" aria-label="Sidebar">
 	<div class="scroll" bind:this={scrollEl}>
+		{#if $teamFeature && session}
+			<div class="mode" role="group" aria-label="Mode sidebar">
+				<button type="button" class="mode-btn" aria-pressed={!studio} onclick={() => setSidebarMode(session, 'default')}>Default</button>
+				<button type="button" class="mode-btn" aria-pressed={studio} onclick={() => setSidebarMode(session, 'studio')}>Studio</button>
+			</div>
+		{/if}
 		<div class="search">
 			<HugeiconsIcon icon={Search01Icon} size={16} strokeWidth={1.8} />
 			<input
 				bind:this={searchEl}
 				bind:value={query}
 				type="search"
-				placeholder="Cari space"
-				aria-label="Cari space"
+				placeholder={studio ? 'Cari tim, persona, tugas' : 'Cari space'}
+				aria-label={studio ? 'Cari tim, persona, tugas' : 'Cari space'}
 				autocomplete="off"
 				spellcheck="false"
 				onkeydown={onSearchKey}
 			/>
 		</div>
 
-		<FavoritesList />
-		{#if session}
+		{#if !studio}<FavoritesList />{/if}
+		{#if session && studio}
+			<h2 class="title">Tim · {session}</h2>
+			<div class="filters" role="group" aria-label="Filter status">
+				{#each STUDIO_FILTERS as f (f.id)}
+					<button class="chip" class:on={studioFilter === f.id} aria-pressed={studioFilter === f.id} onclick={() => (studioFilter = f.id)}>{f.label}</button>
+				{/each}
+			</div>
+			{#if $navError}<p class="error" role="alert">{$navError}</p>{/if}
+			<StudioRoster
+				{session}
+				{view}
+				{query}
+				filter={studioFilter}
+				ignoreCollapse={studioIgnoreCollapse}
+				canNewTeam={studioCwd !== null}
+				onNewTeam={() => studioCwd && onNewTeam?.(studioCwd)}
+			/>
+		{:else if session}
 			<h2 class="title">Space · {session}</h2>
 
 			<div class="filters" role="group" aria-label="Filter status">
@@ -1149,6 +1185,7 @@
 		{/if}
 
 		<AgentList title="Agent butuh kamu" status="blocked" rows={$activeBlockedAgents} onPick={jumpToAgent} showSession={false} others={otherBlocked} othersLabel="{sum(otherBlocked)} butuh kamu di sesi lain" />
+		{#if studio}<QuotaList rows={quotaRows($gateUsage)} />{/if}
 		<AgentList title="Sedang jalan" status="working" rows={$activeWorkingAgents} onPick={jumpToAgent} showSession={false} others={otherWorking} othersLabel="{sum(otherWorking)} jalan di sesi lain" />
 
 		{#if $reminderForm}
@@ -1259,6 +1296,34 @@
 		gap: 4px;
 		margin: 0 0 8px;
 		padding: 0 4px;
+	}
+	.mode {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 2px;
+		margin-bottom: 8px;
+		padding: 2px;
+		border: 1px solid var(--line);
+		border-radius: 6px;
+		background: var(--bg);
+	}
+	.mode-btn {
+		padding: 5px 0;
+		border: 0;
+		border-radius: 4px;
+		background: none;
+		color: var(--dim);
+		font: inherit;
+		font-size: 12px;
+		font-weight: 600;
+		cursor: pointer;
+	}
+	.mode-btn:hover {
+		color: var(--text);
+	}
+	.mode-btn[aria-pressed='true'] {
+		background: var(--tab-active);
+		color: var(--text);
 	}
 	.chip {
 		padding: 2px 10px;
