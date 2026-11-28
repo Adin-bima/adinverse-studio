@@ -50,6 +50,9 @@ export function approvalLine(e: ApprovalEntry): string {
 	return `${e.persona} · ${[e.target ?? '', ...e.args].filter((x) => x !== '').join(' ')} — ${e.summary}`;
 }
 
+/** Entries "Setujui semua" may answer; a Makefile change is read and approved on its own. */
+export const bulkApprovable = (entries: ApprovalEntry[]): ApprovalEntry[] => entries.filter((e) => e.kind === 'action');
+
 export function itemCounts(run: AutoRun | null): Record<ItemState, number> {
 	const c: Record<ItemState, number> = { antre: 0, kerja: 0, nunggu_qa: 0, selesai: 0, buntu: 0 };
 	for (const i of run?.items ?? []) c[i.state] += 1;

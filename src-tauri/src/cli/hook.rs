@@ -13,16 +13,54 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+/// The tools `decide` looks at; `hook_install::MATCHER` lists the same ones.
+const MATCHER_TOOLS: [&str; 3] = ["Bash", "Monitor", "PowerShell"];
 const LEASE_WAIT: Duration = Duration::from_secs(2);
 
-/// Gate for Claude Code's `PreToolUse` hook. Exit 2 would block the tool call, so nothing
-/// here may fail: every error path allows (empty stdout, exit 0). A deny is a JSON on stdout.
+/// Gate for Claude Code's `PreToolUse` hook. Exit 2 would block the tool call, so the exit is
+/// always 0: an allow is empty stdout, a deny a JSON. Errors allow for plain panes; a Studio
+/// pane (team member, corrupt `teams.json`, crash) is denied. A deny is a JSON on stdout.
 /// Sync on purpose: no runtime exists until the GUI must be asked about a browser lease.
 pub fn run_pre_tool_use(stdin: &str, env: &HashMap<String, String>, data_dir: &Path, control: &str) -> (String, i32) {
-    match decide(stdin, env, data_dir, control) {
-        Some(reason) => (deny_json(&reason), 0),
-        None => (String::new(), 0),
+    guarded(env, || decide(stdin, env, data_dir, control))
+}
+
+/// `Some(reason)` from `f` is a deny. A panic in `f` is a deny too when the pane is a Studio
+/// pane (`HERDR_PANE_ID` set): a crashed hook exits non-zero, which the caller does not treat
+/// as a block, so the crash must not turn into an allow.
+fn guarded(env: &HashMap<String, String>, f: impl FnOnce() -> Option<String>) -> (String, i32) {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+        Ok(Some(reason)) => (deny_json(&reason), 0),
+        Ok(None) => (String::new(), 0),
+        Err(_) if in_pane(env) => (deny_json(CRASHED), 0),
+        Err(_) => (String::new(), 0),
     }
+}
+
+pub const CRASHED: &str = "Hook gagal memeriksa perintah; ditolak demi keamanan";
+pub const NO_DATA_DIR: &str = "Folder data Adinverse Studio tidak ditemukan; perintah ditolak demi keamanan";
+
+pub fn in_pane(env: &HashMap<String, String>) -> bool {
+    env.get("HERDR_PANE_ID").is_some_and(|p| !p.is_empty())
+}
+
+/// What the hook answers when it cannot even start looking (no data dir).
+pub fn unavailable(env: &HashMap<String, String>) -> String {
+    if in_pane(env) { deny_json(NO_DATA_DIR) } else { String::new() }
+}
+
+/// The release profile aborts on panic, which `catch_unwind` cannot see: the panic hook
+/// answers with the deny itself and exits 0 before the abort.
+pub fn install_panic_guard(env: &HashMap<String, String>) {
+    if !in_pane(env) {
+        return;
+    }
+    std::panic::set_hook(Box::new(|_| {
+        use std::io::Write;
+        let _ = std::io::stdout().write_all(deny_json(CRASHED).as_bytes());
+        let _ = std::io::stdout().flush();
+        std::process::exit(0);
+    }));
 }
 
 fn deny_json(reason: &str) -> String {
@@ -60,11 +98,12 @@ fn dedup_push(out: &mut Vec<String>, items: impl IntoIterator<Item = String>) {
 fn decide(stdin: &str, env: &HashMap<String, String>, data_dir: &Path, control: &str) -> Option<String> {
     let v: Option<serde_json::Value> = serde_json::from_str(stdin).ok();
     if let Some(tool) = v.as_ref().and_then(|v| v.get("tool_name")).and_then(|t| t.as_str()) {
-        if tool != "Bash" {
+        // Every tool that runs a shell command; the command is in `tool_input.command` for all of them.
+        if !MATCHER_TOOLS.contains(&tool) {
             return None;
         }
     }
-    if env.get("HERDR_PANE_ID").is_none_or(|p| p.is_empty()) {
+    if !in_pane(env) {
         return None;
     }
     let parsed = v.as_ref().and_then(|v| {
@@ -78,20 +117,18 @@ fn decide(stdin: &str, env: &HashMap<String, String>, data_dir: &Path, control: 
     let session = env.get("HERDR_SESSION").map(String::as_str).unwrap_or("");
     let pane = env.get("HERDR_PANE_ID").map(String::as_str).unwrap_or("");
 
-    let (team_member, full_auto, policy) = match read_json::<TeamsFile>(&data_dir.join(TEAMS_FILE)) {
-        Err(_) => (true, true, None),
+    // The project layer comes from the team's own directory, never from the input `cwd`: Bash's
+    // cwd moves with `cd`, and a pane outside the repo must not lose its checks.
+    let (team_member, full_auto, policy, team_cwd) = match read_json::<TeamsFile>(&data_dir.join(TEAMS_FILE)) {
+        Err(_) => (true, true, None, None),
         Ok(f) => match f.member(session, pane) {
-            Some((t, _)) => (
-                true,
-                t.mode == TeamMode::FullAuto,
-                t.auto.as_ref().map(|a| a.policy.clone()).filter(|p| !p.makefile.is_empty()),
-            ),
-            None => (false, false, None),
+            Some((t, _)) => (true, t.mode == TeamMode::FullAuto, t.effective_policy().cloned(), Some(PathBuf::from(&t.cwd))),
+            None => (false, false, None, None),
         },
     };
     let team = settings::load(data_dir, None);
-    let project = layer::load_layer(cwd, &team);
-    if project.is_none() && !full_auto && policy.is_none() {
+    let project = layer::load_layer(team_cwd.as_deref().unwrap_or(cwd), &team);
+    if project.is_none() && !team_member {
         return None;
     }
 
@@ -103,7 +140,10 @@ fn decide(stdin: &str, env: &HashMap<String, String>, data_dir: &Path, control: 
     let (makefile, targets) = match &policy {
         Some(p) => {
             dedup_push(&mut patterns, p.patterns.iter().cloned());
-            (Some(PathBuf::from(&p.makefile)), p.targets.clone())
+            let layer_makefile = || project.as_ref().and_then(|l| l.makefile_path());
+            let makefile = if p.makefile.is_empty() { layer_makefile() } else { Some(PathBuf::from(&p.makefile)) };
+            let targets = if p.targets.is_empty() { project.as_ref().map(|l| l.external_targets()).unwrap_or_default() } else { p.targets.clone() };
+            (makefile, targets)
         }
         None => (
             project.as_ref().and_then(|l| l.makefile_path()),
@@ -367,6 +407,7 @@ mod tests {
             closed: false,
             members: vec![member],
             paused: false,
+            policy: None,
             auto,
             approvals: vec![],
         };
@@ -507,5 +548,105 @@ mod tests {
         std::os::unix::fs::symlink(f.repo.path(), &link).unwrap();
         let (out, _) = run(&f, &input("Bash", "make -f ops/studio.mk lint", &link), &pane_env());
         assert!(out.contains("bukan tindakan keluar"), "{out}");
+    }
+
+    // ---- 3c fix wave -----------------------------------------------------------------------
+
+    fn patch_team(f: &Fx, edit: impl FnOnce(&mut Team)) {
+        let path = f.data.path().join(TEAMS_FILE);
+        let mut file: TeamsFile = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        edit(&mut file.teams[0]);
+        std::fs::write(path, serde_json::to_string(&file).unwrap()).unwrap();
+    }
+
+    fn denied(out: &str) -> String {
+        let v: serde_json::Value = serde_json::from_str(out).unwrap_or_else(|_| panic!("bukan deny: {out:?}"));
+        assert_eq!(v["hookSpecificOutput"]["permissionDecision"], "deny", "{out}");
+        v["hookSpecificOutput"]["permissionDecisionReason"].as_str().unwrap().to_string()
+    }
+
+    /// C1: Bash's cwd moves with `cd`; the project layer and the checks come from the team.
+    #[test]
+    fn cwd_outside_repo_keeps_manual_checks() {
+        let f = team_fx();
+        write_teams(&f, TeamMode::Manual, None);
+        let away = tempfile::tempdir().unwrap();
+        let repo = f.repo.path().display();
+        let push = format!("git -C {repo} push origin fe-1");
+        assert!(denied(&run(&f, &input("Bash", &push, away.path()), &pane_env()).0).contains("request_approval"));
+        let make = format!("make -f {repo}/ops/studio.mk push BRANCH=x");
+        assert!(denied(&run(&f, &input("Bash", &make, away.path()), &pane_env()).0).contains("belum berjalan"));
+        assert_eq!(run(&f, &input("Bash", "git status", away.path()), &pane_env()), ALLOW);
+        // A pane that is not a team member and has no project stays untouched.
+        let other: HashMap<String, String> =
+            [("HERDR_SESSION", "kerja"), ("HERDR_PANE_ID", "w9:p9")].map(|(k, v)| (k.to_string(), v.to_string())).into();
+        assert_eq!(run(&f, &input("Bash", "git status", away.path()), &other), ALLOW);
+    }
+
+    /// C1: a team member whose project layer cannot be found is held to the built-in patterns and no `make -f`.
+    #[test]
+    fn member_without_layer_fails_closed() {
+        let f = team_fx();
+        write_teams(&f, TeamMode::Manual, None);
+        let bare = tempfile::tempdir().unwrap();
+        let bare_s = bare.path().to_string_lossy().into_owned();
+        patch_team(&f, |t| {
+            t.cwd = bare_s.clone();
+            t.members[0].cwd = bare_s.clone();
+        });
+        assert!(denied(&run(&f, &input("Bash", "git push origin x", bare.path()), &pane_env()).0).contains("request_approval"));
+        let make = format!("make -f {}/ops/studio.mk push BRANCH=x", f.repo.path().display());
+        assert!(denied(&run(&f, &input("Bash", &make, bare.path()), &pane_env()).0).contains("Makefile tim tidak ditemukan"));
+        assert_eq!(run(&f, &input("Bash", "ls -la", bare.path()), &pane_env()), ALLOW);
+        assert_eq!(run(&f, &input("Bash", "make test", bare.path()), &pane_env()), ALLOW);
+    }
+
+    /// C2: a Manual team keeps its creation snapshot; editing STUDIO.md frees nothing.
+    #[test]
+    fn manual_snapshot_survives_studio_edit() {
+        let f = team_fx();
+        write_teams(&f, TeamMode::Manual, None);
+        let snap = snapshot(&f, &["git push", "./scripts/rilis.sh"]);
+        patch_team(&f, |t| t.policy = Some(snap));
+        // The agent strips auto.makefile and the patterns from STUDIO.md.
+        std::fs::write(f.repo.path().join("STUDIO.md"), "---\nversion: 1\n---\n").unwrap();
+        assert!(denied(&run(&f, &input("Bash", "./scripts/rilis.sh v1", f.repo.path()), &pane_env()).0).contains("request_approval"));
+        // The team Makefile is still the team Makefile: it needs a grant, not a free pass.
+        let out = run(&f, &input("Bash", MAKE_PUSH, f.repo.path()), &pane_env()).0;
+        assert!(denied(&out).contains("belum berjalan"), "{out}");
+        let away = tempfile::tempdir().unwrap();
+        let make = format!("make -f {}/ops/studio.mk push BRANCH=x", f.repo.path().display());
+        assert!(denied(&run(&f, &input("Bash", &make, away.path()), &pane_env()).0).contains("belum berjalan"));
+        assert_eq!(run(&f, &input("Bash", "git status", f.repo.path()), &pane_env()), ALLOW);
+    }
+
+    /// I3: every tool that runs a shell command is checked; others are not.
+    #[test]
+    fn other_shell_tools_are_checked() {
+        let f = team_fx();
+        write_teams(&f, TeamMode::Manual, None);
+        for tool in ["Bash", "Monitor", "PowerShell"] {
+            let out = run(&f, &input(tool, "git push origin x", f.repo.path()), &pane_env()).0;
+            assert!(denied(&out).contains("request_approval"), "{tool}");
+            assert_eq!(run(&f, &input(tool, "git status", f.repo.path()), &pane_env()), ALLOW, "{tool}");
+        }
+        assert_eq!(run(&f, &input("Read", "git push origin x", f.repo.path()), &pane_env()), ALLOW);
+        assert_eq!(MATCHER_TOOLS.to_vec(), crate::studio::hook_install::MATCHER.split('|').collect::<Vec<_>>());
+    }
+
+    /// I4: a crash or a missing data dir denies in a Studio pane and allows elsewhere.
+    #[test]
+    fn crash_and_missing_data_dir_fail_closed() {
+        let silent = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        let out = guarded(&pane_env(), || panic!("kena"));
+        let plain = guarded(&HashMap::new(), || panic!("kena"));
+        std::panic::set_hook(silent);
+        assert_eq!(out.1, 0);
+        assert_eq!(denied(&out.0), CRASHED);
+        assert_eq!(plain, ALLOW);
+        assert_eq!(guarded(&pane_env(), || None), ALLOW);
+        assert_eq!(denied(&unavailable(&pane_env())), NO_DATA_DIR);
+        assert_eq!(unavailable(&HashMap::new()), "");
     }
 }

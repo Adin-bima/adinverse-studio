@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ApprovalEntry, AutoRun, ScopeItem } from './api';
-import { allowWarnings, approvalLine, groupApprovals, itemCounts, scopeFromForm } from './team-auto';
+import { allowWarnings, approvalLine, bulkApprovable, groupApprovals, itemCounts, scopeFromForm } from './team-auto';
 
 describe('scopeFromForm', () => {
 	it('rejects_bad_scopes', () => {
@@ -72,6 +72,14 @@ describe('approvals', () => {
 		expect(approvalLine(ap({ args: [] }))).toBe('Senior FE · push — kirim');
 		expect(approvalLine(ap({ kind: 'decision', item: 'plan-2', summary: 'pilih A atau B' }))).toBe('Butuh keputusan · plan-2 — pilih A atau B');
 		expect(approvalLine(ap({ kind: 'makefileChanged' }))).toBe('Makefile tim berubah — setujui untuk memakai isi baru');
+	});
+});
+
+describe('bulkApprovable', () => {
+	it('leaves_makefile_change_and_decision_out', () => {
+		const list = [ap({ id: '1' }), ap({ id: '2', kind: 'makefileChanged' }), ap({ id: '3', kind: 'decision' })];
+		expect(bulkApprovable(list).map((e) => e.id)).toEqual(['1']);
+		expect(bulkApprovable([ap({ id: '2', kind: 'makefileChanged' })])).toEqual([]);
 	});
 });
 

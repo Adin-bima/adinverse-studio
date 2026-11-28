@@ -1,6 +1,6 @@
 <script lang="ts">
 	import * as api from '../lib/api';
-	import { approvalLine, groupApprovals } from '../lib/team-auto';
+	import { approvalLine, bulkApprovable, groupApprovals } from '../lib/team-auto';
 	import { teams } from '../lib/studio-store';
 
 	let {
@@ -37,7 +37,7 @@
 		<div class="group">
 			<div class="head">
 				<h3>{g.team}</h3>
-				{#if g.entries.some((e) => e.kind !== 'decision')}
+				{#if bulkApprovable(g.entries).length > 0}
 					<button class="btn" disabled={hold} onclick={() => decideAll(g.session, g.team)}>Setujui semua</button>
 				{/if}
 				{#if hold}<span class="hold">Tim dijeda</span>{/if}
@@ -46,6 +46,9 @@
 				{#each g.entries as e (e.id)}
 					<li>
 						<span class="line">{approvalLine(e)}</span>
+						{#if e.kind === 'makefileChanged'}
+							<pre class="diff" aria-label="Perubahan Makefile tim">{e.summary}</pre>
+						{/if}
 						<span class="btns">
 							{#if e.kind === 'decision'}
 								<button class="btn" onclick={() => onFocusPane(e.session, e.pane)}>Buka pane</button>
@@ -97,6 +100,17 @@
 		gap: 2px;
 	}
 	.line {
+		overflow-wrap: anywhere;
+	}
+	.diff {
+		margin: 2px 0;
+		padding: 4px 6px;
+		max-height: 200px;
+		overflow: auto;
+		border: 1px solid var(--line);
+		border-radius: 6px;
+		font-size: 11px;
+		white-space: pre-wrap;
 		overflow-wrap: anywhere;
 	}
 	.compact .line {

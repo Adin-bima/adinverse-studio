@@ -209,8 +209,6 @@ impl TeamService {
                 if team.mode == TeamMode::Manual {
                     return Ok(ModeResult { team, warnings: Vec::new() });
                 }
-                let revoked = self.grants.lock().unwrap_or_else(|p| p.into_inner()).revoke_team(session, name);
-                self.note_revoked(&team, revoked, "mode kembali ke Manual");
                 let saved = self
                     .mutate(|f| {
                         let t = f.teams.iter_mut().find(|t| !t.closed && t.session == session && t.name == name)?;
@@ -218,6 +216,8 @@ impl TeamService {
                         Some(t.clone())
                     })?
                     .ok_or_else(|| format!("Tim {name} tidak ditemukan"))?;
+                let revoked = self.grants.lock().unwrap_or_else(|p| p.into_inner()).revoke_team(session, name);
+                self.note_revoked(&team, revoked, "mode kembali ke Manual");
                 for m in saved.members.iter().filter(|m| alive(m)) {
                     self.send_studio(session, &m.pane, None, "Mode tim sekarang Manual: tanya user untuk acc hasil, revisi, dan merge.").await;
                 }
@@ -232,8 +232,6 @@ impl TeamService {
         if team.paused {
             return Ok(team);
         }
-        let revoked = self.grants.lock().unwrap_or_else(|p| p.into_inner()).revoke_team(session, name);
-        self.note_revoked(&team, revoked, "tim dijeda");
         let saved = self
             .mutate(|f| {
                 let t = f.teams.iter_mut().find(|t| !t.closed && t.session == session && t.name == name)?;
@@ -241,6 +239,8 @@ impl TeamService {
                 Some(t.clone())
             })?
             .ok_or_else(|| format!("Tim {name} tidak ditemukan"))?;
+        let revoked = self.grants.lock().unwrap_or_else(|p| p.into_inner()).revoke_team(session, name);
+        self.note_revoked(&team, revoked, "tim dijeda");
         for m in saved.members.iter().filter(|m| alive(m)) {
             self.send_studio(
                 session,
@@ -321,17 +321,17 @@ impl TeamService {
 
     /// Targets a team may ask for: the snapshot when it has one, else the project layer now.
     fn external_targets_of(&self, team: &Team) -> Vec<String> {
-        match &team.auto {
-            Some(a) => a.policy.targets.clone(),
-            None => load_layer(Path::new(&team.cwd), &self.studio.get()).map(|l| l.external_targets()).unwrap_or_default(),
+        match team.effective_policy() {
+            Some(p) if !p.targets.is_empty() => p.targets.clone(),
+            _ => load_layer(Path::new(&team.cwd), &self.studio.get()).map(|l| l.external_targets()).unwrap_or_default(),
         }
     }
 
     /// Canonical path of the team Makefile: the snapshot's, or (Manual from the start) the
     /// layer's now. A missing Makefile is the blocker text.
     fn makefile_of(&self, team: &Team) -> Result<String, String> {
-        let path = match &team.auto {
-            Some(a) if !a.policy.makefile.is_empty() => PathBuf::from(&a.policy.makefile),
+        let path = match team.effective_policy() {
+            Some(p) if !p.makefile.is_empty() => PathBuf::from(&p.makefile),
             _ => {
                 let layer = load_layer(Path::new(&team.cwd), &self.studio.get()).ok_or("STUDIO.md tidak ditemukan untuk project ini")?;
                 canon(layer.makefile_path().ok_or("auto.makefile belum diisi di STUDIO.md")?)
@@ -347,6 +347,34 @@ impl TeamService {
         let f = self.lock();
         let (t, m) = f.member(&h.session, &h.pane)?;
         (m.state != MemberState::Failed).then(|| (t.clone(), m.clone()))
+    }
+
+    /// Issues an auto grant when the team is, right now, full auto, running and has `target` on
+    /// its allow list. The state is rechecked and the grant issued under the lock `pause` and
+    /// `set_mode` write with, so a grant can never be issued after them, and one issued before is
+    /// revoked by them (they revoke after changing state).
+    fn issue_auto(&self, team: &Team, pane: &str, target: &str, args: &[String], now: u64) -> Result<Option<String>, String> {
+        self.mutate(|f| {
+            let t = f.live().find(|t| t.session == team.session && t.name == team.name)?;
+            let allowed = t.mode == TeamMode::FullAuto
+                && !t.paused
+                && t.auto.as_ref().is_some_and(|a| !a.finished && a.policy.allow.iter().any(|x| x == target));
+            if !allowed {
+                return None;
+            }
+            let id = self.alloc_approval_id(f);
+            self.grants.lock().unwrap_or_else(|p| p.into_inner()).issue(Grant {
+                id: id.clone(),
+                session: team.session.clone(),
+                team: team.name.clone(),
+                pane: pane.to_string(),
+                target: target.to_string(),
+                args: args.to_vec(),
+                by_user: false,
+                expires_ms: now + GRANT_TTL_MS,
+            });
+            Some(id)
+        })
     }
 
     /// `request_approval`: approved now (full auto, target allowed) or a pending entry the
@@ -367,19 +395,8 @@ impl TeamService {
         validate_args(&args)?;
         let makefile = self.makefile_of(&team)?;
         let now = (self.clock)();
-        let allowed = team.mode == TeamMode::FullAuto && team.auto.as_ref().is_some_and(|a| a.policy.allow.iter().any(|t| t == target));
-        if allowed {
-            let id = self.alloc_approval_id(&self.lock());
-            self.grants.lock().unwrap_or_else(|p| p.into_inner()).issue(Grant {
-                id: id.clone(),
-                session: team.session.clone(),
-                team: team.name.clone(),
-                pane: holder.pane.clone(),
-                target: target.to_string(),
-                args: args.clone(),
-                by_user: false,
-                expires_ms: now + GRANT_TTL_MS,
-            });
+        let issued = self.issue_auto(&team, &holder.pane, target, &args, now)?;
+        if let Some(id) = issued {
             self.trail(
                 &team,
                 AuditLine {
@@ -543,7 +560,7 @@ impl TeamService {
             self.trail(team, line);
             return Ok(());
         }
-        let path = team.auto.as_ref().map(|a| a.policy.makefile.clone()).filter(|p| !p.is_empty()).ok_or("Tim ini tidak punya snapshot Makefile")?;
+        let path = team.effective_policy().map(|p| p.makefile.clone()).filter(|p| !p.is_empty()).ok_or("Tim ini tidak punya snapshot Makefile")?;
         let text = std::fs::read_to_string(&path).map_err(|_| format!("Makefile tim tidak ditemukan: {path}"))?;
         if text.len() > MAX_MAKEFILE_BYTES {
             return Err("Makefile tim lebih dari 64 KB".into());
@@ -560,8 +577,8 @@ impl TeamService {
             if t.approvals.len() == before {
                 return Removal::Gone;
             }
-            if let Some(a) = t.auto.as_mut() {
-                a.policy.makefile_text = text.clone();
+            if let Some(p) = t.effective_policy_mut() {
+                p.makefile_text = text.clone();
             }
             Removal::Removed
         })?;
@@ -579,13 +596,14 @@ impl TeamService {
         Ok(())
     }
 
-    /// Answers every `Action` and `MakefileChanged` entry of a team; returns how many.
+    /// Answers every `Action` entry of a team (not the Makefile change, which needs its own click); returns how many.
     pub async fn decide_team(self: &Arc<Self>, session: &str, team: &str, approve: bool) -> Result<usize, String> {
         let t = self.live_team(session, team)?;
         if approve && t.paused {
             return Err(format!("Tim {} dijeda; lanjutkan dulu", t.name));
         }
-        let ids: Vec<String> = t.approvals.iter().filter(|a| a.kind != ApprovalKind::Decision).map(|a| a.id.clone()).collect();
+        // A Makefile change is never part of "approve all": the user reads its diff and clicks it alone.
+        let ids: Vec<String> = t.approvals.iter().filter(|a| a.kind == ApprovalKind::Action).map(|a| a.id.clone()).collect();
         let mut done = 0;
         for id in ids {
             match self.decide(&id, approve, None).await {
@@ -609,16 +627,17 @@ impl TeamService {
         if team.paused {
             return no(format!("Tim {} dijeda", team.name));
         }
-        let expected = match &team.auto {
-            Some(a) if !a.policy.makefile.is_empty() => PathBuf::from(&a.policy.makefile),
-            _ => match load_layer(Path::new(&team.cwd), &self.studio.get()).and_then(|l| l.makefile_path()) {
+        let snapshot = team.effective_policy().filter(|p| !p.makefile.is_empty());
+        let expected = match snapshot {
+            Some(p) => PathBuf::from(&p.makefile),
+            None => match load_layer(Path::new(&team.cwd), &self.studio.get()).and_then(|l| l.makefile_path()) {
                 Some(p) => canon(p),
                 None => return no("Makefile tim tidak ditemukan untuk project ini".into()),
             },
         };
-        // Manual from the start has no snapshot: only the path is compared.
-        if let Some(a) = &team.auto {
-            let same = std::fs::read_to_string(&expected).is_ok_and(|now| now == a.policy.makefile_text);
+        // Every mode has a snapshot unless the team started without a Makefile.
+        if let Some(p) = snapshot {
+            let same = std::fs::read_to_string(&expected).is_ok_and(|now| now == p.makefile_text);
             if !same {
                 self.note_makefile_changed(&team, holder, &member);
                 return no("Makefile tim berubah sejak mode dipilih; minta user menyetujui di daftar approval".into());
@@ -650,6 +669,11 @@ impl TeamService {
     /// One pending "Makefile tim berubah" entry per team, however often the call is retried.
     fn note_makefile_changed(&self, team: &Team, holder: &LeaseHolder, member: &Member) {
         let now = (self.clock)();
+        let summary = {
+            let snap = team.effective_policy().map(|p| (p.makefile.as_str(), p.makefile_text.as_str()));
+            let now_text = snap.and_then(|(path, _)| std::fs::read_to_string(path).ok()).unwrap_or_default();
+            format!("Makefile tim berubah sejak mode dipilih. Perubahan:\n{}", line_diff(snap.map_or("", |s| s.1), &now_text))
+        };
         let created = self.mutate(|f| {
             let t = f.teams.iter_mut().find(|t| !t.closed && t.session == team.session && t.name == team.name)?;
             if t.approvals.iter().any(|a| a.kind == ApprovalKind::MakefileChanged) {
@@ -666,7 +690,7 @@ impl TeamService {
                 kind: ApprovalKind::MakefileChanged,
                 target: None,
                 args: Vec::new(),
-                summary: "Makefile tim berubah sejak mode dipilih".into(),
+                summary: summary.clone(),
                 item: None,
                 created_ms: now,
             });
@@ -954,6 +978,49 @@ impl TeamService {
             .map(|t| t.with_timezone(&chrono::Local).format("%Y-%m-%d").to_string())
             .unwrap_or_default()
     }
+}
+
+const MAX_DIFF_LINES: usize = 60;
+
+/// Changed lines of `new` against `old` (`-` removed, `+` added), longest common subsequence
+/// by line; at most `MAX_DIFF_LINES` lines are shown.
+pub(crate) fn line_diff(old: &str, new: &str) -> String {
+    let a: Vec<&str> = old.lines().collect();
+    let b: Vec<&str> = new.lines().collect();
+    let (n, m) = (a.len(), b.len());
+    // Files are capped at 64 KB; past a few thousand lines the table is skipped.
+    if n.saturating_mul(m) > 4_000_000 {
+        return format!("(terlalu besar untuk ditampilkan: {n} baris menjadi {m} baris)");
+    }
+    let mut lcs = vec![vec![0u32; m + 1]; n + 1];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            lcs[i][j] = if a[i] == b[j] { lcs[i + 1][j + 1] + 1 } else { lcs[i + 1][j].max(lcs[i][j + 1]) };
+        }
+    }
+    let mut out = Vec::new();
+    let (mut i, mut j) = (0, 0);
+    while i < n || j < m {
+        if i < n && j < m && a[i] == b[j] {
+            i += 1;
+            j += 1;
+        } else if j < m && (i == n || lcs[i][j + 1] >= lcs[i + 1][j]) {
+            out.push(format!("+ {}", b[j]));
+            j += 1;
+        } else {
+            out.push(format!("- {}", a[i]));
+            i += 1;
+        }
+    }
+    if out.is_empty() {
+        return "(tidak ada beda baris; mungkin hanya spasi akhir)".into();
+    }
+    let more = out.len().saturating_sub(MAX_DIFF_LINES);
+    out.truncate(MAX_DIFF_LINES);
+    if more > 0 {
+        out.push(format!("... {more} baris lagi"));
+    }
+    out.join("\n")
 }
 
 fn counts_of(run: &AutoRun) -> Value {
@@ -1485,7 +1552,12 @@ mod tests {
         let f = fx();
         epic_team(&f).await;
         call(&f, "w1:p1", set_items(&["epic-1", "epic-2"])).await.unwrap();
+        // The QA wait cannot be skipped: straight to done is refused and the team goes on.
+        let e = call(&f, "w1:p1", prog("epic-1", ItemState::Selesai, None)).await.unwrap_err();
+        assert!(e.contains("nunggu_qa"), "{e}");
+        assert!(!f.svc.view().teams[0].auto.as_ref().unwrap().finished);
         for id in ["epic-1", "epic-2"] {
+            call(&f, "w1:p1", prog(id, ItemState::NungguQa, None)).await.unwrap();
             call(&f, "w1:p1", prog(id, ItemState::Selesai, None)).await.unwrap();
         }
         let team = f.svc.view().teams[0].clone();
@@ -1658,5 +1730,84 @@ mod tests {
         set_clock(&f, 30 * min);
         svc.tick().await;
         assert!(texts(&f).iter().any(|t| t.contains("Pengingat cek QA perusahaan: epic-1")), "{:?}", texts(&f));
+    }
+
+    // ---- 3c fix wave ----------------------------------------------------------------------
+
+    /// I5: a team snapshot taken before `pause` / `set_mode(Manual)` cannot be used to issue a grant after.
+    #[tokio::test]
+    async fn stale_snapshot_cannot_issue_after_pause_or_manual() {
+        let f = fx();
+        auto_team(&f).await;
+        let stale = f.svc.view().teams[0].clone();
+        f.svc.pause("kerja", "epic-toko").await.unwrap();
+        assert_eq!(f.svc.issue_auto(&stale, "w1:p2", "push", &[], 1).unwrap(), None);
+        assert_eq!(f.svc.consume_grant(&holder("w1:p2"), "push", &[])["ok"], false);
+        f.svc.resume("kerja", "epic-toko").await.unwrap();
+        assert!(f.svc.issue_auto(&stale, "w1:p2", "push", &[], 1).unwrap().is_some());
+        f.svc.set_mode("kerja", "epic-toko", TeamMode::Manual, None).await.unwrap();
+        assert_eq!(f.svc.issue_auto(&stale, "w1:p2", "push", &[], 1).unwrap(), None);
+        assert_eq!(f.svc.consume_grant(&holder("w1:p2"), "push", &[])["ok"], false);
+    }
+
+    /// C2: a Manual team has a snapshot from the start; STUDIO.md and the Makefile cannot be edited loose.
+    #[tokio::test]
+    async fn manual_team_has_snapshot_and_compares_makefile() {
+        let f = fx();
+        write_project(&f, true);
+        team(&f).await;
+        let t = f.svc.view().teams[0].clone();
+        assert_eq!(t.mode, TeamMode::Manual);
+        assert!(t.auto.is_none());
+        let p = t.policy.clone().expect("snapshot di mode Manual");
+        assert!(p.makefile.ends_with("ops/studio.mk"), "{p:?}");
+        assert_eq!(p.makefile_text, "push:\n\t@true\n");
+        assert!(p.patterns.contains(&"git push".to_string()));
+        // STUDIO.md loses auto.makefile: the snapshot still names the Makefile.
+        std::fs::write(f.repo.path().join("STUDIO.md"), "---\nversion: 1\n---\n").unwrap();
+        assert_eq!(ask(&f, "w1:p2", "push", &[]).await.unwrap()["status"], "pending");
+        let id = f.svc.approvals()[0].id.clone();
+        f.svc.decide(&id, true, None).await.unwrap();
+        let h = holder("w1:p2");
+        assert_eq!(f.svc.consume_grant(&h, "push", &[])["ok"], true);
+        // The Makefile text changes: a Manual team now needs it re-approved too.
+        ask(&f, "w1:p2", "push", &[]).await.unwrap();
+        let id = f.svc.approvals()[0].id.clone();
+        f.svc.decide(&id, true, None).await.unwrap();
+        std::fs::write(f.repo.path().join("ops/studio.mk"), "push:\n\t@echo lain\n").unwrap();
+        let v = f.svc.consume_grant(&h, "push", &[]);
+        assert_eq!(v["ok"], false);
+        assert!(v["reason"].as_str().unwrap().contains("berubah"), "{v}");
+        let entry = f.svc.approvals().into_iter().find(|a| a.kind == ApprovalKind::MakefileChanged).expect("entri Makefile");
+        // I6: the entry carries the diff.
+        assert!(entry.summary.contains("+ \t@echo lain") && entry.summary.contains("- \t@true"), "{}", entry.summary);
+        f.svc.decide(&entry.id, true, None).await.unwrap();
+        assert_eq!(f.svc.view().teams[0].policy.as_ref().unwrap().makefile_text, "push:\n\t@echo lain\n");
+    }
+
+    /// I6: "Setujui semua" leaves the Makefile change for its own click.
+    #[tokio::test]
+    async fn decide_team_skips_makefile_change() {
+        let f = fx();
+        auto_team(&f).await;
+        ask(&f, "w1:p2", "merge-release", &[]).await.unwrap();
+        std::fs::write(f.repo.path().join("ops/studio.mk"), "push:\n\t@echo lain\n").unwrap();
+        assert_eq!(f.svc.consume_grant(&holder("w1:p2"), "push", &[])["ok"], false);
+        assert_eq!(f.svc.approvals().len(), 2);
+        assert_eq!(f.svc.decide_team("kerja", "epic-toko", true).await.unwrap(), 1);
+        let left = f.svc.approvals();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].kind, ApprovalKind::MakefileChanged);
+        assert_eq!(f.svc.view().teams[0].auto.as_ref().unwrap().policy.makefile_text, "push:\n\t@true\n");
+    }
+
+    #[test]
+    fn line_diff_shows_changed_lines_only() {
+        assert_eq!(line_diff("a\nb\nc", "a\nx\nc"), "+ x\n- b");
+        assert_eq!(line_diff("a", "a"), "(tidak ada beda baris; mungkin hanya spasi akhir)");
+        let many: String = (0..100).map(|i| format!("l{i}\n")).collect();
+        let d = line_diff("", &many);
+        assert_eq!(d.lines().count(), MAX_DIFF_LINES + 1);
+        assert!(d.ends_with("... 40 baris lagi"), "{d}");
     }
 }

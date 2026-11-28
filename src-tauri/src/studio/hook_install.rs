@@ -8,7 +8,9 @@ use crate::mcp::agents::{backup_once, quote_path, write_atomic};
 pub const HOOK_ARGS: &str = "hook pre-tool-use";
 pub const HOOK_TIMEOUT_S: u64 = 10;
 const FILE: &str = "settings.json";
-const MATCHER: &str = "Bash";
+/// Every tool that runs a shell command; the hook reads `tool_input.command` of each.
+pub const MATCHER: &str = "Bash|Monitor|PowerShell";
+const OLD_MATCHERS: &[&str] = &["Bash"];
 const CLI_NAME: &str = "adinverse-studio-cli";
 
 pub fn hook_command(cli: &Path) -> String {
@@ -55,6 +57,21 @@ fn install_into(root: &mut Map<String, Value>, cli: &Path) -> Result<bool, Strin
     let groups = hooks.entry("PreToolUse").or_insert_with(|| json!([]));
     let groups = groups.as_array_mut().ok_or_else(unreadable)?;
     let want = hook_entry(cli);
+    // Entries installed under an older, narrower matcher move to the current one.
+    let mut migrated = false;
+    groups.retain_mut(|g| {
+        if !g.get("matcher").and_then(Value::as_str).is_some_and(|m| OLD_MATCHERS.contains(&m)) {
+            return true;
+        }
+        let Some(list) = g.get_mut("hooks").and_then(Value::as_array_mut) else { return true };
+        let before = list.len();
+        list.retain(|e| !is_ours(e));
+        if list.len() == before {
+            return true;
+        }
+        migrated = true;
+        !list.is_empty()
+    });
     for group in groups.iter_mut() {
         if group.get("matcher").and_then(Value::as_str) != Some(MATCHER) {
             continue;
@@ -62,7 +79,7 @@ fn install_into(root: &mut Map<String, Value>, cli: &Path) -> Result<bool, Strin
         let Some(list) = group.get_mut("hooks").and_then(Value::as_array_mut) else { continue };
         if let Some(e) = list.iter_mut().find(|e| is_ours(e)) {
             if *e == want {
-                return Ok(false);
+                return Ok(migrated);
             }
             *e = want;
             return Ok(true);
@@ -156,7 +173,7 @@ mod tests {
         let v = val(&out);
         let groups = v["hooks"]["PreToolUse"].as_array().unwrap();
         assert_eq!(groups.len(), 1);
-        assert_eq!(groups[0]["matcher"], "Bash");
+        assert_eq!(groups[0]["matcher"], "Bash|Monitor|PowerShell");
         assert_eq!(groups[0]["hooks"][0]["command"], "/usr/bin/adinverse-studio-cli hook pre-tool-use");
         assert_eq!(groups[0]["hooks"][0]["timeout"], 10);
         assert_eq!(edited_settings(&out, &cli(), true).unwrap(), None);
@@ -188,6 +205,30 @@ mod tests {
         assert_eq!(keys, ["theme", "hooks", "model"]);
         let off = edited_settings(&on, &cli(), false).unwrap().unwrap();
         assert_eq!(off, norm);
+    }
+
+    /// I3: an entry installed under the old `Bash` matcher moves to the wider one; foreign hooks stay.
+    #[test]
+    fn old_bash_matcher_migrates() {
+        let start = r#"{"hooks":{"PreToolUse":[
+          {"matcher":"Bash","hooks":[{"type":"command","command":"/usr/bin/adinverse-studio-cli hook pre-tool-use","timeout":10},{"type":"command","command":"my-guard.sh"}]}
+        ]}}"#;
+        let out = edited_settings(start, &cli(), true).unwrap().unwrap();
+        let v = val(&out);
+        let g = v["hooks"]["PreToolUse"].as_array().unwrap();
+        assert_eq!(g.len(), 2);
+        assert_eq!(g[0]["matcher"], "Bash");
+        assert_eq!(g[0]["hooks"].as_array().unwrap().len(), 1);
+        assert_eq!(g[0]["hooks"][0]["command"], "my-guard.sh");
+        assert_eq!(g[1]["matcher"], "Bash|Monitor|PowerShell");
+        assert_eq!(g[1]["hooks"][0]["command"], "/usr/bin/adinverse-studio-cli hook pre-tool-use");
+        assert_eq!(edited_settings(&out, &cli(), true).unwrap(), None);
+        // Alone in its old group: the group goes, no duplicate stays.
+        let solo = r#"{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"/usr/bin/adinverse-studio-cli hook pre-tool-use","timeout":10}]}]}}"#;
+        let v = val(&edited_settings(solo, &cli(), true).unwrap().unwrap());
+        let g = v["hooks"]["PreToolUse"].as_array().unwrap();
+        assert_eq!(g.len(), 1);
+        assert_eq!(g[0]["matcher"], "Bash|Monitor|PowerShell");
     }
 
     #[test]

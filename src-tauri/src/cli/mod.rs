@@ -45,13 +45,18 @@ pub fn run(cmd: Cmd) -> i32 {
 }
 
 /// Hook stdin is read best-effort. Exit 0 always (allow or a deny JSON on stdout); no migrate
-/// and no runtime here: the hook runs on every Bash call and must stay fast and fail-open.
+/// and no runtime here: the hook runs on every Bash call and must stay fast. Fail-open only for panes that are not Studio panes.
 fn run_hook_pre_tool_use() -> i32 {
     use std::io::{Read, Write};
     let mut input = String::new();
     let _ = std::io::stdin().lock().read_to_string(&mut input);
     let env: HashMap<String, String> = std::env::vars().collect();
-    let Some(data_dir) = control::cli_data_dir() else { return 0 };
+    hook::install_panic_guard(&env);
+    let Some(data_dir) = control::cli_data_dir() else {
+        let out = hook::unavailable(&env);
+        let _ = std::io::stdout().write_all(out.as_bytes());
+        return 0;
+    };
     let control = control::control_name(&data_dir, &control::current_user());
     let (out, code) = hook::run_pre_tool_use(&input, &env, &data_dir, &control);
     if !out.is_empty() {

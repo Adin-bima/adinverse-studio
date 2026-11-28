@@ -43,6 +43,12 @@ pub fn validate_args(args: &[String]) -> Result<(), String> {
                 "Nilai {n} hanya boleh huruf, angka, . _ / : @ + , -; teks panjang lewat file (mis. BODY_FILE=<path>)"
             ));
         }
+        if v.starts_with('-') {
+            return Err(format!("Nilai {n} tidak boleh diawali '-' (bisa terbaca sebagai opsi perintah)"));
+        }
+        if n.ends_with("_FILE") && v.split('/').any(|p| p == "..") {
+            return Err(format!("Nilai {n} tidak boleh memuat '..'"));
+        }
         if seen.contains(&n) {
             return Err(format!("Variabel {n} diisi dua kali"));
         }
@@ -176,6 +182,18 @@ mod tests {
 
     fn err(words: &str, cwd: &Path) -> String {
         parse_make(&w(words), cwd).unwrap().unwrap_err()
+    }
+
+    /// I7: a value may not turn into an option of the recipe's command.
+    #[test]
+    fn values_cannot_start_with_dash_or_climb() {
+        let a = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert!(validate_args(&a(&["BRANCH=--force"])).unwrap_err().contains("diawali '-'"));
+        assert!(validate_args(&a(&["REMOTE=--mirror"])).is_err());
+        assert!(validate_args(&a(&["BRANCH=-f"])).is_err());
+        assert!(validate_args(&a(&["BODY_FILE=../../etc/passwd"])).unwrap_err().contains(".."));
+        assert!(validate_args(&a(&["BODY_FILE=a/../b"])).is_err());
+        assert!(validate_args(&a(&["BRANCH=fe-1", "BODY_FILE=notes/body.md", "TAG=v1.2-rc"])).is_ok());
     }
 
     #[test]

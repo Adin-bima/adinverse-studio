@@ -353,6 +353,7 @@ mod tests {
             next_task: 1,
             closed: false,
             paused: false,
+            policy: None,
             auto: None,
             approvals: Vec::new(),
             members: vec![

@@ -3,7 +3,8 @@
 //! auto, it is denied. Like the other hook rules this is a guard rail, not a sandbox.
 
 use super::hook_rules::{
-    basename, is_assignment, matches, raw_segments, shell_dash_c, strip_prefix, wrapped_gate, HookInput, HookRule, Verdict,
+    basename, is_assignment, matches, raw_segments, shell_dash_c, strip_prefix, substitutions, wrapped_gate, HookInput, HookRule,
+    Verdict,
 };
 use crate::team::auto::makecall::{parse_make, resolve, validate_args, MakeCall};
 use std::path::{Path, PathBuf};
@@ -27,6 +28,8 @@ const MAX_DEPTH: u8 = 3;
 const MAX_CANDIDATES: usize = 8;
 const TOO_DEEP: &str = "Perintah bersarang terlalu dalam";
 const ONE_MAKEFILE: &str = "Satu Makefile per panggilan";
+const HIDDEN: &str = "Perintah memakai sintaks shell yang belum diurai (variabel, substitusi, tanda bintang atau kurung) di posisi perintah; tulis perintahnya langsung";
+const NO_TEAM_MAKEFILE: &str = "Makefile tim tidak ditemukan untuk tim ini; make dengan -f atau -C tidak boleh dijalankan";
 const ALONE: &str = "Makefile tim harus dipanggil sendirian, tanpa pipe atau redirect, tanpa VAR= di depan atau perintah lain";
 
 /// `5`, `1.5`, `30s`, `2m` … (`timeout`'s duration).
@@ -287,17 +290,23 @@ impl ExternalRule {
         if let Some(v) = self.anywhere(command) {
             return Some(v);
         }
-        let mut items: Vec<(Vec<String>, Vec<Vec<String>>)> = Vec::new();
-        for raw in raw_segments(command) {
-            match expand(&raw, 0) {
-                Ok(v) => items.push((raw, v)),
-                Err(e) if ctx.full_auto => return Some(Verdict::Deny(e)),
-                Err(_) => items.push((raw.clone(), vec![strip_prefix(&raw).1])),
+        // (raw segment, its expansions, may it be the strict team Makefile call). Bodies of
+        // `$(...)` and backticks are checked like any segment but are never "alone".
+        let mut items: Vec<(Vec<String>, Vec<Vec<String>>, bool)> = Vec::new();
+        let bodies = substitutions(command);
+        let texts = std::iter::once((command, true)).chain(bodies.iter().map(|b| (b.as_str(), false)));
+        for (text, top) in texts {
+            for raw in raw_segments(text) {
+                match expand(&raw, 0) {
+                    Ok(v) => items.push((raw, v, top)),
+                    Err(e) if ctx.full_auto => return Some(Verdict::Deny(e)),
+                    Err(_) => items.push((raw.clone(), vec![strip_prefix(&raw).1], top)),
+                }
             }
         }
-        let cd_seen = items.iter().flat_map(|(_, v)| v).any(|e| e.first().is_some_and(|w| matches!(basename(w), "cd" | "pushd" | "popd")));
-        for (raw, expanded) in &items {
-            let direct = expanded.len() == 1 && expanded[0] == *raw;
+        let cd_seen = items.iter().flat_map(|(_, v, _)| v).any(|e| e.first().is_some_and(|w| matches!(basename(w), "cd" | "pushd" | "popd")));
+        for (raw, expanded, top) in &items {
+            let direct = *top && expanded.len() == 1 && expanded[0] == *raw;
             for e in expanded {
                 if let Some(v) = self.check_segment(e, direct, cd_seen) {
                     return Some(v);
@@ -310,6 +319,14 @@ impl ExternalRule {
     fn check_segment(&self, e: &[String], direct: bool, cd_seen: bool) -> Option<Verdict> {
         let ctx = &self.ctx;
         let norm = git_normalize(e);
+        // Unexpanded shell syntax in command position hides what runs (`$G push`, `git${IFS}push`,
+        // `git $'push'`): a team pane cannot be told what it is, so it is refused.
+        if ctx.team_member {
+            let hidden = |w: &str| w.contains(['$', '`', '\\', '*', '?', '[', '{']) && w != "[" && w != "[[";
+            if e.first().is_some_and(|w| hidden(w)) || norm.as_ref().and_then(|n| n.get(1)).is_some_and(|w| hidden(w)) {
+                return Some(Verdict::Deny(HIDDEN.into()));
+            }
+        }
         if norm.is_some() {
             if is_git_alias_write(e) {
                 return Some(Verdict::Deny("Alias git tidak diizinkan di pane Studio".into()));
@@ -327,7 +344,16 @@ impl ExternalRule {
                 return Some(self.deny(p));
             }
         }
-        let team = ctx.makefile.as_ref()?;
+        let Some(team) = ctx.makefile.as_ref() else {
+            // A team member whose team Makefile cannot be found: no `make` that names a file or
+            // directory may run (it could be the team Makefile under another name).
+            let is_make = e.first().is_some_and(|w| matches!(basename(w), "make" | "gmake"));
+            let names_path = e.iter().skip(1).any(|w| {
+                w.starts_with("--file") || w.starts_with("--makefile") || w.starts_with("--directory")
+                    || (w.starts_with('-') && !w.starts_with("--") && w[1..].contains(['f', 'C']))
+            });
+            return (ctx.team_member && is_make && names_path).then(|| Verdict::Deny(NO_TEAM_MAKEFILE.into()));
+        };
         let parsed = parse_make(e, &ctx.cwd)?;
         if matches!(&parsed, Err(m) if m == ONE_MAKEFILE) {
             return Some(Verdict::Deny(ONE_MAKEFILE.into()));
@@ -515,5 +541,80 @@ mod tests {
         assert!(words_contain("x;(git push)", "git push"));
         assert_eq!(expand(&w("FOO=1 sudo -u a timeout 5 ls"), 0).unwrap().iter().any(|s| s == &w("ls")), true);
         assert_eq!(deny_external("git push", &["push".into(), "open-pr".into()], None), "Perintah tindakan keluar (git push) tidak boleh dijalankan langsung. Panggil request_approval {target, summary, args}, lalu jalankan perintah make yang diberikan. Target: push, open-pr. Makefile tim belum diatur di STUDIO.md.");
+    }
+
+    // ---- 3c fix wave -----------------------------------------------------------------------
+
+    /// I1: unexpanded shell syntax in command position, in Manual and in full auto.
+    #[test]
+    fn hidden_command_words_are_denied_for_team_members() {
+        let f = fx();
+        for full_auto in [false, true] {
+            for cmd in [
+                "G=git; $G push origin main",
+                "git${IFS}push origin main",
+                "git $'push' origin x",
+                "git \\\npush origin x",
+                "git pu* origin x",
+                "${G:-git} push",
+                "git ${S} origin x",
+            ] {
+                assert!(matches!(verdict(&f, full_auto, true, cmd), Verdict::Deny(_)), "full_auto={full_auto}: {cmd}");
+            }
+        }
+        // The same words are plain text outside a team pane, and an ordinary `[` test is fine.
+        assert_eq!(verdict(&f, false, false, "echo $HOME"), Verdict::Allow);
+        assert_eq!(verdict(&f, false, true, "[ -f x ] && echo ok"), Verdict::Allow);
+        assert_eq!(verdict(&f, false, true, "echo $HOME; ls *.md"), Verdict::Allow);
+    }
+
+    #[test]
+    fn line_continuation_is_joined() {
+        let f = fx();
+        for full_auto in [false, true] {
+            assert!(matches!(verdict(&f, full_auto, true, "git \\\n  push origin x"), Verdict::Deny(_)));
+            assert!(matches!(verdict(&f, full_auto, false, "git pu\\\nsh origin x"), Verdict::Deny(_)));
+        }
+    }
+
+    /// I2: substitution bodies and control-flow keywords, in every mode.
+    #[test]
+    fn substitutions_and_keywords_are_looked_into() {
+        let f = fx();
+        for full_auto in [false, true] {
+            for cmd in [
+                "echo $(git push origin x)",
+                "x=`gh pr create --fill`",
+                "if true; then (git push); fi",
+                "if true; then git push; fi",
+                "for b in a; do git push origin $b; done",
+                "echo \"$(echo $(git push))\"",
+                "cat <(git push origin x)",
+                "echo $(make -f ops/studio.mk push BRANCH=x)",
+            ] {
+                assert!(matches!(verdict(&f, full_auto, true, cmd), Verdict::Deny(_)), "full_auto={full_auto}: {cmd}");
+            }
+            assert_eq!(verdict(&f, full_auto, true, "echo $(git status) `date`"), Verdict::Allow);
+            // Single quotes keep it literal.
+            assert_eq!(verdict(&f, false, true, "echo '$(git push)'"), Verdict::Allow);
+        }
+    }
+
+    /// C1/C2: a member whose team Makefile cannot be found may not run a `make` naming a file.
+    #[test]
+    fn member_without_makefile_cannot_make_f() {
+        let f = fx();
+        for full_auto in [false, true] {
+            let mut r = rule(&f, full_auto, true, "x");
+            r.ctx.makefile = None;
+            for cmd in ["make -f ops/studio.mk push BRANCH=x", "make -sf ops/studio.mk push", "make --file=ops/studio.mk push", "make -C ops push"] {
+                r.ctx.single_segment = true;
+                let v = evaluate(&[&r], &HookInput { command: cmd.into(), holds_browser_lease: None });
+                assert!(matches!(v, Verdict::Deny(_)), "{cmd}");
+            }
+            r.ctx.single_segment = true;
+            let v = evaluate(&[&r], &HookInput { command: "make test".into(), holds_browser_lease: None });
+            assert_eq!(v, Verdict::Allow);
+        }
     }
 }

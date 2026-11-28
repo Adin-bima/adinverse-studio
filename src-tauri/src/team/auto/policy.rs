@@ -86,6 +86,27 @@ pub fn take_policy(layer: &ProjectLayer, allow: &[String], now_ms: u64) -> Resul
     })
 }
 
+/// The snapshot of a Manual team: the same patterns and targets as `take_policy`, but never
+/// refused. A Makefile that is missing or too big is left out (empty path); the hook then
+/// denies every `make` for that team.
+pub fn take_policy_lenient(layer: &ProjectLayer, now_ms: u64) -> AutoPolicy {
+    let mut patterns: Vec<String> = Vec::new();
+    for p in BUILTIN_EXTERNAL.iter().map(|s| s.to_string()).chain(layer.front.auto.external_patterns.iter().cloned()) {
+        if !patterns.contains(&p) {
+            patterns.push(p);
+        }
+    }
+    let found = layer.makefile_path().map(canon).and_then(|p| {
+        let text = std::fs::read_to_string(&p).ok().filter(|t| t.len() <= MAX_MAKEFILE_BYTES)?;
+        Some((p, text))
+    });
+    let (makefile, makefile_text) = match found {
+        Some((p, t)) => (p.to_string_lossy().into_owned(), t),
+        None => (String::new(), String::new()),
+    };
+    AutoPolicy { allow: Vec::new(), targets: layer.external_targets(), patterns, makefile, makefile_text, taken_ms: now_ms }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -149,5 +170,24 @@ mod tests {
         assert_eq!(p.taken_ms, 42);
         let bad = layer(&d, "version: 1", true);
         assert_eq!(take_policy(&bad, &[], 0).unwrap_err(), "auto.makefile belum diisi di STUDIO.md");
+    }
+
+    #[test]
+    fn lenient_policy_never_refuses() {
+        let t = tempfile::tempdir().unwrap();
+        let d = fs::canonicalize(t.path()).unwrap();
+        let l = layer(&d, "auto:\n  makefile: ops/studio.mk\n  external_patterns:\n    - ./scripts/rilis.sh", false);
+        // No Makefile on disk and no done-definition: still a snapshot, with patterns and no Makefile.
+        let p = take_policy_lenient(&l, 7);
+        assert!(p.makefile.is_empty() && p.makefile_text.is_empty());
+        assert!(p.patterns.contains(&"git push".to_string()) && p.patterns.contains(&"./scripts/rilis.sh".to_string()));
+        assert_eq!(p.taken_ms, 7);
+        fs::create_dir_all(d.join("ops")).unwrap();
+        fs::write(d.join("ops/studio.mk"), "push:\n\t@true\n").unwrap();
+        let p = take_policy_lenient(&l, 8);
+        assert_eq!(p.makefile, d.join("ops/studio.mk").to_string_lossy());
+        assert_eq!(p.makefile_text, "push:\n\t@true\n");
+        fs::write(d.join("ops/studio.mk"), "x".repeat(70 * 1024)).unwrap();
+        assert!(take_policy_lenient(&l, 9).makefile.is_empty());
     }
 }

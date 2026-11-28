@@ -3,7 +3,9 @@
 
 use super::launch::{ensure_installed, new_pane_id, start_persona};
 use super::auto::approvals::GrantBook;
+use super::auto::policy::take_policy_lenient;
 use super::auto::scope::ScopeReq;
+use crate::studio::layer::load_layer;
 use super::model::*;
 use crate::app::Emitter;
 use crate::datafile::{read_json, update_json};
@@ -260,6 +262,8 @@ impl TeamService {
             TeamMode::FullAuto => Some(self.prepare_full_auto(&req.cwd, req.kind, req.scope.as_ref(), None)?.0),
             TeamMode::Manual => None,
         };
+        // Every mode gets a snapshot, so editing STUDIO.md later cannot loosen the hook.
+        let policy = load_layer(Path::new(&req.cwd), &settings).map(|l| take_policy_lenient(&l, (self.clock)()));
         let cwd = Path::new(&req.cwd);
         let project_dir = config_dir_for(cwd, &settings);
         let install_dir = project_dir.clone().or_else(|| dirs::home_dir().map(|h| h.join(".claude")));
@@ -342,6 +346,7 @@ impl TeamService {
             closed: false,
             paused: false,
             auto,
+            policy,
             approvals: Vec::new(),
             members,
         };

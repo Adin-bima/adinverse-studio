@@ -171,10 +171,13 @@ Browser wajib lewat gate browser: panggil acquire_slot {gate:"browser"} dulu (le
 ```
 
 Kalau app belum berjalan, pesannya meminta app dibuka dulu. Perintah yang sudah dibungkus
-`adinverse-studio-cli heavy` lolos. Hook gagal terbuka: kalau input tidak terbaca, perintah
-diizinkan. Hook membuka awalan `timeout`, `nohup`, `env -i` dan `bash -c '<perintah>'` / `sh -c '<perintah>'`
-(sampai 3 tingkat) sebelum mencocokkan. Batas yang diketahui: `$(perintah)` dan backtick tidak
-ditelusuri, begitu juga `xargs`; hook adalah pengaman, bukan sandbox.
+`adinverse-studio-cli heavy` lolos. Hook dipasang untuk tool `Bash`, `Monitor`, dan `PowerShell`
+(matcher `Bash|Monitor|PowerShell`; pemasangan lama dengan matcher `Bash` dipindah otomatis);
+ketiganya dibaca dari `tool_input.command`. Hook gagal terbuka hanya untuk pane biasa: input tidak
+terbaca di pane tanpa tim tetap diizinkan, tetapi di pane Studio (anggota tim, atau `HERDR_PANE_ID`
+terisi saat hook crash atau folder data app tidak ditemukan) hasilnya ditolak. Hook membuka awalan `timeout`, `nohup`, `env -i` dan `bash -c '<perintah>'` / `sh -c '<perintah>'`
+(sampai 3 tingkat) sebelum mencocokkan. Aturan berat dan browser tidak menelusuri `$(perintah)`, backtick, dan `xargs`;
+aturan tindakan keluar menelusuri isi `$(...)`, `<(...)`, dan backtick di mode apa pun (lihat di bawah). Hook adalah pengaman, bukan sandbox.
 
 ## Mode full auto
 
@@ -189,7 +192,7 @@ Tiap tim punya mode **Manual** atau **Full auto** (palet: `Mode tim <tim>: ...`,
 | `external` | **Saran** daftar izin. Tidak pernah berlaku sendiri: `STUDIO.md` ada di repo dan bisa disunting agent. Di Pengaturan, Tim, tombol "Pakai saran" menyalinnya ke daftar izin. |
 | `external_patterns` | Pola perintah sistem tambahan yang selalu ditolak hook (mis. `./scripts/rilis.sh`), di atas pola bawaan. |
 
-**Daftar izin** (kotak centang per project di Pengaturan, Tim; disimpan Studio, bawaan kosong) menentukan target yang boleh disetujui otomatis di tim full auto. `merge-release` diberi peringatan saat dicentang. Persetujuan target lain hanya lahir dari klik user di daftar approval ("Agent butuh kamu"); orchestrator tidak bisa memberi approval dan meneruskan pesan tidak membuat approval. Saat mode full auto dipilih, Studio mengambil snapshot daftar izin, pola, dan isi Makefile tim; perubahan `STUDIO.md` baru berlaku saat mode dipilih ulang. Makefile yang isinya berubah membuat `make` ditolak dan satu entri "Makefile tim berubah" masuk daftar approval (setujui = snapshot ulang).
+**Daftar izin** (kotak centang per project di Pengaturan, Tim; disimpan Studio, bawaan kosong) menentukan target yang boleh disetujui otomatis di tim full auto. `merge-release` diberi peringatan saat dicentang. Persetujuan target lain hanya lahir dari klik user di daftar approval ("Agent butuh kamu"); orchestrator tidak bisa memberi approval dan meneruskan pesan tidak membuat approval. Snapshot daftar izin, pola, dan isi Makefile tim diambil saat tim dibuat, di mode apa pun (tim Manual juga), dan diperbarui saat full auto dipilih; perubahan `STUDIO.md` baru berlaku saat mode dipilih ulang, jadi menyunting `STUDIO.md` tidak melonggarkan hook. Grant otomatis dikeluarkan di bawah kunci yang sama dengan Jeda dan ganti mode; keduanya mengubah status dulu, baru mencabut grant. Makefile yang isinya berubah membuat `make` ditolak (di mode Manual juga) dan satu entri "Makefile tim berubah" masuk daftar approval, lengkap dengan diff baris (setujui = snapshot ulang). Entri ini tidak ikut "Setujui semua"; user membaca diff dan mengkliknya sendiri.
 
 Contoh Makefile tim generik (`ops/studio.mk`):
 
@@ -216,11 +219,17 @@ Agent memanggilnya hanya setelah `request_approval` menjawab `approved`, sendiri
 | Kata pola di mana pun dalam teks perintah (mis. `rg "git push" docs`) | lolos | ditolak |
 | Subperintah git di luar daftar bawaan (alias) | lolos | ditolak |
 | Input hook tidak terbaca atau `teams.json` rusak | lolos (fail-open) | ditolak |
+| Isi `$(...)`, `<(...)`, backtick, dan perintah di balik `if`/`then`/`do`/`(`/`{` | diperiksa seperti segmen biasa (pola, `make`) | sama |
+| Kata perintah (atau subperintah git) memuat `$ ` \ * ? [ {` yang belum diurai (mis. `$G push`, `git${IFS}push`, `git $'push'`); `\`+baris baru digabung dulu | ditolak untuk anggota tim | ditolak |
+| Anggota tim tanpa Makefile tim yang bisa ditemukan menjalankan `make -f`, `-C`, atau `--file` | ditolak | ditolak |
+| Crash hook, folder data app tidak ada, atau `cwd` Bash di luar repo (setelah `cd`) | ditolak di pane Studio; lapisan project selalu dari folder tim, bukan `cwd` input | sama |
 | `make -f <makefile tim> <target>` | hanya bentuk ketat dan dengan grant | sama |
 
-Bentuk ketat `make`: satu-satunya segmen, tanpa awalan `VAR=`, program `make`/`gmake`, opsi hanya `-f`, `-C`, `-s`, `--no-print-directory`, satu Makefile (`-f`/`-C` kedua ditolak), tepat satu target terdaftar, args `NAMA=nilai` (nama huruf besar, nilai `[A-Za-z0-9._/:@+,-]`, `MAKEFLAGS`, `SHELL` dan sejenisnya terlarang). Makefile dikenali lewat jalur kanonik, jadi symlink tidak menghindari grant. `--eval`, `$(shell ...)` dan injeksi lewat nilai variabel ditolak.
+Bentuk ketat `make`: satu-satunya segmen, tanpa awalan `VAR=`, program `make`/`gmake`, opsi hanya `-f`, `-C`, `-s`, `--no-print-directory`, satu Makefile (`-f`/`-C` kedua ditolak), tepat satu target terdaftar, args `NAMA=nilai` (nama huruf besar, nilai `[A-Za-z0-9._/:@+,-]` yang tidak diawali `-` (supaya tidak terbaca sebagai opsi, mis. `BRANCH=--force`) dan, untuk nama berakhiran `_FILE`, tanpa bagian `..`, `MAKEFLAGS`, `SHELL` dan sejenisnya terlarang). Makefile dikenali lewat jalur kanonik, jadi symlink tidak menghindari grant. `--eval`, `$(shell ...)` dan injeksi lewat nilai variabel ditolak.
 
-**Batas jaminan.** Hook menangkap perintah yang terlihat di teks Bash. Script atau Makefile lain yang memanggil `git push` di dalamnya tidak terlihat; batasi kredensial push di project. Hook adalah pagar untuk agent yang keliru, bukan sandbox untuk agent jahat. Batas yang sama: snapshot hanya mencakup teks Makefile tim, bukan file yang di-`include`-nya; agent yang menyunting file `include` tidak terdeteksi, jadi jangan memakai `include` di Makefile tim dan batasi kredensial di sisi project.
+**Urutan butir.** Daftar plan berjalan berurutan: setiap perubahan status selain `buntu` butuh plan sebelumnya `selesai`. Butir epic dan query hanya bisa `selesai` dari `nunggu_qa` (atau dari `kerja` bila note berisi "tanpa QA").
+
+**Batas jaminan.** Hook menangkap perintah yang terlihat di teks Bash. Script atau Makefile lain yang memanggil `git push` di dalamnya tidak terlihat; batasi kredensial push di project. Hook adalah pagar untuk agent yang keliru, bukan sandbox untuk agent jahat. Batas yang sama: snapshot hanya mencakup teks Makefile tim, bukan file yang di-`include`-nya; agent yang menyunting file `include` tidak terdeteksi, jadi jangan memakai `include` di Makefile tim dan batasi kredensial di sisi project. Batas lain (Studio tidak bisa memeriksa server MCP lain): tool MCP tracker yang menulis (mis. komentar, transisi tiket) dan `WebFetch` dengan POST tidak dicegat hook. Di tim full auto, catat ini sebagai risiko sisa: matikan tool tulis tracker di konfigurasi MCP agent bila tidak diperlukan.
 
 Memory, heavy and queue tools talk to the running app and fall back to the data files
 (`memory_status` reads live from the system, the queue file is read and edited directly)

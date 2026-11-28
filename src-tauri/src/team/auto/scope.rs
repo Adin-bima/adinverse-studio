@@ -158,10 +158,24 @@ pub fn progress(
     if state == ItemState::Buntu && note.is_none() {
         return Err("Butir buntu wajib berisi pertanyaan di note".into());
     }
-    if run.scope == ScopeKind::Plans && state == ItemState::Kerja && idx > 0 {
+    // Plans run in list order: every change but `buntu` needs the previous plan done.
+    if run.scope == ScopeKind::Plans && state != ItemState::Buntu && idx > 0 {
         let prev = &run.items[idx - 1];
         if prev.state != ItemState::Selesai {
             return Err(format!("Plan berurutan: selesaikan {} dulu", prev.id));
+        }
+    }
+    // Epic and query items go through the company QA wait before they are done, unless the
+    // note says QA was not needed.
+    if matches!(run.scope, ScopeKind::Epic | ScopeKind::Query) && state == ItemState::Selesai {
+        let from = run.items[idx].state;
+        let no_qa = from == ItemState::Kerja
+            && note.as_deref().is_some_and(|n| {
+                let n = n.to_lowercase();
+                n.contains("tanpa qa") || n.contains("qa tidak perlu") || n.contains("tidak perlu qa")
+            });
+        if from != ItemState::NungguQa && from != ItemState::Selesai && !no_qa {
+            return Err(format!("Butir {id} harus lewat nunggu_qa dulu (atau beri note \"tanpa QA\" bila QA tidak perlu)"));
         }
     }
     let item = &mut run.items[idx];
@@ -298,6 +312,40 @@ mod tests {
         assert!(go(&mut r, "plan-2", ItemState::Kerja, None).is_ok());
     }
 
+    /// I8: the order holds for every state change but `buntu`.
+    #[test]
+    fn plans_order_holds_for_every_state() {
+        let mut r = run(ScopeKind::Plans, 3);
+        for st in [ItemState::Selesai, ItemState::NungguQa, ItemState::Kerja] {
+            assert_eq!(go(&mut r, "plan-2", st, None).unwrap_err(), "Plan berurutan: selesaikan plan-1 dulu");
+        }
+        // Stuck is the way out when a plan cannot go on, whatever the order.
+        assert_eq!(go(&mut r, "plan-2", ItemState::Buntu, Some("butuh jawaban?")), Ok(Progress::BecameStuck));
+        assert_eq!(r.items[1].state, ItemState::Buntu);
+        assert_eq!(go(&mut r, "plan-3", ItemState::Selesai, None).unwrap_err(), "Plan berurutan: selesaikan plan-2 dulu");
+        assert!(go(&mut r, "plan-1", ItemState::Selesai, None).is_ok());
+    }
+
+    /// I8: epic and query items cannot skip the company QA wait.
+    #[test]
+    fn epic_and_query_need_qa_wait_before_done() {
+        for kind in [ScopeKind::Epic, ScopeKind::Query] {
+            let mut r = run(kind, 2);
+            for from in [ItemState::Antre, ItemState::Kerja] {
+                r.items[0].state = from;
+                let e = go(&mut r, "plan-1", ItemState::Selesai, None).unwrap_err();
+                assert!(e.contains("nunggu_qa"), "{e}");
+                assert_eq!(r.items[0].state, from);
+            }
+            r.items[0].state = ItemState::Buntu;
+            assert!(go(&mut r, "plan-1", ItemState::Selesai, Some("tanpa QA")).is_err());
+            r.items[0].state = ItemState::Kerja;
+            assert!(go(&mut r, "plan-1", ItemState::Selesai, Some("hanya docs, tanpa QA")).is_ok());
+            assert!(go(&mut r, "plan-2", ItemState::NungguQa, None).is_ok());
+            assert!(go(&mut r, "plan-2", ItemState::Selesai, None).is_ok());
+        }
+    }
+
     #[test]
     fn progress_transitions() {
         let mut r = run(ScopeKind::Epic, 2);
@@ -310,7 +358,9 @@ mod tests {
         assert_eq!(go(&mut r, "plan-1", ItemState::Buntu, Some("pilih A atau B?")), Ok(Progress::BecameStuck));
         assert_eq!(go(&mut r, "plan-1", ItemState::Kerja, None), Ok(Progress::LeftStuck));
         assert_eq!(r.items[0].note.as_deref(), Some("pilih A atau B?"));
+        assert_eq!(go(&mut r, "plan-1", ItemState::NungguQa, None), Ok(Progress::Updated));
         assert_eq!(go(&mut r, "plan-1", ItemState::Selesai, None), Ok(Progress::Updated));
+        assert_eq!(go(&mut r, "plan-2", ItemState::NungguQa, None), Ok(Progress::Updated));
         assert_eq!(go(&mut r, "plan-2", ItemState::Selesai, None), Ok(Progress::AllDone));
         r.finished = true;
         assert_eq!(go(&mut r, "plan-1", ItemState::Kerja, None).unwrap_err(), "Lingkup sudah selesai");

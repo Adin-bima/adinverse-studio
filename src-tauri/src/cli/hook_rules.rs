@@ -1,8 +1,9 @@
 //! Pure rules for the `PreToolUse` hook: split a Bash command into segments and decide
 //! whether a segment must go through the heavy or browser gate.
 //!
-//! Known limits: command substitution (`$(...)`, backticks) and `xargs` are not looked into;
-//! the hook is a guard rail, not a sandbox.
+//! Known limits: `xargs` is not looked into by the heavy and browser rules, and command
+//! substitution is only looked into by the outward-action rule (`hook_external`); the hook is a
+//! guard rail, not a sandbox.
 
 pub const BUILTIN_BROWSER: &[&str] = &[
     "playwright",
@@ -190,16 +191,111 @@ fn segments_at(cmd: &str, depth: usize) -> Vec<Vec<String>> {
 /// no prefix word, assignment or `bash -c` is looked through.
 pub fn raw_segments(cmd: &str) -> Vec<Vec<String>> {
     let mut out = Vec::new();
-    for piece in split_pieces(cmd) {
+    // A backslash-newline is a line continuation: `git \` + newline + `push` is `git push`.
+    let joined = cmd.replace("\\\r\n", "").replace("\\\n", "");
+    for piece in split_pieces(&joined) {
         let piece = piece.trim().trim_start_matches(['(', '{']).trim();
         let piece = if piece.ends_with(')') && !piece.contains(['"', '\'']) { piece.trim_end_matches(')') } else { piece };
-        let words = shell_words::split(piece)
+        let mut words = shell_words::split(piece)
             .unwrap_or_else(|_| piece.split_whitespace().map(str::to_string).collect());
+        // `if x; then git push; fi`: the keyword is not the command.
+        // (and `then (git push)`: a glued opening bracket goes too).
+        while let Some(w) = words.first() {
+            if CONTROL_WORDS.contains(&w.as_str()) {
+                words.remove(0);
+            } else if w.len() > 1 && w.starts_with(['(', '{']) {
+                let t = w.trim_start_matches(['(', '{']).to_string();
+                if t.is_empty() {
+                    words.remove(0);
+                } else {
+                    words[0] = t;
+                }
+            } else {
+                break;
+            }
+        }
         if !words.is_empty() {
             out.push(words);
         }
     }
     out
+}
+
+const CONTROL_WORDS: &[&str] = &["if", "then", "else", "elif", "do", "while", "until", "!", "{", "(", "time"];
+
+/// Bodies of `$(...)`, `<(...)`, `>(...)` and backticks in `cmd`, nested ones included. Text in
+/// single quotes is literal and skipped. An unclosed body runs to the end of the text.
+pub fn substitutions(cmd: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    collect_substitutions(cmd, 0, &mut out);
+    out
+}
+
+const MAX_SUBST_DEPTH: usize = 4;
+
+fn collect_substitutions(cmd: &str, depth: usize, out: &mut Vec<String>) {
+    if depth >= MAX_SUBST_DEPTH {
+        return;
+    }
+    let chars: Vec<char> = cmd.chars().collect();
+    let mut i = 0;
+    let mut single = false;
+    while i < chars.len() {
+        let c = chars[i];
+        if single {
+            single = c != '\'';
+            i += 1;
+            continue;
+        }
+        match c {
+            '\\' => i += 1,
+            '\'' => single = true,
+            '`' => {
+                let mut j = i + 1;
+                while j < chars.len() && chars[j] != '`' {
+                    j += if chars[j] == '\\' { 2 } else { 1 };
+                }
+                let body: String = chars[i + 1..j.min(chars.len())].iter().collect();
+                collect_substitutions(&body, depth + 1, out);
+                out.push(body);
+                i = j;
+            }
+            '(' if i > 0 && matches!(chars[i - 1], '$' | '<' | '>') => {
+                let (mut j, mut level, mut q) = (i + 1, 1, None::<char>);
+                while j < chars.len() {
+                    let d = chars[j];
+                    match q {
+                        Some(qc) => {
+                            if d == '\\' && qc == '"' {
+                                j += 1;
+                            } else if d == qc {
+                                q = None;
+                            }
+                        }
+                        None => match d {
+                            '\\' => j += 1,
+                            '\'' | '"' => q = Some(d),
+                            '(' => level += 1,
+                            ')' => {
+                                level -= 1;
+                                if level == 0 {
+                                    break;
+                                }
+                            }
+                            _ => {}
+                        },
+                    }
+                    j += 1;
+                }
+                let body: String = chars[i + 1..j.min(chars.len())].iter().collect();
+                collect_substitutions(&body, depth + 1, out);
+                out.push(body);
+                i = j;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
 }
 
 /// Splits the leading `VAR=value` words off a segment: `(assignments, rest)`.

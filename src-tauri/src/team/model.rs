@@ -1,5 +1,6 @@
 use crate::studio::personas::Role;
 use crate::team::auto::approvals::ApprovalEntry;
+use crate::team::auto::policy::AutoPolicy;
 use crate::team::auto::scope::AutoRun;
 use serde::{Deserialize, Serialize};
 
@@ -103,6 +104,10 @@ pub struct Team {
     pub paused: bool,
     #[serde(default)]
     pub auto: Option<AutoRun>,
+    /// Policy snapshot taken at creation in every mode, so a Manual team is held to the same
+    /// Makefile and patterns as a full-auto one even when `STUDIO.md` changes later.
+    #[serde(default)]
+    pub policy: Option<AutoPolicy>,
     #[serde(default)]
     pub approvals: Vec<ApprovalEntry>,
 }
@@ -120,6 +125,23 @@ pub struct TeamsFile {
 impl Default for TeamsFile {
     fn default() -> Self {
         Self { version: 1, teams: Vec::new(), digest_day: None }
+    }
+}
+
+impl Team {
+    /// The policy snapshot in force: the full-auto run's, else the one taken at creation.
+    pub fn effective_policy(&self) -> Option<&AutoPolicy> {
+        match &self.auto {
+            Some(a) if !a.policy.makefile.is_empty() => Some(&a.policy),
+            _ => self.policy.as_ref(),
+        }
+    }
+
+    pub fn effective_policy_mut(&mut self) -> Option<&mut AutoPolicy> {
+        match &mut self.auto {
+            Some(a) if !a.policy.makefile.is_empty() => Some(&mut a.policy),
+            _ => self.policy.as_mut(),
+        }
     }
 }
 
@@ -296,6 +318,7 @@ mod tests {
             closed,
             members,
             paused: false,
+            policy: None,
             auto: None,
             approvals: Vec::new(),
         }
