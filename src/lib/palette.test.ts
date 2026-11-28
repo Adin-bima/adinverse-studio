@@ -1,5 +1,6 @@
 import { expect, test, vi } from 'vitest';
-import { buildItems, rankItems, type PaletteCtx, type PaletteHandlers, type PaletteItem } from './palette';
+import { buildItems, rankItems, teamAutoItems, type PaletteCtx, type PaletteHandlers, type PaletteItem } from './palette';
+import type { Team } from './api';
 import type { SessionView, Workspace } from './types';
 
 const item = (id: string, kind: PaletteItem['kind'], title: string, sub?: string): PaletteItem => ({
@@ -77,4 +78,32 @@ test('150 spaces ranked under 10ms', () => {
 	const t = performance.now();
 	rankItems(items, 'as-28');
 	expect(performance.now() - t).toBeLessThan(10);
+});
+
+test('teamAutoItems: mode, pause and approvals per live team of the session', () => {
+	const t = (name: string, over: Partial<Team>) => ({ name, session: 'dev', closed: false, mode: 'manual', paused: false, ...over }) as unknown as Team;
+	const h = { openApprovals: vi.fn(), openMode: vi.fn(), setManual: vi.fn(), pause: vi.fn(), resume: vi.fn() };
+	const items = teamAutoItems(
+		[t('epic-toko', {}), t('bugfix', { mode: 'fullAuto', paused: true }), t('lama', { closed: true }), t('lain', {})].map((x) =>
+			x.name === 'lain' ? ({ ...x, session: 'other' } as Team) : x
+		),
+		'dev',
+		2,
+		h
+	);
+	const titles = items.map((i) => i.title);
+	expect(titles).toEqual([
+		'Approval tim (2)…',
+		'Mode tim epic-toko: Full auto…',
+		'Jeda tim epic-toko',
+		'Mode tim bugfix: Manual',
+		'Lanjutkan tim bugfix'
+	]);
+	items[1].run();
+	expect(h.openMode).toHaveBeenCalledWith('dev', 'epic-toko');
+	items[3].run();
+	expect(h.setManual).toHaveBeenCalledWith('dev', 'bugfix');
+	items[4].run();
+	expect(h.resume).toHaveBeenCalledWith('dev', 'bugfix');
+	expect(teamAutoItems([], 'dev', 0, h)).toEqual([]);
 });

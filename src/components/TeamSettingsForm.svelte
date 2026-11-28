@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import * as api from '../lib/api';
-	import { applyPreset, fromTeamForm, personaRows, presetLabel, toTeamForm, type TeamForm } from '../lib/team-settings';
+	import { applyPreset, fromTeamForm, personaRows, presetLabel, toggleAllow, toTeamForm, type TeamForm } from '../lib/team-settings';
+	import { askConfirm } from '../lib/menu-store';
 	import FolderInput from './FolderInput.svelte';
 
 	let { onSaved, onBack }: { onSaved: (r: api.InstallReport, labels: Record<string, string>) => void; onBack: () => void } = $props();
@@ -65,6 +66,27 @@
 		} catch (e) {
 			checks[i] = api.errorText(e);
 		}
+	}
+
+	let autos = $state<Record<number, api.AutoCheck | string>>({});
+	async function loadAuto(i: number) {
+		if (!f) return;
+		const repo = f.projects[i]?.repo.trim();
+		if (!repo) return;
+		try {
+			autos[i] = await api.teamAutoCheck(repo);
+		} catch (e) {
+			autos[i] = api.errorText(e);
+		}
+	}
+	async function toggle(i: number, target: string, on: boolean) {
+		if (!f) return;
+		const r = toggleAllow(f, f.projects[i].repo, target, on);
+		if (r.confirm) {
+			const ok = await askConfirm({ title: 'Izinkan merge-release?', body: r.confirm, confirmLabel: 'Izinkan', danger: true });
+			if (!ok) return;
+		}
+		f = r.form;
 	}
 
 	async function submit(e: SubmitEvent) {
@@ -176,8 +198,29 @@
 					</label>
 					<div class="row">
 						<button type="button" class="ghost" onclick={() => check(i)}>Periksa</button>
+						<button type="button" class="ghost" onclick={() => loadAuto(i)}>Izin full auto…</button>
 						<button type="button" class="ghost" onclick={() => { f?.projects.splice(i, 1); delete checks[i]; }}>Hapus</button>
 					</div>
+					{#if autos[i] !== undefined}
+						{@const a = autos[i]}
+						<div role="status">
+							{#if typeof a === 'string'}
+								<p class="error">{a}</p>
+							{:else}
+								{#each a.targets as t (t)}
+									<label class="chk">
+										<input type="checkbox" checked={p.allow.includes(t)} onchange={(e) => toggle(i, t, e.currentTarget.checked)} />
+										{t}
+									</label>
+								{/each}
+								{#if a.targets.length === 0}<p class="desc">Tidak ada target di STUDIO.md</p>{/if}
+								{#if a.suggested.length > 0}
+									<p class="desc">Saran STUDIO.md: {a.suggested.join(', ')}</p>
+									<button type="button" class="ghost" onclick={() => { if (f) for (const t of a.suggested) if (!p.allow.includes(t) && t !== 'merge-release') p.allow.push(t); }}>Pakai saran</button>
+								{/if}
+							{/if}
+						</div>
+					{/if}
 					{#if checks[i] !== undefined}
 						{@const c = checks[i]}
 						<div role="status">
@@ -192,7 +235,7 @@
 					{/if}
 				</div>
 			{/each}
-			<button type="button" class="ghost" onclick={() => f?.projects.push({ repo: '', file: '', configDir: '' })}>Tambah project…</button>
+			<button type="button" class="ghost" onclick={() => f?.projects.push({ repo: '', file: '', configDir: '', allow: [] })}>Tambah project…</button>
 		</fieldset>
 	{/if}
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -269,6 +312,11 @@
 		gap: 3px;
 		font-size: 12px;
 		color: var(--dim);
+	}
+	.chk {
+		display: flex;
+		align-items: center;
+		gap: 6px;
 	}
 	.project {
 		display: flex;

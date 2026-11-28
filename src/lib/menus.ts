@@ -1,4 +1,5 @@
 import type { ArrowRight01Icon } from '@hugeicons/core-free-icons';
+import type { TeamMode } from './api';
 import type { Pane, SessionView, Tab, Workspace } from './types';
 import type { SpaceGroup } from './grouping';
 import { SPACE_COLORS } from './colors';
@@ -325,11 +326,14 @@ export function spaceAutoName(view: SessionView, ws: Workspace): string {
 	return path ? basename(path) : '';
 }
 
-export function teamMenu(ctx: { collapsed: boolean; name: string }): MenuModel {
+export function teamMenu(ctx: { collapsed: boolean; name: string; mode: TeamMode; paused: boolean }): MenuModel {
 	return {
 		header: { title: ctx.name },
 		items: [
 			{ id: 'toggle', label: ctx.collapsed ? 'Buka grup' : 'Tutup grup' },
+			SEP,
+			{ id: 'mode', label: ctx.mode === 'manual' ? 'Mode: Full auto…' : 'Mode: Manual' },
+			{ id: 'pause', label: ctx.paused ? 'Lanjutkan tim' : 'Jeda tim' },
 			SEP,
 			{ id: 'closeTeam', label: 'Tutup tim…', danger: true }
 		]

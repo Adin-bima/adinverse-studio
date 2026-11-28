@@ -78,6 +78,10 @@
 	import { trackViewFocus } from './lib/last-pane';
 	import { clampWidth, nextBlockedAgent } from './lib/sidebar';
 	import { initStudio } from './lib/studio-store';
+	import { approvals, initApprovals } from './lib/approvals-store';
+	import { teamAutoItems } from './lib/palette';
+	import ApprovalsDialog from './components/ApprovalsDialog.svelte';
+	import TeamModeDialog from './components/TeamModeDialog.svelte';
 	import Sidebar from './components/Sidebar.svelte';
 	import HerdrTabBar from './components/HerdrTabBar.svelte';
 	import SessionTabs from './components/SessionTabs.svelte';
@@ -456,12 +460,15 @@
 	}
 
 	let stopStudio: (() => void) | null = null;
+	let stopApprovals: (() => void) | null = null;
 	onMount(() => {
 		let gone = false;
 		initStudio().then((u) => (gone ? u() : (stopStudio = u)));
+		initApprovals().then((u) => (gone ? u() : (stopApprovals = u)));
 		return () => {
 			gone = true;
 			stopStudio?.();
+			stopApprovals?.();
 		};
 	});
 
@@ -566,6 +573,8 @@
 	});
 	let teams = $state.raw<api.Team[]>([]);
 	let teamDialog = $state<{ session: string; cwd: string } | null>(null);
+	let approvalsOpen = $state(false);
+	let modeDialog = $state<api.Team | null>(null);
 	function openTeamDialog(session: string, cwd: string) {
 		teamDialog = { session, cwd };
 	}
@@ -597,6 +606,13 @@
 		...reminderPaletteCommands({ create: createReminder }),
 		...mcpPaletteCommands(() => mcpInstallOpen.set(true)),
 		...closeTeamItems(teams, $active, closeTeamAsk),
+		...teamAutoItems(teams, $active, $approvals.length, {
+			openApprovals: () => (approvalsOpen = true),
+			openMode: (session, name) => (modeDialog = teams.find((t) => t.session === session && t.name === name) ?? null),
+			setManual: (session, name) => void api.teamSetMode(session, name, 'manual', null).catch((e) => toast(api.errorText(e))),
+			pause: (session, name) => void api.teamPause(session, name).catch((e) => toast(api.errorText(e))),
+			resume: (session, name) => void api.teamResume(session, name).catch((e) => toast(api.errorText(e)))
+		}),
 		...viewPaletteCommands(
 			{ viewerOpen: $viewerTabCount > 0, minimized, viewerHidden: $viewerHidden },
 			{ toggleTerminal, toggleViewer, zoom: zoomBy, openInbox: () => inboxOpen.set(true) }
@@ -790,6 +806,12 @@
 	{/if}
 	{#if teamDialog}
 		<TeamNewDialog session={teamDialog.session} cwd={teamDialog.cwd} onClose={() => (teamDialog = null)} />
+	{/if}
+	{#if approvalsOpen}
+		<ApprovalsDialog onClose={() => (approvalsOpen = false)} />
+	{/if}
+	{#if modeDialog}
+		<TeamModeDialog team={modeDialog} onClose={() => (modeDialog = null)} />
 	{/if}
 	{#if $confirmRequest}
 		{@const req = $confirmRequest}
