@@ -16,6 +16,9 @@ pub enum Cmd {
     /// Pinjam slot gate atau akun; lepas dengan `lease release`
     #[command(subcommand)]
     Lease(LeaseCmd),
+    /// Status kunci favorit (untuk hook)
+    #[command(subcommand)]
+    Favorite(FavoriteCmd),
     /// Server MCP lewat stdio
     Mcp,
     /// Internal: hook agent (dipanggil Claude Code)
@@ -67,6 +70,15 @@ pub struct HeavyArgs {
     pub gate: String,
     #[arg(last = true, required = true)]
     pub cmd: Vec<String>,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum FavoriteCmd {
+    /// Boleh dibersihkan? Exit 0 = boleh, 3 = terkunci (favorit belum selesai), 1 = error
+    Status {
+        /// Folder yang mau ditutup atau dihapus
+        path: std::path::PathBuf,
+    },
 }
 
 #[derive(Debug, Subcommand)]
