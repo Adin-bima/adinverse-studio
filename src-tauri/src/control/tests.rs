@@ -338,22 +338,27 @@ async fn app_control_marks_favorite_done_through_the_bridge() {
         if path == "/x" {
             return Err("bukan favorit: /x".into());
         }
-        Ok(crate::app::persist::FavSpace {
-            session: "s".into(),
-            workspace_id: "w1".into(),
+        let fav = |session: &str, id: &str| crate::app::persist::FavSpace {
+            session: session.into(),
+            workspace_id: id.into(),
             label: "Kerja".into(),
             path: Some(path.into()),
             done: false,
-        })
+        };
+        Ok(vec![fav("s", "w1"), fav("t", "w2")])
     });
     let _srv = spawn_server(name.clone(), Arc::new(handler::AppControl { reminders: crate::reminders::scheduler::ReminderService::headless(dir.path()), memory: None, gate: None, queue: None, studio: None, caller_lookup: None, teams: None, favorites: Some(bridge) }));
     let mut conn = connect(&name).await.unwrap();
     let frame: Request = serde_json::from_str(r#"{"cmd":"favoriteDone","path":"/r/wt"}"#).unwrap();
     match request(&mut conn, &frame).await.unwrap() {
         Reply::Json(v) => {
-            assert_eq!(v["session"], "s");
-            assert_eq!(v["workspaceId"], "w1");
-            assert_eq!(v["label"], "Kerja");
+            assert_eq!(
+                v,
+                serde_json::json!({"marked": [
+                    {"session": "s", "workspaceId": "w1", "label": "Kerja"},
+                    {"session": "t", "workspaceId": "w2", "label": "Kerja"}
+                ]})
+            );
         }
         other => panic!("{other:?}"),
     }

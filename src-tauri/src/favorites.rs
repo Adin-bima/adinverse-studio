@@ -38,13 +38,12 @@ pub fn locking<'a>(favs: &'a [FavSpace], target: &Path) -> Vec<&'a FavSpace> {
         .collect()
 }
 
-/// The favorite whose folder is `target` or its nearest parent (longest path).
-pub fn owner<'a>(favs: &'a [FavSpace], target: &Path) -> Option<&'a FavSpace> {
+/// Favorites whose folder is exactly `target` (one per session that favorited it).
+/// A favorite parent folder does not count: a worktree inside a favorite checkout is
+/// its own space.
+pub fn same<'a>(favs: &'a [FavSpace], target: &Path) -> Vec<&'a FavSpace> {
     let t = normalize(target);
-    favs.iter()
-        .filter_map(|f| fav_path(f).filter(|p| t.starts_with(p)).map(|p| (p.components().count(), f)))
-        .max_by_key(|(n, _)| *n)
-        .map(|(_, f)| f)
+    favs.iter().filter(|f| fav_path(f).is_some_and(|p| p == t)).collect()
 }
 
 /// Favorite spaces from `data_dir/state.json`. No file gives an empty list; a file that
@@ -59,17 +58,22 @@ pub fn load_favs(data_dir: &Path) -> io::Result<Vec<FavSpace>> {
     Ok(p.favorite_spaces)
 }
 
-/// The favorite owning `path`, handed to `emit` (which tells the GUI to mark it done).
-/// No favorite: `bukan favorit: <path>`. State unreadable: that error.
+/// Every favorite whose folder is `path`, each handed to `emit` (which tells the GUI to
+/// mark it done). None: `bukan favorit: <path>`. State unreadable: that error.
 pub fn mark_done_via(
     data_dir: &Path,
     path: &str,
-    emit: impl FnOnce(&FavSpace) -> Result<(), String>,
-) -> Result<FavSpace, String> {
+    mut emit: impl FnMut(&FavSpace) -> Result<(), String>,
+) -> Result<Vec<FavSpace>, String> {
     let favs = load_favs(data_dir).map_err(|e| format!("state tidak terbaca: {e}"))?;
-    let fav = owner(&favs, Path::new(path)).cloned().ok_or_else(|| format!("bukan favorit: {path}"))?;
-    emit(&fav)?;
-    Ok(fav)
+    let found: Vec<FavSpace> = same(&favs, Path::new(path)).into_iter().cloned().collect();
+    if found.is_empty() {
+        return Err(format!("bukan favorit: {path}"));
+    }
+    for f in &found {
+        emit(f)?;
+    }
+    Ok(found)
 }
 
 #[cfg(test)]
@@ -119,31 +123,39 @@ mod tests {
     }
 
     #[test]
-    fn owner_picks_deepest() {
-        let favs = [fav("a", Some("/nonexistent-fav/r"), false), fav("b", Some("/nonexistent-fav/r/wt"), false)];
-        assert_eq!(owner(&favs, Path::new("/nonexistent-fav/r/wt/src")).unwrap().session, "b");
-        assert_eq!(owner(&favs, Path::new("/nonexistent-fav/r/other")).unwrap().session, "a");
-        assert!(owner(&favs, Path::new("/nonexistent-fav/x")).is_none());
+    fn same_matches_exact_path_only() {
+        let favs = [
+            fav("a", Some("/nonexistent-fav/r"), false),
+            fav("b", Some("/nonexistent-fav/r/wt"), false),
+            fav("c", Some("/nonexistent-fav/r/wt/"), true),
+        ];
+        let got: Vec<_> = same(&favs, Path::new("/nonexistent-fav/r/wt")).iter().map(|f| f.session.clone()).collect();
+        assert_eq!(got, ["b", "c"]);
+        assert!(same(&favs, Path::new("/nonexistent-fav/r/wt/src")).is_empty());
+        assert!(same(&favs, Path::new("/nonexistent-fav/r/.worktrees/x")).is_empty(), "a parent favorite is not the owner");
     }
 
     #[test]
-    fn mark_done_via_finds_owner_or_says_not_favorite() {
+    fn mark_done_via_marks_every_twin_and_never_a_parent() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
             dir.path().join(STATE_FILE),
-            r#"{"favoriteSpaces":[{"session":"s","workspaceId":"w","label":"K","path":"/nonexistent-fav/r/wt"}]}"#,
+            r#"{"favoriteSpaces":[
+                {"session":"s","workspaceId":"w","label":"K","path":"/nonexistent-fav/r/wt"},
+                {"session":"t","workspaceId":"v","label":"K2","path":"/nonexistent-fav/r/wt"},
+                {"session":"s","workspaceId":"m","label":"Main","path":"/nonexistent-fav/r"}]}"#,
         )
         .unwrap();
-        let mut emitted = None;
-        let fav = mark_done_via(dir.path(), "/nonexistent-fav/r/wt/src", |f| {
-            emitted = Some(f.workspace_id.clone());
+        let mut emitted = Vec::new();
+        let favs = mark_done_via(dir.path(), "/nonexistent-fav/r/wt/", |f| {
+            emitted.push(f.workspace_id.clone());
             Ok(())
         })
         .unwrap();
-        assert_eq!(fav.label, "K");
-        assert_eq!(emitted.as_deref(), Some("w"));
-        let err = mark_done_via(dir.path(), "/nonexistent-fav/x", |_| panic!("no emit")).unwrap_err();
-        assert_eq!(err, "bukan favorit: /nonexistent-fav/x");
+        assert_eq!(favs.len(), 2);
+        assert_eq!(emitted, ["w", "v"]);
+        let err = mark_done_via(dir.path(), "/nonexistent-fav/r/.worktrees/x", |_| panic!("no emit")).unwrap_err();
+        assert_eq!(err, "bukan favorit: /nonexistent-fav/r/.worktrees/x");
     }
 
     #[test]

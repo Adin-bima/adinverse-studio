@@ -553,11 +553,11 @@ pub async fn mark_done(path: Option<String>, ctx: &McpCtx) -> Result<Value, Stri
 pub fn favorite_status(path: Option<String>, ctx: &McpCtx) -> Result<Value, String> {
     let target = target_path(ctx, path)?;
     let favs = crate::favorites::load_favs(&ctx.data_dir).map_err(|e| format!("state tidak terbaca: {e}"))?;
-    let owner = crate::favorites::owner(&favs, &target);
+    let own = crate::favorites::same(&favs, &target);
     Ok(json!({
         "path": target.to_string_lossy(),
-        "favorite": owner.is_some(),
-        "done": owner.is_some_and(|f| f.done),
+        "favorite": !own.is_empty(),
+        "done": !own.is_empty() && own.iter().all(|f| f.done),
         "locked": !crate::favorites::locking(&favs, &target).is_empty(),
     }))
 }
@@ -1229,6 +1229,9 @@ mod tests {
         assert_eq!(v, json!({"path": "/nonexistent-fav/r/wt", "favorite": true, "done": false, "locked": true}));
         let v = call("favorite_status", json!({"path": "/nonexistent-fav/other"}), &c).await.unwrap();
         assert_eq!(v["favorite"], false);
+        assert_eq!(v["locked"], false);
+        let v = call("favorite_status", json!({"path": "/nonexistent-fav/r/wt/.worktrees/x"}), &c).await.unwrap();
+        assert_eq!(v["favorite"], false, "a favorite parent folder does not make a worktree a favorite");
         assert_eq!(v["locked"], false);
         let before = std::fs::read(dir.path().join(crate::app::persist::STATE_FILE)).unwrap();
         assert_eq!(

@@ -22,7 +22,7 @@
 		type QueueRow
 	} from '../lib/queue';
 	import { active, openTab, prefs, views } from '../lib/stores';
-	import { isLockedFav } from '../lib/favorites';
+	import { isLockedSpaceId } from '../lib/favorites';
 	import { FAV_LOCKED } from '../lib/menus';
 	import OtherSessions from './OtherSessions.svelte';
 	import MemoryChart from './MemoryChart.svelte';
@@ -156,9 +156,7 @@
 		closing = null;
 		if (!t.workspaceId) return;
 		error = '';
-		const v = $views[t.spec.session];
-		const ws = v?.workspaces.find((w) => w.id === t.workspaceId);
-		if (ws && isLockedFav($prefs.favoriteSpaces, t.spec.session, v, ws)) {
+		if (isLockedSpaceId($prefs.favoriteSpaces, t.spec.session, $views[t.spec.session], t.workspaceId)) {
 			error = FAV_LOCKED;
 			return;
 		}

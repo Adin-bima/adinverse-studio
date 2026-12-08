@@ -23,7 +23,7 @@ vi.mock('./api', () => ({
 }));
 
 import { isLinux } from './settings';
-import { defaultPrefs, flushPersist, prefs, restartApp, restore, terminalMinPref, updatePrefs } from './stores';
+import { defaultPrefs, flushPersist, markFavoriteDone, prefs, restartApp, restore, terminalMinPref, updatePrefs } from './stores';
 
 describe('updatePrefs', () => {
 	beforeEach(() => {
@@ -83,5 +83,32 @@ describe('updatePrefs', () => {
 		order.length = 0;
 		await restartApp();
 		expect(order).toEqual(['restart']);
+	});
+});
+
+describe('markFavoriteDone', () => {
+	beforeEach(() => {
+		vi.useFakeTimers();
+		saved.length = 0;
+	});
+	afterEach(() => vi.useRealTimers());
+
+	it('marks the favorite done and saves at once, so a status check right after sees it', () => {
+		const fav = { session: 's', workspaceId: 'w', label: 'K', path: '/r/wt' };
+		restore({ ...defaultPrefs(), favoriteSpaces: [fav] } as never, []);
+		vi.advanceTimersByTime(1000);
+		saved.length = 0;
+		markFavoriteDone('s', 'w');
+		expect(saved).toHaveLength(1);
+		expect(saved[0]).toMatchObject({ favoriteSpaces: [{ ...fav, done: true }] });
+	});
+
+	it('does nothing for an unknown favorite', () => {
+		restore({ ...defaultPrefs(), favoriteSpaces: [] } as never, []);
+		vi.advanceTimersByTime(1000);
+		saved.length = 0;
+		markFavoriteDone('s', 'w');
+		vi.advanceTimersByTime(1000);
+		expect(saved).toEqual([]);
 	});
 });

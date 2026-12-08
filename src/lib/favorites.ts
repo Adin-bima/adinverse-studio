@@ -131,6 +131,13 @@ export function isLockedFav(favs: FavSpace[], session: string, view: SessionView
 	return !!f && !f.done;
 }
 
+/** `isLockedFav` for a space known only by id: the space itself when `view` has it,
+ * otherwise the id alone (a view not loaded yet must not let a locked space be closed). */
+export function isLockedSpaceId(favs: FavSpace[], session: string, view: SessionView | undefined, workspaceId: string): boolean {
+	const ws = view?.workspaces.find((w) => w.id === workspaceId);
+	return ws ? isLockedFav(favs, session, view, ws) : isLockedFav(favs, session, undefined, { id: workspaceId } as Workspace);
+}
+
 /** `null` when the space is not a favorite. */
 export function isDoneFav(favs: FavSpace[], session: string, view: SessionView | undefined, ws: Workspace): boolean | null {
 	const f = matching(favs, session, view, ws);

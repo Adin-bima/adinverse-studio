@@ -6,6 +6,7 @@ import {
 	favoriteRows,
 	isDoneFav,
 	isLockedFav,
+	isLockedSpaceId,
 	pruneFavorites,
 	refreshLabels,
 	setFavDone,
@@ -183,4 +184,11 @@ test('favoriteRows carries done', () => {
 	];
 	const rows = favoriteRows(favs, { a: viewWith(ws('w1'), ws('w2')) }, ['a']);
 	expect(rows.map((r) => r.done)).toEqual([true, false]);
+});
+
+test('isLockedSpaceId locks by id when the session view is not loaded', () => {
+	const favs = [{ session: 'a', workspaceId: 'w1', label: 'K' }];
+	expect(isLockedSpaceId(favs, 'a', undefined, 'w1')).toBe(true);
+	expect(isLockedSpaceId([{ ...favs[0], done: true }], 'a', undefined, 'w1')).toBe(false);
+	expect(isLockedSpaceId(favs, 'a', undefined, 'w2')).toBe(false);
 });

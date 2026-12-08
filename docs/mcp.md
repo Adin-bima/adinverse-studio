@@ -99,8 +99,8 @@ Any other client:
 | `renew_lease` | `lease_id` | `{"lease_id","expires_in_s"}`. After an app restart the answer is an unknown lease: acquire again. |
 | `list_leases` | none | `{"leases":[...],"usage":[{"gate","in_use","slots"}]}` |
 | `release_by_holder` | none | `{"released":<count>}`. Frees every lease of the calling pane. |
-| `mark_done` | `path?` (default: git root of the working folder) | Marks the favorite space owning `path` done, so it may be closed or removed. `{"session","workspaceId","label"}`. Needs the app running; `bukan favorit: <path>` when no favorite owns it. There is no tool to favorite, unlock or unfavorite a space. |
-| `favorite_status` | `path?` | `{"path","favorite","done","locked"}`. `locked` = a favorite that is not done lives at `path` or inside it. Reads `state.json`, works without the app. |
+| `mark_done` | `path?` (default: git root of the working folder) | Marks every favorite space whose folder is exactly `path` done (one per session that favorited it), so it may be closed or removed. A favorite parent folder does not count. `{"marked":[{"session","workspaceId","label"}]}`. The app saves the change at once. Needs the app running; `bukan favorit: <path>` when no favorite has that folder. There is no tool to favorite, unlock or unfavorite a space. |
+| `favorite_status` | `path?` | `{"path","favorite","done","locked"}`. `favorite`/`done` look at favorites whose folder is exactly `path` (`done` = all of them done); `locked` = a favorite that is not done lives at `path` or inside it. Reads `state.json`, works without the app. |
 
 ### Favorite lock (for hooks)
 

@@ -32,7 +32,7 @@ pub struct AppControl {
 
 /// Takes a path, finds the favorite that owns it and tells the GUI to mark it done.
 /// Returns that favorite, or the message for the caller.
-pub type FavoriteBridge = Arc<dyn Fn(&str) -> Result<crate::app::persist::FavSpace, String> + Send + Sync>;
+pub type FavoriteBridge = Arc<dyn Fn(&str) -> Result<Vec<crate::app::persist::FavSpace>, String> + Send + Sync>;
 
 pub type CallerLookup = Arc<dyn Fn(&LeaseHolder) -> Option<CallerInfo> + Send + Sync>;
 
@@ -196,10 +196,15 @@ impl ControlHandler for AppControl {
                         None => Reply::Error { message: "Adinverse Studio belum berjalan".into() },
                         // Reads state.json: off the async runtime.
                         Some(f) => tokio::task::spawn_blocking(move || match f(&path) {
-                            Ok(fav) => Reply::Json(serde_json::json!({
-                                "session": fav.session,
-                                "workspaceId": fav.workspace_id,
-                                "label": fav.label,
+                            Ok(favs) => Reply::Json(serde_json::json!({
+                                "marked": favs
+                                    .iter()
+                                    .map(|f| serde_json::json!({
+                                        "session": f.session,
+                                        "workspaceId": f.workspace_id,
+                                        "label": f.label,
+                                    }))
+                                    .collect::<Vec<_>>(),
                             })),
                             Err(message) => Reply::Error { message },
                         })
