@@ -99,6 +99,16 @@ Any other client:
 | `renew_lease` | `lease_id` | `{"lease_id","expires_in_s"}`. After an app restart the answer is an unknown lease: acquire again. |
 | `list_leases` | none | `{"leases":[...],"usage":[{"gate","in_use","slots"}]}` |
 | `release_by_holder` | none | `{"released":<count>}`. Frees every lease of the calling pane. |
+| `mark_done` | `path?` (default: git root of the working folder) | Marks the favorite space owning `path` done, so it may be closed or removed. `{"session","workspaceId","label"}`. Needs the app running; `bukan favorit: <path>` when no favorite owns it. There is no tool to favorite, unlock or unfavorite a space. |
+| `favorite_status` | `path?` | `{"path","favorite","done","locked"}`. `locked` = a favorite that is not done lives at `path` or inside it. Reads `state.json`, works without the app. |
+
+### Favorite lock (for hooks)
+
+`adinverse-studio-cli favorite status <path>` answers whether `path` may be cleaned up
+(closing its space, removing its worktree): exit `0` = allowed (`boleh: <path>`),
+`3` = locked by a favorite that is not done (one `terkunci: <label> (<session>) <path>`
+line each), `1` = `state.json` unreadable (message on stderr). It reads the app's state
+file directly, so it works when the app is closed.
 
 Leases are held by the calling pane. They are released on request, when the pane closes,
 or after 15 minutes without use. Account names come from `pools.json` in the app data

@@ -521,6 +521,47 @@ pub async fn cancel_task(id: String, ctx: &McpCtx) -> Result<Value, String> {
     Ok(json!({ "id": id, "cancelled": true }))
 }
 
+/// `path`, or the git root of the working folder, or the working folder itself.
+pub fn target_path(ctx: &McpCtx, path: Option<String>) -> Result<PathBuf, String> {
+    if let Some(p) = path {
+        return Ok(PathBuf::from(p));
+    }
+    let cwd = ctx.cwd.as_deref().ok_or("path tidak diketahui")?;
+    let root = std::process::Command::new("git")
+        .args(["-C", cwd, "rev-parse", "--show-toplevel"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    Ok(PathBuf::from(root.unwrap_or_else(|| cwd.to_string())))
+}
+
+pub async fn mark_done(path: Option<String>, ctx: &McpCtx) -> Result<Value, String> {
+    let target = target_path(ctx, path)?;
+    let req = Request::FavoriteDone { path: target.to_string_lossy().into_owned() };
+    match ask_gui(ctx, req).await {
+        Some(Ok(Reply::Json(v))) => Ok(v),
+        Some(Ok(Reply::Error { message })) => Err(message),
+        Some(Ok(other)) => Err(unexpected(other)),
+        Some(Err(e)) => Err(e),
+        None => Err("Adinverse Studio belum berjalan; favorit tidak bisa ditandai selesai".into()),
+    }
+}
+
+pub fn favorite_status(path: Option<String>, ctx: &McpCtx) -> Result<Value, String> {
+    let target = target_path(ctx, path)?;
+    let favs = crate::favorites::load_favs(&ctx.data_dir).map_err(|e| format!("state tidak terbaca: {e}"))?;
+    let owner = crate::favorites::owner(&favs, &target);
+    Ok(json!({
+        "path": target.to_string_lossy(),
+        "favorite": owner.is_some(),
+        "done": owner.is_some_and(|f| f.done),
+        "locked": !crate::favorites::locking(&favs, &target).is_empty(),
+    }))
+}
+
 /// Tool descriptors for `tools/list`, sorted by name.
 pub fn tool_list() -> Value {
     json!([
@@ -594,6 +635,11 @@ pub fn tool_list() -> Value {
             }
         },
         {
+            "name": "favorite_status",
+            "description": "Status favorit sebuah path (default: root git folder kerja): favorit, selesai, terkunci. Terkunci = belum boleh ditutup atau dihapus.",
+            "inputSchema": { "type": "object", "properties": { "path": { "type": "string" } } }
+        },
+        {
             "name": "lease_account",
             "description": "Pinjam satu akun dari tiap pool (semua atau tidak sama sekali); satu akun hanya dipegang satu pemegang. Isi pool atau pools. Lepas dengan release_account setelah selesai. Lease lepas sendiri setelah 15 menit tanpa pemakaian gate. Balas {granted:true, lease_id, accounts:{pool:akun}} atau {granted:false, reason}.",
             "inputSchema": {
@@ -622,6 +668,11 @@ pub fn tool_list() -> Value {
             "name": "list_reminders",
             "description": "Daftar pengingat yang masih aktif.",
             "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "mark_done",
+            "description": "Tandai space favorit tempat kamu bekerja sebagai selesai, supaya boleh dibersihkan. Panggil hanya setelah kerja di space itu benar-benar selesai. path default: root git folder kerja.",
+            "inputSchema": { "type": "object", "properties": { "path": { "type": "string" } } }
         },
         {
             "name": "memory_status",
@@ -853,6 +904,10 @@ pub async fn call(name: &str, args: Value, ctx: &McpCtx) -> Result<Value, String
         serde_json::from_value(args).map_err(|e| format!("argumen tidak valid: {e}"))
     }
     #[derive(Deserialize)]
+    struct PathArg {
+        path: Option<String>,
+    }
+    #[derive(Deserialize)]
     struct IdArg {
         id: String,
     }
@@ -891,6 +946,8 @@ pub async fn call(name: &str, args: Value, ctx: &McpCtx) -> Result<Value, String
             notify(a.title, a.body, ctx).await
         }
         "memory_status" => memory_status(ctx).await,
+        "mark_done" => mark_done(parse::<PathArg>(args)?.path, ctx).await,
+        "favorite_status" => favorite_status(parse::<PathArg>(args)?.path, ctx),
         "team_config" => team_config(ctx).await,
         "spawn_assistant" => {
             #[derive(Deserialize)]
@@ -1155,8 +1212,43 @@ mod tests {
         let names: Vec<_> = tool_list().as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
         assert_eq!(
             names,
-            ["acquire_slot", "auto_progress", "auto_set_items", "cancel_reminder", "cancel_task", "lease_account", "list_leases", "list_queue", "list_reminders", "memory_status", "notify", "queue_task", "record_triage", "release_account", "release_by_holder", "release_slot", "remind", "renew_lease", "report_action", "report_task", "request_approval", "retire_assistant", "retire_senior", "send_message", "spawn_assistant", "spawn_senior", "team_config", "wait_for_capacity"]
+            ["acquire_slot", "auto_progress", "auto_set_items", "cancel_reminder", "cancel_task", "favorite_status", "lease_account", "list_leases", "list_queue", "list_reminders", "mark_done", "memory_status", "notify", "queue_task", "record_triage", "release_account", "release_by_holder", "release_slot", "remind", "renew_lease", "report_action", "report_task", "request_approval", "retire_assistant", "retire_senior", "send_message", "spawn_assistant", "spawn_senior", "team_config", "wait_for_capacity"]
         );
+    }
+
+    #[tokio::test]
+    async fn favorite_tools_read_state_and_need_the_app_to_mark() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join(crate::app::persist::STATE_FILE),
+            r#"{"favoriteSpaces":[{"session":"s","workspaceId":"w","label":"K","path":"/nonexistent-fav/r/wt"}]}"#,
+        )
+        .unwrap();
+        let c = ctx(dir.path());
+        let v = call("favorite_status", json!({"path": "/nonexistent-fav/r/wt"}), &c).await.unwrap();
+        assert_eq!(v, json!({"path": "/nonexistent-fav/r/wt", "favorite": true, "done": false, "locked": true}));
+        let v = call("favorite_status", json!({"path": "/nonexistent-fav/other"}), &c).await.unwrap();
+        assert_eq!(v["favorite"], false);
+        assert_eq!(v["locked"], false);
+        let before = std::fs::read(dir.path().join(crate::app::persist::STATE_FILE)).unwrap();
+        assert_eq!(
+            call("mark_done", json!({"path": "/nonexistent-fav/r/wt"}), &c).await.unwrap_err(),
+            "Adinverse Studio belum berjalan; favorit tidak bisa ditandai selesai"
+        );
+        assert_eq!(std::fs::read(dir.path().join(crate::app::persist::STATE_FILE)).unwrap(), before, "no file write");
+    }
+
+    #[test]
+    fn target_path_defaults_to_git_root_of_cwd() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::process::Command::new("git").args(["init", "-q"]).current_dir(&root).status().unwrap();
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        let c = McpCtx { cwd: Some(root.join("sub").to_string_lossy().into_owned()), ..ctx(&root) };
+        assert_eq!(target_path(&c, None).unwrap(), root);
+        assert_eq!(target_path(&c, Some("/x".into())).unwrap(), std::path::PathBuf::from("/x"));
+        let none = McpCtx { cwd: None, ..ctx(&root) };
+        assert_eq!(target_path(&none, None).unwrap_err(), "path tidak diketahui");
     }
 
     fn local(dir: &std::path::Path, avail: u64) -> McpCtx {
