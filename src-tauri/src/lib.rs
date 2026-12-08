@@ -6,6 +6,7 @@ pub mod inbox;
 pub mod reminders;
 pub mod app;
 pub mod git;
+pub mod favorites;
 pub mod fs;
 pub mod herdr;
 pub mod mcp;

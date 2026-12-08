@@ -252,6 +252,10 @@ pub struct FavSpace {
     /// Missing in older entries (filled on the first match).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    /// The agent marked the work in this space done; until then the space is locked
+    /// against close and worktree removal. Written only when true.
+    #[serde(default, deserialize_with = "lenient_bool", skip_serializing_if = "std::ops::Not::not")]
+    pub done: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -533,6 +537,7 @@ mod tests {
                 workspace_id: "w1".into(),
                 label: "L".into(),
                 path: Some("/k".into()),
+                done: false,
             }],
             favorite_sessions: vec![FavSession { name: "s".into(), auto_open: true }],
             seen: HashMap::from([("s".into(), HashMap::from([("w1:p1".into(), 7)]))]),
@@ -622,7 +627,7 @@ mod tests {
     fn new_prefs_are_camel_case() {
         let mut p = Persisted::default();
         p.favorite_sessions.push(FavSession { name: "s".into(), auto_open: true });
-        p.favorite_spaces.push(FavSpace { session: "s".into(), workspace_id: "w".into(), label: "L".into(), path: None });
+        p.favorite_spaces.push(FavSpace { session: "s".into(), workspace_id: "w".into(), label: "L".into(), path: None, done: false });
         let v = serde_json::to_value(&p).unwrap();
         assert_eq!(v["favoriteSessions"][0]["autoOpen"], true);
         assert_eq!(v["favoriteSpaces"][0]["workspaceId"], "w");
@@ -646,6 +651,20 @@ mod tests {
         let p: Persisted = serde_json::from_str(r#"{"colors":[1],"favoriteSpaces":{"x":1},"sidebarWidth":301}"#).unwrap();
         assert!(p.colors.is_empty() && p.favorite_spaces.is_empty());
         assert_eq!(p.sidebar_width, 301);
+    }
+
+    #[test]
+    fn fav_done_is_lenient_and_skipped_when_false() {
+        let p: Persisted = serde_json::from_str(
+            r#"{"favoriteSpaces":[{"session":"s","workspaceId":"w1","done":"x"},
+                                  {"session":"s","workspaceId":"w2","done":true}]}"#,
+        )
+        .unwrap();
+        assert!(!p.favorite_spaces[0].done);
+        assert!(p.favorite_spaces[1].done);
+        let v = serde_json::to_value(&p).unwrap();
+        assert!(v["favoriteSpaces"][0].get("done").is_none(), "false is not written");
+        assert_eq!(v["favoriteSpaces"][1]["done"], true);
     }
 
     #[test]
