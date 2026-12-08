@@ -6,7 +6,7 @@
 	import { toPtyCoords } from './lib/layout-origin';
 	import { applyBranchChange } from './lib/branches';
 	import { refreshColors } from './lib/colors';
-	import { autoOpenSessions, pruneFavorites, refreshLabels } from './lib/favorites';
+	import { autoOpenSessions, pruneFavorites, refreshLabels, setFavDone } from './lib/favorites';
 	import { loadMemory, memory } from './lib/memory';
 	import { addPending, pendingLimits, removePending } from './lib/limits';
 	import { refPaletteItems } from './lib/agent-ref';
@@ -428,6 +428,11 @@
 			}),
 			api.onFocusTarget(({ name }) => openTab(name)),
 			api.onMirrorLayout(toggleMirror),
+			api.onFavoriteDone(({ session, workspaceId }) => {
+				const cur = get(prefs).favoriteSpaces;
+				const next = setFavDone(cur, session, workspaceId, true);
+				if (next !== cur) updatePrefs({ favoriteSpaces: next });
+			}),
 			api.onMcpInstallOpen(() => mcpInstallOpen.set(true)),
 			api.onOpenSettings(() => settingsOpen.set(true)),
 			api.onRenderModePick((m) => {

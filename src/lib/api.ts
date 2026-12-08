@@ -31,7 +31,8 @@ export type SessionInfo = {
 };
 
 /** `path`: the space's folder when it was saved; missing in entries from older versions. */
-export type FavSpace = { session: string; workspaceId: string; label: string; path?: string };
+/** `done`: the agent marked the work done; until then the space cannot be closed or removed. */
+export type FavSpace = { session: string; workspaceId: string; label: string; path?: string; done?: boolean };
 export type FavSession = { name: string; autoOpen: boolean };
 /** A layout tree without pane ids. */
 export type SavedLayout = { name: string; root: unknown };
@@ -210,6 +211,10 @@ export const onRemindersChanged = (cb: (list: Reminder[]) => void): Promise<Unli
 	listen<{ reminders: Reminder[] }>('reminders-changed', (e) => cb(e.payload.reminders));
 export const onFocusTarget = (cb: (e: FocusTargetEvent) => void): Promise<UnlistenFn> =>
 	listen<FocusTargetEvent>('focus-target', (e) => cb(e.payload));
+
+/** An agent marked a favorite done (`mark_done`); the frontend stores it. */
+export const onFavoriteDone = (cb: (p: { session: string; workspaceId: string }) => void): Promise<UnlistenFn> =>
+	listen<{ session: string; workspaceId: string }>('favorite-done', (e) => cb(e.payload));
 
 export const onMirrorLayout = (cb: () => void): Promise<UnlistenFn> =>
 	listen('mirror-layout', () => cb());

@@ -4,8 +4,11 @@ import {
 	autoOpenSessions,
 	favoriteIds,
 	favoriteRows,
+	isDoneFav,
+	isLockedFav,
 	pruneFavorites,
 	refreshLabels,
+	setFavDone,
 	sortSessionsForPanel,
 	toggleFavorite
 } from './favorites';
@@ -136,4 +139,48 @@ test('toggleFavorite stores the folder when given', () => {
 	expect(toggleFavorite([], 'a', ws('w1', 'one'), '/p')).toEqual([
 		{ session: 'a', workspaceId: 'w1', label: 'one', path: '/p' }
 	]);
+});
+
+test('setFavDone sets and clears done, same array when unchanged', () => {
+	const favs = [{ session: 'a', workspaceId: 'w1', label: 'one' }];
+	const done = setFavDone(favs, 'a', 'w1', true);
+	expect(done[0].done).toBe(true);
+	expect(setFavDone(done, 'a', 'w1', true)).toBe(done);
+	const back = setFavDone(done, 'a', 'w1', false);
+	expect('done' in back[0]).toBe(false);
+	expect(setFavDone(favs, 'a', 'nope', true)).toBe(favs);
+});
+
+test('isLockedFav and isDoneFav follow the matching favorite', () => {
+	const v = viewWith(ws('w1'), ws('w2'), ws('w3'));
+	const favs = [
+		{ session: 'a', workspaceId: 'w1', label: 'one' },
+		{ session: 'a', workspaceId: 'w2', label: 'two', done: true }
+	];
+	expect(isLockedFav(favs, 'a', v, ws('w1'))).toBe(true);
+	expect(isLockedFav(favs, 'a', v, ws('w2'))).toBe(false);
+	expect(isLockedFav(favs, 'a', v, ws('w3'))).toBe(false);
+	expect(isLockedFav(favs, 'b', v, ws('w1'))).toBe(false);
+	expect(isDoneFav(favs, 'a', v, ws('w1'))).toBe(false);
+	expect(isDoneFav(favs, 'a', v, ws('w2'))).toBe(true);
+	expect(isDoneFav(favs, 'a', v, ws('w3'))).toBeNull();
+});
+
+test('toggleFavorite drops done: favoriting again locks again', () => {
+	const v = viewWith(ws('w1'));
+	const favs = [{ session: 'a', workspaceId: 'w1', label: 'one', done: true }];
+	const off = toggleFavorite(favs, 'a', ws('w1'), null, v);
+	expect(off).toEqual([]);
+	const on = toggleFavorite(off, 'a', ws('w1'), null, v);
+	expect(on[0].done).toBeUndefined();
+	expect(isLockedFav(on, 'a', v, ws('w1'))).toBe(true);
+});
+
+test('favoriteRows carries done', () => {
+	const favs = [
+		{ session: 'a', workspaceId: 'w1', label: 'one', done: true },
+		{ session: 'a', workspaceId: 'w2', label: 'two' }
+	];
+	const rows = favoriteRows(favs, { a: viewWith(ws('w1'), ws('w2')) }, ['a']);
+	expect(rows.map((r) => r.done)).toEqual([true, false]);
 });
