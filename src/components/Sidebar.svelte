@@ -167,6 +167,15 @@
 		session && view ? unseenWorkspaces(session, view.panes, $seenMap) : new Set<string>()
 	);
 	const favIds = $derived(session ? favoriteIds(favSpaces, session, view ?? undefined) : new Set<string>());
+	const favDone = $derived.by(() => {
+		const out = new Map<string, boolean>();
+		if (!session || !view) return out;
+		for (const w of view.workspaces) {
+			const d = isDoneFav(favSpaces, session, view, w);
+			if (d !== null) out.set(w.id, d);
+		}
+		return out;
+	});
 
 	// "Aktivitas terakhir": when each space last changed status or got focus, per session
 	// (memory only). One pass per view update, no polling.
@@ -1175,6 +1184,7 @@
 							{session}
 							colors={colorMap}
 							{favIds}
+							{favDone}
 							{unseenIds}
 							selectedIds={sel.group === group.key ? selSet : NONE}
 							sortMode={sortModeOf(group.key)}

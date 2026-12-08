@@ -3,6 +3,8 @@
 	import { focusSpace } from '../lib/navigate';
 	import { statusMarker } from '../lib/sidebar';
 	import { activate, active, openTab, openTabs, prefs, views } from '../lib/stores';
+	import { HugeiconsIcon } from '@hugeicons/svelte';
+	import { CheckmarkCircle02Icon, SquareLock02Icon } from '@hugeicons/core-free-icons';
 
 	const rows = $derived(favoriteRows($prefs.favoriteSpaces, $views, $openTabs));
 
@@ -29,6 +31,10 @@
 								{row.session} › {row.label}
 							{/if}
 						</span>
+						<span class="lock" class:done={row.done} aria-hidden="true" title={row.done ? 'Favorit selesai' : 'Favorit belum selesai'}>
+							<HugeiconsIcon icon={row.done ? CheckmarkCircle02Icon : SquareLock02Icon} size={12} strokeWidth={1.8} />
+						</span>
+						<span class="sr-only">, favorit, {row.done ? 'selesai' : 'terkunci'}</span>
 						{#if row.status}<span class="sr-only">, {marker.text}</span>{/if}
 						{#if !row.open}<span class="sr-only">, session belum dibuka</span>{/if}
 					</button>
@@ -39,6 +45,16 @@
 {/if}
 
 <style>
+	.lock {
+		display: inline-grid;
+		place-items: center;
+		flex-shrink: 0;
+		margin-left: auto;
+		color: var(--dim);
+	}
+	.lock.done {
+		color: var(--ok);
+	}
 	.favs {
 		margin-bottom: 8px;
 	}
