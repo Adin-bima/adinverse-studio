@@ -9,6 +9,7 @@ export type FavRow = {
 	label: string;
 	status: AgentStatus | null;
 	open: boolean;
+	done: boolean;
 };
 
 /** The live space of `f`, or null when it is not there or the id now names another folder. */
@@ -67,7 +68,8 @@ export function favoriteRows(
 			workspaceId: f.workspaceId,
 			label: ws ? spaceName(ws) : f.label,
 			status: ws?.agentStatus ?? null,
-			open: isOpen
+			open: isOpen,
+			done: !!f.done
 		});
 	}
 	return rows;
@@ -116,6 +118,42 @@ export function toggleFavorite(
 	if (has) return favs.filter((f) => !(sameId(f) && (!view || liveSpace(f, view))));
 	const fav: FavSpace = { session, workspaceId: ws.id, label: spaceName(ws) };
 	return [...favs.filter((f) => !sameId(f)), path ? { ...fav, path } : fav];
+}
+
+/** The favorite that matches the live space `ws` of `session`, if any. */
+function matching(favs: FavSpace[], session: string, view: SessionView | undefined, ws: Workspace): FavSpace | undefined {
+	return favs.find((f) => f.session === session && f.workspaceId === ws.id && (!view || liveSpace(f, view)));
+}
+
+/** A favorite whose work is not done: the space cannot be closed or its worktree removed. */
+export function isLockedFav(favs: FavSpace[], session: string, view: SessionView | undefined, ws: Workspace): boolean {
+	const f = matching(favs, session, view, ws);
+	return !!f && !f.done;
+}
+
+/** `isLockedFav` for a space known only by id: the space itself when `view` has it,
+ * otherwise the id alone (a view not loaded yet must not let a locked space be closed). */
+export function isLockedSpaceId(favs: FavSpace[], session: string, view: SessionView | undefined, workspaceId: string): boolean {
+	const ws = view?.workspaces.find((w) => w.id === workspaceId);
+	return ws ? isLockedFav(favs, session, view, ws) : isLockedFav(favs, session, undefined, { id: workspaceId } as Workspace);
+}
+
+/** `null` when the space is not a favorite. */
+export function isDoneFav(favs: FavSpace[], session: string, view: SessionView | undefined, ws: Workspace): boolean | null {
+	const f = matching(favs, session, view, ws);
+	return f ? !!f.done : null;
+}
+
+/** Same array when nothing changes; `done: false` drops the key. */
+export function setFavDone(favs: FavSpace[], session: string, workspaceId: string, done: boolean): FavSpace[] {
+	let out = favs;
+	favs.forEach((f, i) => {
+		if (f.session !== session || f.workspaceId !== workspaceId || !!f.done === done) return;
+		if (out === favs) out = [...favs];
+		const { done: _drop, ...rest } = f;
+		out[i] = done ? { ...rest, done: true } : rest;
+	});
+	return out;
 }
 
 export function toggleFavoriteSession(favs: FavSession[], name: string): FavSession[] {

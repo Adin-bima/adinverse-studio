@@ -22,6 +22,7 @@
 		session,
 		colors,
 		favIds,
+		favDone,
 		unseenIds,
 		selectedIds,
 		sortMode,
@@ -44,6 +45,8 @@
 		colors: Record<string, number>;
 		/** Ids of favourite spaces in this session. */
 		favIds: Set<string>;
+		/** Workspace id to its favorite done state (favorites only). */
+		favDone: Map<string, boolean>;
 		/** Ids of spaces with an unseen agent. */
 		unseenIds: Set<string>;
 		/** Selected spaces of this group (empty when the selection is elsewhere). */
@@ -122,6 +125,7 @@
 				renaming={group.main.id === renamingId}
 				color={colorFor(group.main)}
 				favorite={favIds.has(group.main.id)}
+				favDone={favDone.get(group.main.id) ?? null}
 				unseen={unseenIds.has(group.main.id)}
 				selected={selectedIds.has(group.main.id)}
 				{actions}
@@ -137,6 +141,7 @@
 					renaming={ws.id === renamingId}
 					color={colorFor(ws)}
 					favorite={favIds.has(ws.id)}
+					favDone={favDone.get(ws.id) ?? null}
 					unseen={unseenIds.has(ws.id)}
 					selected={selectedIds.has(ws.id)}
 					{dragHint}
@@ -151,6 +156,7 @@
 					renaming={ws.id === renamingId}
 					color={colorFor(ws)}
 					favorite={favIds.has(ws.id)}
+					favDone={favDone.get(ws.id) ?? null}
 					unseen={unseenIds.has(ws.id)}
 					selected={selectedIds.has(ws.id)}
 					{dragHint}

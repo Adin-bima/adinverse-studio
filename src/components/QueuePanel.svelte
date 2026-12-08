@@ -21,7 +21,9 @@
 		specFromForm,
 		type QueueRow
 	} from '../lib/queue';
-	import { active, openTab, views } from '../lib/stores';
+	import { active, openTab, prefs, views } from '../lib/stores';
+	import { isLockedSpaceId } from '../lib/favorites';
+	import { FAV_LOCKED } from '../lib/menus';
 	import OtherSessions from './OtherSessions.svelte';
 	import MemoryChart from './MemoryChart.svelte';
 	import LimitsForm from './LimitsForm.svelte';
@@ -154,6 +156,10 @@
 		closing = null;
 		if (!t.workspaceId) return;
 		error = '';
+		if (isLockedSpaceId($prefs.favoriteSpaces, t.spec.session, $views[t.spec.session], t.workspaceId)) {
+			error = FAV_LOCKED;
+			return;
+		}
 		try {
 			await api.herdrCall(t.spec.session, 'workspace.close', { workspace_id: t.workspaceId });
 		} catch (e) {

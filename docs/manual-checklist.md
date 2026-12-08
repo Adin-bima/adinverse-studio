@@ -226,6 +226,9 @@ Belum dijalankan di GUI manapun. Pakai session uji sekali pakai (aksi merusak) d
 | Baris branch git tampil per worktree; berubah saat `git checkout` tanpa polling | belum | belum | belum |
 | Branch ikut benar setelah pindah session (tidak basi) | belum | belum | belum |
 | Favorit space dan session: bintang, daftar favorit, bertahan setelah restart | belum | belum | belum |
+| Kunci favorit: favoritkan space → gembok tampil; "Tutup space" / "Hapus worktree…" (satuan, massal, panel Antrian) nonaktif atau ditolak dengan "Favorit belum selesai" | belum | belum | belum |
+| Kunci favorit: agent memanggil `mark_done` → gembok jadi centang → tutup/hapus berhasil; "Tandai belum selesai" mengunci lagi | belum | belum | belum |
+| Kunci favorit: `adinverse-studio-cli favorite status <folder>` → exit 3 saat terkunci, 0 setelah selesai, juga saat app tertutup | belum | belum | belum |
 | Pencarian sidebar menemukan berdasarkan branch | belum | belum | belum |
 
 ### Mirror layout

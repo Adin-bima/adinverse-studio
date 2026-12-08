@@ -8,7 +8,7 @@
 	import { copyAgentRef, copyId, copyIds, copySpacesRef } from '../lib/agent-ref';
 	import { branches, focusRefresher, syncWatched } from '../lib/branches';
 	import { colorKey, colorOf, visibleColors } from '../lib/colors';
-	import { favoriteIds, toggleFavorite } from '../lib/favorites';
+	import { favoriteIds, isDoneFav, isLockedFav, setFavDone, toggleFavorite } from '../lib/favorites';
 	import { placeOf } from '../lib/places';
 	import { unseenWorkspaces } from '../lib/seen';
 	import { spaceDescription } from '../lib/describe';
@@ -21,7 +21,8 @@
 		sortMenu,
 		spaceAutoName,
 		spaceMenu,
-		spacePath
+		spacePath,
+		FAV_LOCKED
 	} from '../lib/menus';
 	import { resizeDelta } from '../lib/panels';
 	import { renameParams } from '../lib/rename';
@@ -166,6 +167,15 @@
 		session && view ? unseenWorkspaces(session, view.panes, $seenMap) : new Set<string>()
 	);
 	const favIds = $derived(session ? favoriteIds(favSpaces, session, view ?? undefined) : new Set<string>());
+	const favDone = $derived.by(() => {
+		const out = new Map<string, boolean>();
+		if (!session || !view) return out;
+		for (const w of view.workspaces) {
+			const d = isDoneFav(favSpaces, session, view, w);
+			if (d !== null) out.set(w.id, d);
+		}
+		return out;
+	});
 
 	// "Aktivitas terakhir": when each space last changed status or got focus, per session
 	// (memory only). One pass per view update, no polling.
@@ -272,9 +282,10 @@
 		if (!session || !view) return;
 		const s = session;
 		const favorite = favIds.has(ws.id);
+		const done = isDoneFav(favSpaces, s, view, ws);
 		const queueable = formTarget(view, ws.id) !== null;
 		const build = (branch: string | null) =>
-			spaceMenu(ws, { branch, favorite, colorIndex: colorOf(colorMap, s, ws), queueable });
+			spaceMenu(ws, { branch, favorite, colorIndex: colorOf(colorMap, s, ws), queueable, done });
 		const path = ws.worktree?.checkoutPath;
 		const first = build(path ? ($branches[path] ?? null) : null);
 		openMenu(first, at, (id) => onSpacePick(s, ws, id));
@@ -677,6 +688,7 @@
 			.map((w) => ({ id: w.id, label: spaceName(w) }));
 		const model = bulkSpaceMenu(spaces, {
 			allFavorite: spaces.every((w) => favIds.has(w.id)),
+			locked: lockedNames(s, spaces),
 			colorIndex: colorsOf.size === 1 ? [...colorsOf][0] : null,
 			move: {
 				herdrOrder: sortModeOf(key) === 'herdr',
@@ -740,7 +752,21 @@
 		}
 	}
 
+	/** Names of the spaces in `spaces` that are favorites whose work is not done. */
+	function lockedNames(s: string, spaces: Workspace[]): string[] {
+		return spaces.filter((w) => isLockedFav(favSpaces, s, $views[s], w)).map(spaceName);
+	}
+
+	/** Toast and true when a favorite in `spaces` is not done: close and remove stop there. */
+	function refuseLocked(s: string, spaces: Workspace[]): boolean {
+		const names = lockedNames(s, spaces);
+		if (names.length === 0) return false;
+		toast(`${FAV_LOCKED}: ${names.join(', ')}`);
+		return true;
+	}
+
 	async function closeSpaces(s: string, spaces: Workspace[]) {
+		if (refuseLocked(s, spaces)) return;
 		const v = $views[s];
 		const working = spaces.reduce((n, w) => n + (v ? (closeSpaceNeedsConfirm(v, w.id)?.working ?? 0) : 0), 0);
 		const n = spaces.length;
@@ -762,6 +788,7 @@
 	}
 
 	async function removeWorktrees(s: string, spaces: Workspace[]) {
+		if (refuseLocked(s, spaces)) return;
 		const list = spaces.filter((w) => w.worktree?.isLinkedWorktree);
 		if (list.length !== spaces.length || list.length === 0) return;
 		const n = list.length;
@@ -855,6 +882,10 @@
 			case 'unfavorite':
 				spaceActions.toggleFavorite(ws);
 				break;
+			case 'markDone':
+			case 'markActive':
+				updatePrefs({ favoriteSpaces: setFavDone(favSpaces, s, ws.id, id === 'markDone') });
+				break;
 			case 'rename':
 				renamingId = ws.id;
 				break;
@@ -885,6 +916,7 @@
 	}
 
 	async function closeSpace(s: string, ws: Workspace) {
+		if (refuseLocked(s, [ws])) return;
 		const v = $views[s];
 		const need = v ? closeSpaceNeedsConfirm(v, ws.id) : null;
 		if (need) {
@@ -907,6 +939,7 @@
 
 	async function removeWorktree(s: string, ws: Workspace) {
 		if (!ws.worktree) return;
+		if (refuseLocked(s, [ws])) return;
 		const path = ws.worktree.checkoutPath;
 		// The dialog opens at once; the uncommitted-changes check fills in when git answers.
 		const ask = askConfirmLive({
@@ -1151,6 +1184,7 @@
 							{session}
 							colors={colorMap}
 							{favIds}
+							{favDone}
 							{unseenIds}
 							selectedIds={sel.group === group.key ? selSet : NONE}
 							sortMode={sortModeOf(group.key)}

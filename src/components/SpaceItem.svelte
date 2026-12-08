@@ -21,7 +21,7 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import { HugeiconsIcon } from '@hugeicons/svelte';
-	import { GitBranchIcon, StarIcon } from '@hugeicons/core-free-icons';
+	import { CheckmarkCircle02Icon, GitBranchIcon, SquareLock02Icon, StarIcon } from '@hugeicons/core-free-icons';
 	import { branches } from '../lib/branches';
 	import { SPACE_COLORS } from '../lib/colors';
 	import { menuPoint } from '../lib/menu-store';
@@ -37,6 +37,7 @@
 		renaming = false,
 		color = null,
 		favorite = false,
+		favDone = null,
 		unseen = false,
 		selected = false,
 		dragHint = null,
@@ -50,6 +51,8 @@
 		/** Index into the space palette; null = no colour. */
 		color?: number | null;
 		favorite?: boolean;
+		/** Favorite lock: false = work not done (locked), true = done, null = not a favorite. */
+		favDone?: boolean | null;
 		/** An agent in this space changed and was not looked at yet. */
 		unseen?: boolean;
 		/** Part of the sidebar multi-selection. */
@@ -141,6 +144,11 @@
 					{/if}
 					<span class="name">{name}</span>
 					{#if linked}<span class="wt" aria-label="worktree">WT</span>{/if}
+					{#if favDone !== null}
+						<span class="lock" class:done={favDone} aria-hidden="true" title={favDone ? 'Favorit selesai' : 'Favorit belum selesai'}>
+							<HugeiconsIcon icon={favDone ? CheckmarkCircle02Icon : SquareLock02Icon} size={12} strokeWidth={1.8} />
+						</span>
+					{/if}
 				</span>
 				{#if renamedFolder}<span class="folder">{renamedFolder}</span>{/if}
 				{#if branch}
@@ -151,6 +159,7 @@
 				{/if}
 				{#if showDesc}<span class="desc">{description}</span>{/if}
 				<span class="sr-only">, {markerText}</span>
+				{#if favDone !== null}<span class="sr-only">, favorit, {favDone ? 'selesai' : 'terkunci'}</span>{/if}
 			</span>
 		</button>
 		<!-- Pointer shortcut only: a listbox holds options alone, so keyboard and screen
@@ -196,6 +205,16 @@
 	}
 	.fav[aria-pressed='true'] {
 		color: var(--warn);
+		opacity: 1;
+	}
+	.lock {
+		display: inline-grid;
+		place-items: center;
+		flex-shrink: 0;
+		color: var(--dim);
+	}
+	.lock.done {
+		color: var(--ok);
 	}
 	.fav[aria-pressed='true'] :global(path) {
 		fill: currentColor;

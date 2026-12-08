@@ -137,7 +137,7 @@ async fn stale_socket_removed_and_mode_0600() {
 async fn app_control_handles_reminders() {
     let dir = tempfile::tempdir().unwrap();
     let name = unique_name(dir.path());
-    let _srv = spawn_server(name.clone(), Arc::new(handler::AppControl { reminders: crate::reminders::scheduler::ReminderService::headless(dir.path()), memory: None, gate: None, queue: None, studio: None, caller_lookup: None, teams: None }));
+    let _srv = spawn_server(name.clone(), Arc::new(handler::AppControl { reminders: crate::reminders::scheduler::ReminderService::headless(dir.path()), memory: None, gate: None, queue: None, studio: None, caller_lookup: None, teams: None, favorites: None }));
     let mut conn = connect(&name).await.unwrap();
     let at = chrono::Local::now() + chrono::Duration::hours(1);
     let req = Request::Remind { at, message: "m".into(), title: None, origin: Default::default() };
@@ -297,6 +297,7 @@ async fn heavy_lease_released_on_client_disconnect() {
             studio: None,
             caller_lookup: None,
             teams: None,
+            favorites: None,
         }),
     );
     let acquire = Request::HeavyAcquire { expect_mb: None, label: "a".into(), gate: None, holder: None };
@@ -324,4 +325,54 @@ async fn heavy_lease_released_on_client_disconnect() {
 fn legacy_name_unix() {
     let n = legacy_control_name("u").unwrap();
     assert!(n.ends_with("dev.adin.herdr-shell/control.sock"), "{n}");
+}
+
+#[tokio::test]
+async fn app_control_marks_favorite_done_through_the_bridge() {
+    let dir = tempfile::tempdir().unwrap();
+    let name = unique_name(dir.path());
+    let calls: Arc<Mutex<Vec<String>>> = Arc::default();
+    let seen = calls.clone();
+    let bridge: handler::FavoriteBridge = Arc::new(move |path: &str| {
+        seen.lock().unwrap().push(path.to_string());
+        if path == "/x" {
+            return Err("bukan favorit: /x".into());
+        }
+        let fav = |session: &str, id: &str| crate::app::persist::FavSpace {
+            session: session.into(),
+            workspace_id: id.into(),
+            label: "Kerja".into(),
+            path: Some(path.into()),
+            done: false,
+        };
+        Ok(vec![fav("s", "w1"), fav("t", "w2")])
+    });
+    let _srv = spawn_server(name.clone(), Arc::new(handler::AppControl { reminders: crate::reminders::scheduler::ReminderService::headless(dir.path()), memory: None, gate: None, queue: None, studio: None, caller_lookup: None, teams: None, favorites: Some(bridge) }));
+    let mut conn = connect(&name).await.unwrap();
+    let frame: Request = serde_json::from_str(r#"{"cmd":"favoriteDone","path":"/r/wt"}"#).unwrap();
+    match request(&mut conn, &frame).await.unwrap() {
+        Reply::Json(v) => {
+            assert_eq!(
+                v,
+                serde_json::json!({"marked": [
+                    {"session": "s", "workspaceId": "w1", "label": "Kerja"},
+                    {"session": "t", "workspaceId": "w2", "label": "Kerja"}
+                ]})
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(*calls.lock().unwrap(), vec!["/r/wt".to_string()]);
+    let bad = Request::FavoriteDone { path: "/x".into() };
+    assert_eq!(request(&mut conn, &bad).await.unwrap(), Reply::Error { message: "bukan favorit: /x".into() });
+}
+
+#[tokio::test]
+async fn favorite_done_without_bridge_says_not_running() {
+    let dir = tempfile::tempdir().unwrap();
+    let name = unique_name(dir.path());
+    let _srv = spawn_server(name.clone(), Arc::new(handler::AppControl { reminders: crate::reminders::scheduler::ReminderService::headless(dir.path()), memory: None, gate: None, queue: None, studio: None, caller_lookup: None, teams: None, favorites: None }));
+    let mut conn = connect(&name).await.unwrap();
+    let r = request(&mut conn, &Request::FavoriteDone { path: "/r".into() }).await.unwrap();
+    assert_eq!(r, Reply::Error { message: "Adinverse Studio belum berjalan".into() });
 }

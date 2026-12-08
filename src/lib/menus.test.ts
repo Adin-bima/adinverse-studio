@@ -11,6 +11,7 @@ import {
 	sortMenu,
 	teamMenu,
 	spaceMenu,
+	FAV_LOCKED,
 	treeEntryMenu,
 	viewerContentMenu,
 	MENTION_LABEL,
@@ -189,6 +190,14 @@ describe('bulkSpaceMenu', () => {
 		};
 		return walk(m.items);
 	};
+	test('bulk menu disables close when a selected favorite is locked', () => {
+		const m = bulkSpaceMenu([wsLinked, mk('w4', 'f2', true)], { allFavorite: false, colorIndex: null, move, locked: ['feature-1-x'] });
+		expect(find(m, 'close')).toMatchObject({ disabled: true, title: 'Favorit belum selesai: feature-1-x' });
+		expect(find(m, 'removeWorktrees')).toMatchObject({ disabled: true, title: 'Favorit belum selesai: feature-1-x' });
+		const free = bulkSpaceMenu([wsLinked, mk('w4', 'f2', true)], { allFavorite: false, colorIndex: null, move, locked: [] });
+		expect(find(free, 'close')?.disabled).toBeFalsy();
+		expect(find(free, 'removeWorktrees')?.disabled).toBe(false);
+	});
 	test('counts in labels and header', () => {
 		const m = bulkSpaceMenu([wsLinked, wsMain, mk('w3', 'x', null)], { allFavorite: false, colorIndex: null, move });
 		expect(m.header?.title).toBe('3 space dipilih');
@@ -281,4 +290,22 @@ describe('team_menu', () => {
 		const m = teamMenu({ collapsed: true, name: 'epic-toko', mode: 'manual', paused: false });
 		expect(m.items[0]).toMatchObject({ id: 'toggle', label: 'Buka grup' });
 	});
+});
+
+test('favorite lock in the space menu', () => {
+	const item = (m: MenuModel, id: string) => m.items.find((i) => 'id' in i && i.id === id) as { disabled?: boolean; title?: string; label: string } | undefined;
+	expect(FAV_LOCKED).toBe('Favorit belum selesai');
+	const locked = spaceMenu(wsLinked, { branch: null, favorite: true, colorIndex: null, done: false });
+	expect(item(locked, 'close')).toMatchObject({ disabled: true, title: 'Favorit belum selesai' });
+	expect(item(locked, 'removeWorktree')).toMatchObject({ disabled: true, title: 'Favorit belum selesai' });
+	expect(item(locked, 'markDone')?.label).toBe('Tandai selesai');
+	expect(ids(locked)).not.toContain('markActive');
+	const done = spaceMenu(wsLinked, { branch: null, favorite: true, colorIndex: null, done: true });
+	expect(item(done, 'close')?.disabled).toBeFalsy();
+	expect(item(done, 'removeWorktree')?.disabled).toBeFalsy();
+	expect(item(done, 'markActive')?.label).toBe('Tandai belum selesai');
+	const plain = spaceMenu(wsLinked, { branch: null, favorite: false, colorIndex: null, done: null });
+	expect(ids(plain)).not.toContain('markDone');
+	expect(ids(plain)).not.toContain('markActive');
+	expect(item(plain, 'close')?.disabled).toBeFalsy();
 });

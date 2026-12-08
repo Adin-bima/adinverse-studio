@@ -106,6 +106,7 @@ Pemakai: satu orang (pemilik mesin), Linux desktop, banyak session paralel beris
 
 20. **Favorit.** Milik GUI (herdr tidak punya konsep ini), disimpan di data app.
     - **Space favorit**: klik kanan space › "Favoritkan" / "Hapus dari favorit", atau ikon bintang (Hugeicons) yang muncul saat hover item. Bagian **Favorit** di paling atas sidebar, lintas semua session yang terbuka: nama space, `session › space`, titik status agent; klik → pindah tab session + `workspace.focus`. Urutan bisa di-drag (Plan 3). Kunci = nama session + `workspace_id`; space yang ditutup → hilang dari favorit dengan sendirinya. Favorit di session yang sedang tidak terbuka tampil redup; klik membuka session itu dulu.
+    - **Kunci favorit** (2026-12-08): space favorit yang belum selesai tidak bisa ditutup/dihapus; lihat `2026-12-08-favorite-lock-design.md`.
     - **Session favorit**: klik kanan tab session › "Favoritkan", atau bintang di panel `+ Session`. Session favorit tampil paling atas di panel `+ Session` dan bisa dibuka otomatis saat app start (opsi per session, default mati).
 
 21. **File explorer + viewer bawaan (baca saja di v1).**

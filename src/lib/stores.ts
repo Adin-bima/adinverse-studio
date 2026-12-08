@@ -10,6 +10,7 @@ import type { SessionView } from './types';
 import { EMPTY_VIEWER, setRatio, type ViewerState } from './viewer-state';
 import { isLinux, normalizeRenderMode, normalizeSmoothScroll } from './settings';
 import { queuePanelOpen } from './queue';
+import { setFavDone } from './favorites';
 
 export type TabStatus = { status: LiveStatus; message?: string };
 
@@ -229,6 +230,16 @@ export function persistSoon() {
 /** Saves now if a debounced save is pending (window closing or hidden). */
 export function flushPersist() {
 	if (saveTimer !== undefined) void saveNow();
+}
+
+/** An agent finished the favorite `workspaceId` of `session`: mark it done and save at once,
+ * so a hook checking `favorite status` right after the agent's `mark_done` sees it. */
+export function markFavoriteDone(session: string, workspaceId: string): void {
+	const cur = get(prefs).favoriteSpaces;
+	const next = setFavDone(cur, session, workspaceId, true);
+	if (next === cur) return;
+	updatePrefs({ favoriteSpaces: next });
+	flushPersist();
 }
 
 /** Like `flushPersist`, settled once the save is written (a restart must not outrun it). */

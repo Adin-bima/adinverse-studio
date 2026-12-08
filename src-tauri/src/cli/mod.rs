@@ -5,14 +5,14 @@ pub mod hook_external;
 pub mod hook_rules;
 pub mod lease;
 
-pub use args::{Cmd, HeavyArgs, HookCmd, LeaseCmd, QueueCmd, RemindArgs, TableConvertArgs, parse_cli, parse_cli_or_exit};
+pub use args::{Cmd, FavoriteCmd, HeavyArgs, HookCmd, LeaseCmd, QueueCmd, RemindArgs, TableConvertArgs, parse_cli, parse_cli_or_exit};
 
 use crate::control::{self, Reply, Request};
 use crate::queue;
 use crate::reminders::{self, REMINDERS_FILE, store, when};
 use chrono::{DateTime, Local};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Menjalankan subperintah dan mengembalikan exit code. Runtime tokio dibuat sendiri
 /// (current_thread) supaya proses CLI ringan.
@@ -85,6 +85,24 @@ fn run_table_convert(args: &TableConvertArgs) -> i32 {
     }
 }
 
+/// Exit code and text of `favorite status`: 0 = may be cleaned up, 3 = locked by a
+/// favorite that is not done (one line each), 1 = `state.json` unreadable.
+pub fn favorite_status(data_dir: &Path, target: &Path) -> (i32, String) {
+    let favs = match crate::favorites::load_favs(data_dir) {
+        Ok(f) => f,
+        Err(e) => return (1, format!("state tidak terbaca: {e}")),
+    };
+    let locked = crate::favorites::locking(&favs, target);
+    if locked.is_empty() {
+        return (0, format!("boleh: {}", target.display()));
+    }
+    let lines: Vec<String> = locked
+        .iter()
+        .map(|f| format!("terkunci: {} ({}) {}", f.label, f.session, f.path.as_deref().unwrap_or("")))
+        .collect();
+    (3, lines.join("\n"))
+}
+
 /// Lingkungan satu pemanggilan CLI: folder data app, nama kanal kontrol GUI, env, waktu.
 pub struct CliCtx {
     pub data_dir: PathBuf,
@@ -136,6 +154,15 @@ async fn dispatch(cmd: Cmd) -> i32 {
         Cmd::Remind(args) => run_remind(&args, &ctx).await,
         Cmd::Reminders => run_reminders(&ctx).await,
         Cmd::Queue(q) => run_queue(q, &ctx).await,
+        Cmd::Favorite(FavoriteCmd::Status { path }) => {
+            let (code, text) = favorite_status(&ctx.data_dir, &path);
+            if code == 1 {
+                eprintln!("{text}");
+            } else {
+                println!("{text}");
+            }
+            return code;
+        }
         Cmd::Mcp | Cmd::TableConvert(_) | Cmd::Hook(_) => unreachable!("handled above"),
     };
     match result {
@@ -284,6 +311,24 @@ pub async fn run_reminders(ctx: &CliCtx) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn favorite_status_codes() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = std::path::Path::new("/nonexistent-fav/r/wt");
+        assert_eq!(favorite_status(dir.path(), target).0, 0);
+        let state = dir.path().join(crate::app::persist::STATE_FILE);
+        std::fs::write(&state, r#"{"favoriteSpaces":[{"session":"s","workspaceId":"w","label":"Kerja","path":"/nonexistent-fav/r/wt"}]}"#).unwrap();
+        let (code, text) = favorite_status(dir.path(), target);
+        assert_eq!(code, 3);
+        assert!(text.contains("Kerja") && text.contains("(s)"), "{text}");
+        std::fs::write(&state, r#"{"favoriteSpaces":[{"session":"s","workspaceId":"w","label":"Kerja","path":"/nonexistent-fav/r/wt","done":true}]}"#).unwrap();
+        let (code, text) = favorite_status(dir.path(), target);
+        assert_eq!(code, 0);
+        assert!(text.starts_with("boleh: "), "{text}");
+        std::fs::write(&state, "{").unwrap();
+        assert_eq!(favorite_status(dir.path(), target).0, 1);
+    }
     use crate::control::{handler::AppControl, spawn_server};
     use crate::datafile::read_json;
     use std::sync::Arc;
@@ -369,7 +414,7 @@ mod tests {
         let c = ctx(dir.path());
         let q = crate::queue::scheduler::QueueService::new(dir.path(), Arc::new(crate::reminders::scheduler::NullEmitter));
         block(async {
-            let _srv = spawn_server(c.control.clone(), Arc::new(AppControl { reminders: crate::reminders::scheduler::ReminderService::headless(dir.path()), memory: None, gate: None, queue: Some(q.clone()), studio: None, caller_lookup: None, teams: None }));
+            let _srv = spawn_server(c.control.clone(), Arc::new(AppControl { reminders: crate::reminders::scheduler::ReminderService::headless(dir.path()), memory: None, gate: None, queue: Some(q.clone()), studio: None, caller_lookup: None, teams: None, favorites: None }));
             let out = run_queue(add_cmd("satu", dir.path()), &c).await.unwrap();
             assert!(out.ends_with("masuk antrian (posisi 1)"), "{out}");
             let id = q.snapshot().tasks[0].id.clone();
@@ -384,7 +429,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let c = ctx(dir.path());
         block(async {
-            let _srv = spawn_server(c.control.clone(), Arc::new(AppControl { reminders: crate::reminders::scheduler::ReminderService::headless(dir.path()), memory: None, gate: None, queue: None, studio: None, caller_lookup: None, teams: None }));
+            let _srv = spawn_server(c.control.clone(), Arc::new(AppControl { reminders: crate::reminders::scheduler::ReminderService::headless(dir.path()), memory: None, gate: None, queue: None, studio: None, caller_lookup: None, teams: None, favorites: None }));
             assert!(control::connect(&c.control).await.is_some());
             let out = run_queue(add_cmd("satu", dir.path()), &c).await.unwrap();
             assert!(out.ends_with("(posisi 1)"), "{out}");
@@ -407,7 +452,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let c = ctx(dir.path());
         block(async {
-            let _srv = spawn_server(c.control.clone(), Arc::new(AppControl { reminders: crate::reminders::scheduler::ReminderService::headless(dir.path()), memory: None, gate: None, queue: None, studio: None, caller_lookup: None, teams: None }));
+            let _srv = spawn_server(c.control.clone(), Arc::new(AppControl { reminders: crate::reminders::scheduler::ReminderService::headless(dir.path()), memory: None, gate: None, queue: None, studio: None, caller_lookup: None, teams: None, favorites: None }));
             assert!(control::connect(&c.control).await.is_some(), "GUI path must be used");
             let out = run_remind(&remind_args(Some("+1h"), Some("rapat"), None), &c).await.unwrap();
             assert!(out.starts_with("Pengingat dijadwalkan ") && out.contains(": rapat (id r"), "{out}");

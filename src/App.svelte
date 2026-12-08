@@ -37,6 +37,7 @@
 		setSidebarOpen,
 		setExplorerOpen,
 		setStatus,
+		markFavoriteDone,
 		setViewerLayout,
 		setViewerWidth,
 		sidebarOpen,
@@ -428,6 +429,7 @@
 			}),
 			api.onFocusTarget(({ name }) => openTab(name)),
 			api.onMirrorLayout(toggleMirror),
+			api.onFavoriteDone(({ session, workspaceId }) => markFavoriteDone(session, workspaceId)),
 			api.onMcpInstallOpen(() => mcpInstallOpen.set(true)),
 			api.onOpenSettings(() => settingsOpen.set(true)),
 			api.onRenderModePick((m) => {

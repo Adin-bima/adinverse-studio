@@ -13,6 +13,9 @@ use crate::gate::GateUsage;
 #[serde(tag = "cmd", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Request {
     Ping,
+    /// Marks the favorite owning `path` (the folder or its nearest parent) done.
+    /// `Json {session, workspaceId, label}` or `Error`.
+    FavoriteDone { path: String },
     Remind {
         at: DateTime<Local>,
         message: String,

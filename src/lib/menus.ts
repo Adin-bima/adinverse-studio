@@ -65,10 +65,28 @@ function colorChildren(colorIndex: number | null): MenuItem[] {
 	];
 }
 
+/** Tooltip of close/remove while a favorite's work is not done. */
+export const FAV_LOCKED = 'Favorit belum selesai';
+
 export function spaceMenu(
 	ws: Workspace,
-	ctx: { branch: string | null; favorite: boolean; colorIndex: number | null; queueable?: boolean }
+	ctx: {
+		branch: string | null;
+		favorite: boolean;
+		colorIndex: number | null;
+		queueable?: boolean;
+		/** Favorite done state; `null`/absent = not a favorite. `false` locks close and remove. */
+		done?: boolean | null;
+	}
 ): MenuModel {
+	const locked = ctx.done === false;
+	const lock = locked ? { disabled: true, title: FAV_LOCKED } : {};
+	const doneItem: MenuItem[] =
+		ctx.done === false
+			? [{ id: 'markDone', label: 'Tandai selesai' }]
+			: ctx.done === true
+				? [{ id: 'markActive', label: 'Tandai belum selesai' }]
+				: [];
 	const items: MenuItem[] = [
 		{ id: 'rename', label: 'Rename…', shortcut: 'F2' },
 		{ id: 'color', label: 'Warna', children: colorChildren(ctx.colorIndex) },
@@ -83,11 +101,12 @@ export function spaceMenu(
 		ctx.favorite
 			? { id: 'unfavorite', label: 'Hapus dari favorit' }
 			: { id: 'favorite', label: 'Favoritkan' },
+		...doneItem,
 		SEP,
-		{ id: 'close', label: 'Tutup space', danger: true }
+		{ id: 'close', label: 'Tutup space', danger: true, ...lock }
 	];
 	if (ws.worktree?.isLinkedWorktree) {
-		items.push({ id: 'removeWorktree', label: 'Hapus worktree…', danger: true });
+		items.push({ id: 'removeWorktree', label: 'Hapus worktree…', danger: true, ...lock });
 	}
 	return { header: { title: spaceName(ws), sub: ctx.branch ?? undefined }, items };
 }
@@ -106,9 +125,17 @@ const ALL_LINKED_ONLY = 'Hanya bila semua yang dipilih worktree';
 /** Right-click menu for several selected spaces (spec point 29). */
 export function bulkSpaceMenu(
 	spaces: Workspace[],
-	ctx: { allFavorite: boolean; colorIndex: number | null; move: BulkMoveTargets }
+	ctx: {
+		allFavorite: boolean;
+		colorIndex: number | null;
+		move: BulkMoveTargets;
+		/** Names of selected favorites whose work is not done; any locks close and remove. */
+		locked?: string[];
+	}
 ): MenuModel {
 	const n = spaces.length;
+	const locked = ctx.locked ?? [];
+	const lockTitle = locked.length ? `${FAV_LOCKED}: ${locked.join(', ')}` : null;
 	const allLinked = n > 0 && spaces.every((w) => w.worktree?.isLinkedWorktree);
 	const m = ctx.move;
 	const moveItem = (id: string, label: string, ok: boolean, children?: MenuItem[]): MenuItem => ({
@@ -132,13 +159,13 @@ export function bulkSpaceMenu(
 		moveItem('moveBottom', 'Pindah ke bawah grup', m.bottom),
 		moveItem('moveBefore', 'Pindah sebelum', before.length > 0, m.herdrOrder && before.length ? before : undefined),
 		SEP,
-		{ id: 'close', label: `Tutup ${n} space`, danger: true },
+		{ id: 'close', label: `Tutup ${n} space`, danger: true, ...(lockTitle ? { disabled: true, title: lockTitle } : {}) },
 		{
 			id: 'removeWorktrees',
 			label: `Hapus ${n} worktree…`,
 			danger: true,
-			disabled: !allLinked,
-			...(allLinked ? {} : { title: ALL_LINKED_ONLY })
+			disabled: !allLinked || !!lockTitle,
+			...(lockTitle ? { title: lockTitle } : allLinked ? {} : { title: ALL_LINKED_ONLY })
 		}
 	];
 	return { header: { title: `${n} space dipilih` }, items };
