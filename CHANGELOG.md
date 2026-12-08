@@ -4,6 +4,11 @@ Semua perubahan penting pada Adinverse Studio dicatat di sini. Format mengikuti 
 
 ## [Unreleased]
 
+### Ditambahkan
+- Kunci favorit: space favorit yang kerjanya belum selesai tidak bisa ditutup atau dihapus worktree-nya (satuan, massal, dan dari panel Antrian). Gembok di item space dan di daftar Favorit; centang setelah selesai. Menu space: "Tandai selesai" / "Tandai belum selesai"; "Hapus dari favorit" tetap selalu bisa.
+- Tool MCP `mark_done` (agent menandai favorit tempat ia bekerja selesai) dan `favorite_status`.
+- `adinverse-studio-cli favorite status <path>` untuk hook: exit 0 = boleh dibersihkan, 3 = terkunci, 1 = error. Membaca state langsung, jadi jalan walau app tertutup.
+
 ## [0.5.0-alpha.3] - 2026-11-28
 
 ### Diperbaiki
