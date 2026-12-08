@@ -202,6 +202,7 @@ mod tests {
                 studio: None,
                 caller_lookup: None,
                 teams: None,
+                favorites: None,
             }),
         );
         (name, gate, srv)

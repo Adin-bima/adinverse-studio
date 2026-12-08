@@ -26,7 +26,13 @@ pub struct AppControl {
     pub caller_lookup: Option<CallerLookup>,
     /// Persona teams; `None` in CLI-side tests.
     pub teams: Option<Arc<TeamService>>,
+    /// Marks a favorite done in the GUI; `None` when the app does not run it (CLI tests).
+    pub favorites: Option<FavoriteBridge>,
 }
+
+/// Takes a path, finds the favorite that owns it and tells the GUI to mark it done.
+/// Returns that favorite, or the message for the caller.
+pub type FavoriteBridge = Arc<dyn Fn(&str) -> Result<crate::app::persist::FavSpace, String> + Send + Sync>;
 
 pub type CallerLookup = Arc<dyn Fn(&LeaseHolder) -> Option<CallerInfo> + Send + Sync>;
 
@@ -97,7 +103,8 @@ fn handle_sync(svc: &ReminderService, memory: Option<&MemoryWatch>, queue: Optio
         | Request::LeaseList
         | Request::TeamConfig { .. }
         | Request::Team { .. }
-        | Request::ConsumeGrant { .. } => {
+        | Request::ConsumeGrant { .. }
+        | Request::FavoriteDone { .. } => {
             Reply::Error { message: "belum tersedia".into() }
         }
     }
@@ -161,6 +168,7 @@ impl ControlHandler for AppControl {
         let studio = self.studio.clone();
         let lookup = self.caller_lookup.clone();
         let teams = self.teams.clone();
+        let favorites = self.favorites.clone();
         Box::pin(async move {
             // Waiting requests run on the async side: they hold the lease until hang-up.
             match (req, gate) {
@@ -182,6 +190,23 @@ impl ControlHandler for AppControl {
                 }
                 (Request::HeavyAcquire { .. } | Request::WaitCapacity { .. }, None) => {
                     out.send(Reply::Error { message: "gerbang memori belum berjalan".into() }).await;
+                }
+                (Request::FavoriteDone { path }, _) => {
+                    let reply = match favorites {
+                        None => Reply::Error { message: "Adinverse Studio belum berjalan".into() },
+                        // Reads state.json: off the async runtime.
+                        Some(f) => tokio::task::spawn_blocking(move || match f(&path) {
+                            Ok(fav) => Reply::Json(serde_json::json!({
+                                "session": fav.session,
+                                "workspaceId": fav.workspace_id,
+                                "label": fav.label,
+                            })),
+                            Err(message) => Reply::Error { message },
+                        })
+                        .await
+                        .unwrap_or_else(|e| Reply::Error { message: e.to_string() }),
+                    };
+                    out.send(reply).await;
                 }
                 (Request::TeamConfig { cwd, holder }, _) => {
                     let reply = tokio::task::spawn_blocking(move || team_config_reply(studio.as_deref(), lookup.as_ref(), &cwd, holder.as_ref()))
@@ -259,7 +284,7 @@ mod tests {
         );
         let _srv = spawn_server(
             name.clone(),
-            Arc::new(AppControl { reminders: ReminderService::headless(dir.path()), memory: None, gate: Some(gate.clone()), queue: None, studio: None, caller_lookup: None, teams: None }),
+            Arc::new(AppControl { reminders: ReminderService::headless(dir.path()), memory: None, gate: Some(gate.clone()), queue: None, studio: None, caller_lookup: None, teams: None, favorites: None }),
         );
         let mut conn = connect(&name).await.unwrap();
         let req = Request::HeavyAcquire { expect_mb: None, label: "x".into(), gate: Some(GateName::parse("assistant:fe").unwrap()), holder: None };
@@ -281,7 +306,7 @@ mod tests {
         );
         let srv = spawn_server(
             name.clone(),
-            Arc::new(AppControl { reminders: ReminderService::headless(dir.path()), memory: None, gate: Some(gate.clone()), queue: None, studio: None, caller_lookup: None, teams: None }),
+            Arc::new(AppControl { reminders: ReminderService::headless(dir.path()), memory: None, gate: Some(gate.clone()), queue: None, studio: None, caller_lookup: None, teams: None, favorites: None }),
         );
         let conn = connect(&name).await.unwrap();
         (dir, gate, conn, srv)
@@ -368,7 +393,7 @@ mod tests {
         let name = control_name(dir.path(), &dir.path().file_name().unwrap().to_string_lossy().replace('.', ""));
         let _srv = spawn_server(
             name.clone(),
-            Arc::new(AppControl { reminders: ReminderService::headless(dir.path()), memory: None, gate: None, queue: None, studio: None, caller_lookup: None, teams: None }),
+            Arc::new(AppControl { reminders: ReminderService::headless(dir.path()), memory: None, gate: None, queue: None, studio: None, caller_lookup: None, teams: None, favorites: None }),
         );
         let mut conn = connect(&name).await.unwrap();
         let reply = request(&mut conn, &Request::LeaseList).await.unwrap();

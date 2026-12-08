@@ -197,6 +197,16 @@ pub fn run() {
                             Arc::new(move |h: &gate::lease::LeaseHolder| teams.caller(h))
                         }),
                         teams: Some(teams),
+                        favorites: Some({
+                            let handle = handle.clone();
+                            let dir = data_dir.clone();
+                            Arc::new(move |path: &str| favorites::mark_done_via(&dir, path, |fav| {
+                                use tauri::Emitter;
+                                handle
+                                    .emit("favorite-done", json!({ "session": fav.session, "workspaceId": fav.workspace_id }))
+                                    .map_err(|e| e.to_string())
+                            }))
+                        }),
                     }),
                 );
                 reminders.spawn();

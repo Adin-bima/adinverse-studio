@@ -1201,6 +1201,7 @@ mod tests {
                 studio: None,
                 caller_lookup: None,
                 teams: None,
+                favorites: None,
             }),
         );
         // The local fake says plenty: the answer must come from the GUI.
@@ -1283,6 +1284,7 @@ mod tests {
                 studio: None,
                 caller_lookup: None,
                 teams: None,
+                favorites: None,
             }),
         );
         std::mem::forget(tx);

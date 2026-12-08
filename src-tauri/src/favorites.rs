@@ -59,6 +59,19 @@ pub fn load_favs(data_dir: &Path) -> io::Result<Vec<FavSpace>> {
     Ok(p.favorite_spaces)
 }
 
+/// The favorite owning `path`, handed to `emit` (which tells the GUI to mark it done).
+/// No favorite: `bukan favorit: <path>`. State unreadable: that error.
+pub fn mark_done_via(
+    data_dir: &Path,
+    path: &str,
+    emit: impl FnOnce(&FavSpace) -> Result<(), String>,
+) -> Result<FavSpace, String> {
+    let favs = load_favs(data_dir).map_err(|e| format!("state tidak terbaca: {e}"))?;
+    let fav = owner(&favs, Path::new(path)).cloned().ok_or_else(|| format!("bukan favorit: {path}"))?;
+    emit(&fav)?;
+    Ok(fav)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -111,6 +124,26 @@ mod tests {
         assert_eq!(owner(&favs, Path::new("/nonexistent-fav/r/wt/src")).unwrap().session, "b");
         assert_eq!(owner(&favs, Path::new("/nonexistent-fav/r/other")).unwrap().session, "a");
         assert!(owner(&favs, Path::new("/nonexistent-fav/x")).is_none());
+    }
+
+    #[test]
+    fn mark_done_via_finds_owner_or_says_not_favorite() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join(STATE_FILE),
+            r#"{"favoriteSpaces":[{"session":"s","workspaceId":"w","label":"K","path":"/nonexistent-fav/r/wt"}]}"#,
+        )
+        .unwrap();
+        let mut emitted = None;
+        let fav = mark_done_via(dir.path(), "/nonexistent-fav/r/wt/src", |f| {
+            emitted = Some(f.workspace_id.clone());
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(fav.label, "K");
+        assert_eq!(emitted.as_deref(), Some("w"));
+        let err = mark_done_via(dir.path(), "/nonexistent-fav/x", |_| panic!("no emit")).unwrap_err();
+        assert_eq!(err, "bukan favorit: /nonexistent-fav/x");
     }
 
     #[test]
